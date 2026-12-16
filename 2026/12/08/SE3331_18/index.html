@@ -1,0 +1,760 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>计算机系统工程-18：MapReduce 与批处理框架 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="为什么需要分布式 单颗芯片能容纳的算力存在物理上限。提高主频受限于功耗和散热，在单颗芯片上集成更多核心也受限于芯片面积。无论这些核心是通用的 CPU 核、没有缓存一致性但带有大量 SIMD ALU（单指令多数据算术逻辑单元）的 GPU 核，还是专门加速矩阵运算的 Tensor 核，单台设备最终都会碰到算力和容量的上限。上一讲讨论了如何充分利用单台设备，这一讲则转向如何把多台设备连接成集群，协同完成">
+<meta property="og:type" content="article">
+<meta property="og:title" content="计算机系统工程-18：MapReduce 与批处理框架">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/08/SE3331_18/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="为什么需要分布式 单颗芯片能容纳的算力存在物理上限。提高主频受限于功耗和散热，在单颗芯片上集成更多核心也受限于芯片面积。无论这些核心是通用的 CPU 核、没有缓存一致性但带有大量 SIMD ALU（单指令多数据算术逻辑单元）的 GPU 核，还是专门加速矩阵运算的 Tensor 核，单台设备最终都会碰到算力和容量的上限。上一讲讨论了如何充分利用单台设备，这一讲则转向如何把多台设备连接成集群，协同完成">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background4.png">
+<meta property="article:published_time" content="2026-12-08T08:00:00.000Z">
+<meta property="article:modified_time" content="2026-12-09T08:05:43.674Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="MapReduce">
+<meta property="article:tag" content="批处理">
+<meta property="article:tag" content="Spark">
+<meta property="article:tag" content="Ray">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background4.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "计算机系统工程-18：MapReduce 与批处理框架",
+  "url": "https://acannedfish.github.io/2026/12/08/SE3331_18/",
+  "image": "https://acannedfish.github.io/img/background4.png",
+  "datePublished": "2026-12-08T08:00:00.000Z",
+  "dateModified": "2026-12-09T08:05:43.674Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/08/SE3331_18/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '计算机系统工程-18：MapReduce 与批处理框架',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">134</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;计算机系统工程-18：MapReduce 与批处理框架&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">计算机系统工程-18：MapReduce 与批处理框架</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-08T08:00:00.000Z" title="发表于 2026-12-08 16:00:00">2026-12-08</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-09T08:05:43.674Z" title="更新于 2026-12-09 16:05:43">2026-12-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F%E5%B7%A5%E7%A8%8B/">计算机系统工程</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="为什么需要分布式">为什么需要分布式</h2>
+<p>单颗芯片能容纳的算力存在物理上限。提高主频受限于功耗和散热，在单颗芯片上集成更多核心也受限于芯片面积。无论这些核心是通用的 CPU 核、没有缓存一致性但带有大量 SIMD ALU（单指令多数据算术逻辑单元）的 GPU 核，还是专门加速矩阵运算的 Tensor 核，单台设备最终都会碰到算力和容量的上限。上一讲讨论了如何充分利用单台设备，这一讲则转向如何把多台设备连接成集群，协同完成大规模计算任务。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155658632.png" alt="Google TPU v4 集群"></p>
+<p>如果把常见的计算设备按算力从低到高排成一条谱线，可以看到一个整体趋势：越往右峰值性能越高，硬件的通用可编程性则大致越低。如图所示，Core i9 的 FP32 峰值约为 1.4 TFLOPS，手机芯片 Galaxy S26 约为 8 TFLOPS，笔记本芯片 M5 Max 约为 17 TFLOPS；到了面向矩阵和张量计算的加速器，H100、B200 和 TPU7x 的稠密 BF16 峰值分别达到 990、2250 和 2307 TFLOPS。继续向右扩展成包含成百上千颗芯片的集群，总算力就能突破单芯片限制，具体上限取决于集群规模与节点间的互联带宽。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155657883.png" alt="从 CPU 到集群的可编程性与峰值性能谱"></p>
+<p>把多台机器连起来并不意味着算力会自动叠加。在单机上，程序可以直接读写共享内存；而在分布式集群中，程序员需要亲手处理一系列问题：如何切分数据、如何把程序部署到多台机器、如何调度存在依赖关系的任务、如何在节点发生故障时恢复执行，还要应对跨网络传输远慢于本地内存访问这一现实。</p>
+<p>为了避免每次都从头搭建这些基础设施，工程上通常会针对不同的计算模式选择专门的框架：离线批处理常用 Hadoop MapReduce 和 Spark，图计算有 GraphLab，深度学习训练与推理则使用 TensorFlow、PyTorch、Megatron-LM、vLLM 和 SGLang。每种框架的抽象都贴合一类特定场景，用它去处理不擅长的任务往往要在编程复杂度或运行性能上付出额外代价。本篇聚焦大规模数据的批处理框架。</p>
+<h2 id="动机：给预训练语料去重">动机：给预训练语料去重</h2>
+<p>大语言模型需要海量互联网文本进行预训练，但网页数据中存在大量重复内容。以开源数据集 FineWeb 的构建流程为例，它从 96 个 Common Crawl 网页快照中提取文本，依次经过规则过滤（filter）、去重（dedup）、再次过滤和质量分类（classify）。从下图各阶段保留的 token 数量可以看到，经过初步过滤后还有 36T token，去重这一步就将其削减到 20T，再经过后续过滤和分类器筛选，最终只保留 1.3T。也就是说，原始语料中接近一半的文本都是重复副本。在这些重复数据上训练不仅浪费算力，还会降低模型训练效果。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155649707.png" alt="FineWeb 流水线各阶段保留的 token 数"></p>
+<p>Hernandez 等人的实验量化了重复数据的影响：他们在训练语料中让 90% 的 token 保持唯一，剩下 10% 来自一个反复出现的小子集，并观察模型在不同重复轮数（epochs）下的测试集 loss。从下图曲线可以看到，当小规模重复数据被训练约 100 轮时，805M 参数模型的测试 loss 明显抬升，最终效果退化到接近 400M 参数模型的水平——将 0.1% 的数据重复 100 遍，就使 805M 模型的有效规模缩减了约一半。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155655518.png" alt="重复次数增加使测试 loss 上升，等效模型规模减半"></p>
+<p>网页中的重复文本通常分为两类，下表给出了典型对照。一类是精确副本（exact duplicate），例如网站镜像或代码仓库 fork 带来的完全相同的文档，在 C4 数据集中就有一句 61 个词的文本出现了超过 6 万次；另一类是近似副本（near-duplicate），常见于套用同一模板生成的新闻或商品页面，比如表格中 Wiki-40B 词条只替换了奖项名称，LM1B 句子只差一个逗号，C4 里的机票推广文案则只替换了出发国家、月份和航线城市。本节先以更基础的任务——消除精确重复的文档——作为切入点。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155647795.png" alt="精确副本与近似副本的对照示例"></p>
+<p>如果数据量小到一台机器装得下，精确去重只需三步（对应下图的三行代码）：先读入所有文档（<code># 1</code>），再计算每篇文档的哈希值并按哈希值排序分组（<code># 2</code>），最后每组只保留第一篇文档（<code># 3</code>）。之所以比较哈希值而不是直接比对全文，是因为文档往往有几 KB，而哈希值只有几字节，按哈希排序可以把相同的文档排到相邻位置，用较低的比较开销完成分组。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155645447.png" alt="单机去重的三段代码，哈希排序后分组取首份"></p>
+<p>但面对预训练级别的语料，单机方案难以支撑。36T token 按每个 token 4 字节估算，总体积约为 150 TB，超出一台机器的磁盘容量；即使以 1 GB/s 的速率顺序扫描一遍也要耗时约两天，而排序需要多趟读写，很快会受到单机内存（DRAM）容量的限制。其中第 1 步存储与读取输入可以借助 GFS 这类分布式文件系统扩展，但第 2 步的排序和第 3 步的分组仍然需要扩展到多台机器上并行完成。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155647120.png" alt="单机去重的容量与时间瓶颈，以及可扩展与待扩展的两步"></p>
+<p>一个直观的想法是用 RPC 手写并行去重：客户端（client）把语料切分成 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 个分片分发给 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 台工作节点（步骤 1 <code>scatter</code>），让每个节点各自在本地去重（步骤 2 <code>dedup locally</code>），再把各节点保留下来的 <code>(hash, doc)</code> 键值对全部收回来（步骤 3 <code>gather pairs</code>），最后由客户端统一按哈希合并、每组留一份（步骤 4）。</p>
+<p>沿下图的时间线走一遍就能看到这个方案的两个问题。第一，同一篇文档可能同时落在两个不同的分片里，节点在本地只能消除分片内部的重复，无法消除跨分片的重复，因此最后仍必须汇总做全局合并；第二，如果语料中多数文档彼此不同，各节点本地去重后传回给客户端的数据量依然接近整份语料，单台客户端很难接收并处理这么多数据。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155656236.png" alt="scatter 到各 worker 本地去重再 gather 合并的时序"></p>
+<p>把这套逻辑部署到上万台服务器组成的集群时，还会遇到更多工程难题：150 TB 语料如何自动切分并指派？上万个并发 RPC 同时返回海量响应时如何接收？更重要的是，分片大小和机器处理速度并不一致。从下图可以看到，当 <code>worker 1</code> 和 <code>worker 2</code> 已经完成本地去重并进入空闲（<code>idle</code>）状态时，客户端却不得不继续等待耗时更长的 <code>worker M</code>（橙色条）返回，导致整体完成时间被最慢的节点拖慢。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155656800.png" alt="worker 完成时间不齐造成客户端等待与空闲"></p>
+<p>把上述困难归纳起来，正是分布式编程中反复出现的五个核心问题：</p>
+<ol>
+<li>数据切分与并行（partition）：把数据拆分成合适粒度的任务以消除串行瓶颈，并在节点间均衡负载；</li>
+<li>节点间数据收发（send data）：在上万台机器之间高效搬运和路由中间数据，超出简单点对点 RPC 的能力范围；</li>
+<li>任务协调（coordinate）：追踪各节点进度，判断何时可以收齐结果并进入下一阶段；</li>
+<li>故障恢复（failures）：在规模庞大的集群中节点宕机频繁发生，系统需要自动从中恢复；</li>
+<li>数据局部性优化（locality）：网络传输远慢于本地读取，应尽量把计算调度到数据所在的机器上。</li>
+</ol>
+<p>传统分布式程序难写难维护，根因在于计算任务本身和这五项分布式底层机制耦合在了一起。过去每接手一个新任务，开发者都要重复解一遍相同的并行与容错问题，虽然最终也能在论文里写上“我们并行实现了某系统”，但代码往往难以维护和扩展。要改变这种状况，就需要做一个框架把这五件事隐藏在底层，而“线程 + RPC”这种组合粒度太低，需要更高层的编程抽象。</p>
+<h2 id="MapReduce-抽象">MapReduce 抽象</h2>
+<p>MapReduce 是 Google 在 OSDI 2004 提出的分布式批处理系统，由 Jeffrey Dean 和 Sanjay Ghemawat 设计。它的编程抽象受函数式语言 LISP 启发：在 LISP 中，<code>map</code> 把一个函数依次作用于集合中的每个元素，例如 <code>(map #'length '(() (a) (a b) (a b c)))</code> 得到 <code>(0 1 2 3)</code>；<code>reduce</code> 则用合并函数把一组值归约成一个结果，例如 <code>(reduce #'+ '(1 2 3 4 5))</code> 得到 15。</p>
+<p>如下图所示，MapReduce 将五个分布式底层问题全部交给运行时（MapReduce Runtime）处理，用户只需关心自身的功能逻辑（Functionality），编写 Map 和 Reduce 两个原语函数即可：</p>
+<ul>
+<li><code>Map(input)</code>：接收一个输入分片，产出一组中间键值对 <code>(key, value)</code>。所有输入切分为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 片，交给对应的 Map 任务并行处理。</li>
+<li><code>Reduce(key, values)</code>：运行时用分区函数（例如 <code>hash(key) mod R</code>）把整个键空间切成 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span></span></span></span> 份，将所有相同键对应的中间值汇总到一组，交给负责该分区的 Reduce 任务。Reduce 函数针对每个键及其对应的值列表完成合并，输出最终结果。</li>
+</ul>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155652847.png" alt="用户只写功能，运行时负责并行、分发、容错与均衡"></p>
+<p>这套抽象恰好回应了前面列出的五个分布式问题：中间数据在 Map 与 Reduce 之间由运行时自动收发，输入与输出则依托 GFS；任务协调由模型语义自然保证，Reduce 只需排在 Map 之后即可；因为 Map 和 Reduce 函数无状态，节点故障后可以直接重新执行来恢复；运行时会把 Map 任务优先调度到存有相应输入块的 GFS 节点上，从而利用数据局部性；并行度则一方面来自对 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 个输入分片并行执行 Map，另一方面来自把键空间切分为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span></span></span></span> 份后并行执行 Reduce。</p>
+<p>把前面的文档去重任务放到这套接口下，核心逻辑非常简明（如下图右侧所示）：Map 遍历分片中的每篇文档 <code>d</code>，以文档哈希为键发出 <code>(hash(d), d)</code>；运行时把相同哈希值的文档聚合到同一个 <code>values</code> 列表交给 Reduce，Reduce 只需取出列表中的第一个文档 <code>d = first value in values</code> 并输出 <code>(key, d)</code>，丢弃其余副本即可。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155646309.png" alt="去重的 Map 发出 (hash(d), d)，Reduce 每键留首份"></p>
+<h2 id="执行流程">执行流程</h2>
+<p>MapReduce 作业的完整执行分为四个步骤，分别由 Map Worker 和 Reduce Worker 两类进程承担，如下图所示：</p>
+<ol>
+<li>Map：Map Worker 从数据源读取分配给自己的输入块，对每块输入调用用户编写的 Map 函数。</li>
+<li>Partition（分区）：Map Worker 根据分区函数确定每个键归属哪个 Reducer，把中间键值对划分并写入各自对应目标 Reducer 的分区。</li>
+<li>Sort（拉取与排序）：Reduce Worker 从所有 Map Worker 处取回属于自己的那一份分区数据，并按键（key）排序，让相同键的值聚到一起。</li>
+<li>Reduce：Reduce Worker 对每个唯一的键调用用户编写的 Reduce 函数，聚合出最终结果。</li>
+</ol>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155648860.png" alt="Map、Partition、Sort、Reduce 四步与两类 worker"></p>
+<p>下图展示了整个作业的数据流转全景：输入文件切分为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 个分片（<code>Shard 0</code> 至 <code>Shard M-1</code>），交由 Map Worker 处理，并将产出的中间结果按分区保存在各自机器的本地中间文件（Intermediate Files，图中简记为 IF）中；随后 Reduce Worker 跨网络从所有 Map Worker 拉取自己负责的分区，经过排序和 Reduce 聚合，最终写出 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi></mrow><annotation encoding="application/x-tex">R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span></span></span></span> 个输出文件。当所有 Map 和 Reduce 任务都完成后，负责协调的 Master 唤醒用户程序，MapReduce 调用返回。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155643411.png" alt="输入片、Map worker、中间文件、Reduce worker、输出文件的全景"></p>
+<p>排序这一步的作用可以从下图的局部细节看出来：上方第一个 Map Worker 在本地写出了两个分区，其中 <code>p1</code> 包含键为 <code>4c7e</code>、<code>b904</code>、<code>4c7e</code>、<code>e6d2</code> 的记录，<code>p2</code> 包含 <code>a31f</code>、<code>12ab</code>；下方第二个 Map Worker 也写出了 <code>p1</code>（<code>4c7e</code>）和 <code>p2</code>（<code>12ab</code>、<code>12ab</code>）。可以看到，相同的键分散在不同的 Mapper 中，且内部顺序杂乱。Reduce Worker 1 用 RPC 从各个 Mapper 取回自己的分区 <code>p1</code> 后，在本地对来自不同 Mapper 的键做归并排序，使所有 <code>4c7e</code> 紧邻在一起，从而把该键对应的全部值打包交给 Reduce 函数；Reduce Worker 2 则以相同方式汇总各处的 <code>p2</code>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155657199.png" alt="reducer 从各 mapper 取回分区并本地归并排序"></p>
+<p>再顺着这套流程走一遍语料去重：分片 1 中的文档 <code>S1 d63</code> 与分片 2 中的文档 <code>S2 d95</code> 内容相同，哈希值同为 <code>12ab</code>；另一组重复文档 <code>S1 d17</code> 与 <code>S2 d88</code> 的哈希值同为 <code>4c7e</code>。经过 Map 发出键值对、Sort 按哈希归并后，来自不同分片的重复文档被集中到同一个 Reducer 的同一分组中。在图中展示的 <code>After Reduce</code> 阶段，每个哈希键只保留一份文档（例如保留 <code>S2 d95</code>、划掉 <code>S1 d63</code>），跨分片的重复副本由此被消除。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155650205.png" alt="两个语料片经 Map、Sort、Reduce 后跨片重复被去除"></p>
+<p>其他批处理任务也可以按同样方式映射到这对原语上。例如构建倒排索引（查找哪些文档包含某个词）：Map 为文档中的每个词发出 <code>&lt;word, doc-ID&gt;</code>，Reduce 对同一词的 <code>doc-ID</code> 排序后输出 <code>&lt;word, list(doc-ID)&gt;</code>；又如构建反向网页链接图（查找链接到某目标网页的来源页面）：Map 对每条链接输出 <code>&lt;target, source&gt;</code>，Reduce 把指向同一 <code>target</code> 的所有 <code>source</code> 拼接成列表。更多应用实例可以查阅 MapReduce 原始论文。</p>
+<h2 id="容错与优化">容错与优化</h2>
+<p>在一个跑在数千台机器上的 MapReduce 作业中，机器故障很常见。MapReduce 的容错之所以相对简单，基于两个设计选择：首先，编程模型要求用户函数无副作用，Map 和 Reduce 任务可以直接重新执行来恢复；其次，数据底层存储在具备多副本容错能力的可靠文件系统 GFS 上。</p>
+<p>当某个 Worker 在执行 Map 任务中途崩溃时，Master 会通过周期性心跳探测发现故障。从下图可以看到，Master 不断向 Worker 1 和 Worker 2 发送心跳（<code>1 heartbeat</code>）；当 Worker 2 崩溃（红色叉号）后，Master 收不到响应（<code>no ack</code>）并在超时后判定失效（<code>2 timeout</code>），随即将原分配给它的 <code>M2</code> 标记为空闲（<code>M2 -&gt; idle</code>），重新调度到存活的 Worker 1 上重跑（<code>4 re-run</code>）。注意，即使 Worker 2 上原本已有部分 Map 任务完成，由于中间文件存放在该机本地磁盘且随机器失效而不可访问，这些任务同样需要重跑；而 Reduce 任务的最终输出直接写入 GFS，只需重跑尚未完成的 Reduce 任务即可。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155700261.png" alt="心跳超时后 master 把失败 map 任务重调度重跑"></p>
+<blockquote>
+<p>能不能用检查点（checkpoint）来恢复中途失效的 Worker？</p>
+<p>技术上可行，但在 MapReduce 里没必要。Map 和 Reduce 函数无状态，失败后直接重跑一遍代价清晰，实现也简单；而检查点需要额外保存和恢复任务内部进度，反而把机制弄复杂了。“直接重执行”正是无状态编程模型换来的低成本容错手段。</p>
+</blockquote>
+<p>由于整个作业由单一的 Master 协调，Master 自身也有可能崩溃。如图所示，Master 在 Worker 运行的同时，会周期性地将当前任务进度（例如 <code>M1 completed, M2 in-progress</code>）写入 GFS 保存为检查点（<code>1 checkpoint</code>）。一旦 Master 失效（<code>2 master fails</code>），新的 Master 实例只需从 GFS 读取最近一次检查点恢复状态（<code>3 restore</code>），就能接着调度尚未执行的任务（如 <code>map task M3</code>），而不必让整个作业从头来过。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155652267.png" alt="master 周期 checkpoint 到 GFS，失效后恢复继续"></p>
+<p>另一类常见故障来自坏记录（bad record）：用户函数或引用的第三方库可能存在某些边界 bug，遇到特定输入记录就会崩溃，而开发者未必能立刻修改第三方库的代码。面对海量数据，MapReduce 实际上相当于在对用户代码做大规模的模糊测试（fuzzing）。为此，MapReduce 在 Worker 中安装了信号处理器：遇到段错误时，处理器向 Master 发送一个携带当前正在处理记录序号的 UDP 数据包；如果 Master 发现同一条记录连续导致两次任务失败，就会通知下一个重跑该任务的 Worker 直接跳过这条记录。</p>
+<p>在性能优化方面，数据局部性（locality）决定了任务被调度到哪台机器运行。以下图为例，假设数据块 <code>C1</code> 存放在 Worker 1，数据块 <code>C2</code> 存放在 Worker 2。如果没有局部性调度（上方 <code>no locality</code>），Master 把处理 <code>C2</code> 的任务 <code>M2</code> 派给 Worker 1、把处理 <code>C1</code> 的任务 <code>M1</code> 派给 Worker 2，两台机器都必须先通过网络拉取远端数据块再执行 Map；而启用局部性调度后（下方 <code>with locality</code>），Master 尽量把 <code>M1</code> 派给持有 <code>C1</code> 的 Worker 1、把 <code>M2</code> 派给持有 <code>C2</code> 的 Worker 2，用本地磁盘读取代替网络传输，省下了图中标出的 <code>time saved</code> 时间。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155651381.png" alt="无 locality 经网络读块与有 locality 本地读块的时序对比"></p>
+<p>此外，集群中常出现慢节点（straggler）：个别 Worker 执行明显慢于同伴，原因可能是同机其他任务争抢资源、磁盘出现软错误导致传输降速，或者处理器缓存被意外禁用。当阶段接近尾声时，MapReduce 会为仍在运行的剩余任务启动备份副本（backup tasks），无论是原任务还是备份任务，谁先完成就采用谁的结果。实验数据显示，关闭这套备份机制后，大规模排序程序的完成时间会延长 44%。</p>
+<h2 id="串成流水线">串成流水线</h2>
+<p>回到最初的预训练语料构建任务，完整的 FineWeb 流水线包含多个连续步骤：从 96 个快照提取文本后，先按 URL 和语言过滤（<code>filter</code>），再执行去重（<code>dedup</code>），接着做质量规则过滤（<code>filter</code>），最后用教育质量分类器模型打分（<code>classify</code>）。虽然这四个阶段的逻辑都可以套进 MapReduce——去重的 Map 发出 <code>(hash(d), d)</code>、Reduce 每键留一份，而过滤和分类的 Map 决定保留或打分、Reduce 做恒等输出——但每个 MapReduce 作业都相互独立，四个阶段只能写成四个作业依次串联，相邻两个作业之间通过 GFS 传递中间数据。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155653287.png" alt="四个 MapReduce 作业经 GFS 串联"></p>
+<p>这种串联方式的代价在下面这张时间线中一目了然：在每两个作业的边界上，运行时都要把全量中间语料写入 GFS 并完成副本复制（<code>write</code>），下一个作业启动时再从 GFS 完整读回（<code>read</code>）；同时，每个新作业都要由 Master 重新 fork 一批 Worker 进程（图中红色 <code>fork</code> 块）；到了最后的 <code>classify</code> 阶段，每个独立的 Map 任务还要重新把分类器模型权重加载到 GPU 显存中。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155642221.png" alt="MapReduce 串联时每个边界读写 GFS、每个作业重新 fork"></p>
+<h2 id="Spark：中间数据留在内存">Spark：中间数据留在内存</h2>
+<p>Spark 针对多阶段流水线省去了这些重复的边界开销。从下方时序对比可以看到，Spark 把四个阶段放进同一个作业里执行：Worker 进程只在最开始 fork 一次，原始数据只在开头从 GFS 读一次，最终结果也只在末尾写回 GFS；阶段之间的中间数据直接保留在 Worker 内存（RAM）中，不再落盘写 GFS，也不做多副本复制，因此总耗时明显缩短（图中右侧的 <code>saved</code> 区间）。如果中途内存里的某个中间分区因为节点故障而丢失（图中 <code>classify</code> 处的红叉），Spark 通过重算（<code>recompute</code>）来恢复。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155657544.png" alt="MapReduce 每边界读写 GFS 与 Spark 内存保留、丢失重算的对比"></p>
+<blockquote>
+<p>运行时必须掌握什么信息，才能安全地丢弃一块中间数据，或在它丢失后重新算出来？</p>
+<p>丢弃一块数据时，必须确认下游是否还有阶段需要读取它（<code>still read?</code>）；重建一块数据时，必须知道它是由哪些上游数据、经过哪个函数算出来的（<code>from?</code>）。在 MapReduce 中，Master 一次只看得到当前这一个作业，上下游全局信息一概不知，因此只能保守地把每阶段输出都写进 GFS；而 Spark 的调度核心（driver）持有整条流水线的计算图，两方面信息同时掌握，才能放心地把中间数据留在内存里。</p>
+</blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155650639.png" alt="MapReduce master 只见单作业与 Spark driver 持有整图的对比"></p>
+<p>Spark 把程序表示成一张计算图，其核心数据抽象称为 RDD（弹性分布式数据集）。观察下方代码可以看到，前面的 <code>filter</code>、<code>map</code> 和 <code>reduceByKey</code> 都是惰性的转换操作（transformation），调用它们只会在图中记录父节点和计算函数，并不会立刻执行；直到最后一行调用 <code>saveAsTextFile</code> 这类行动操作（action）时，作业才真正触发执行。此时 Driver 已经握有整张计算图，上游依赖告诉它如何重建丢失分区，下游依赖则告诉它哪些数据已经不再需要、可以从内存中释放。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155654634.png" alt="Spark 去重流水线的代码，transformation 惰性、action 触发"></p>
+<p>这张记录了计算依赖的图称为 RDD 血缘图（lineage graph）。如图所示，从 GFS 读入数据后依次流经 ① <code>filter</code>、② <code>dedup</code>、③ <code>filter</code>、④ <code>classify</code> 四个阶段，每个阶段产生一个包含 3 个分区的 RDD，最终写回 GFS。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155655045.png" alt="RDD lineage 图，四个阶段各三个分区"></p>
+<p>当某个 Worker 崩溃时（如下图中的 <code>worker 2</code>），它内存中持有的分区随之丢失。但由于最初始的输入数据块在 GFS 中仍有副本保存，Driver 只需顺着血缘关系在任意一台存活机器上对丢失分区重新执行一次相应的转换操作，即可恢复数据。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155651850.png" alt="丢失分区沿 lineage 在存活机器上重算"></p>
+<p>重算时具体要沿血缘往回追溯多远，取决于节点间的依赖类型。在窄依赖（narrow dependency）下（例如 <code>filter</code> 阶段），每个输出分区只读取一个上游父分区，恢复成本很低；而在宽依赖（wide dependency）下（例如进入 <code>dedup</code> 之前的 <code>shuffle</code> 阶段，图中存在交叉连线），一个输出分区需要读取所有上游父分区。如果需要的父分区已经从内存中释放，恢复就不得不继续沿着血缘往上重建父分区，一旦跨越宽依赖边界，丢失一个分区甚至可能导致整个上游阶段重跑。因此检查点（checkpoint）在 Spark 中依然有用，只是不再在每个阶段边界强制落盘，而是交给用户决定插在何处。如下图所示，如果在第二次 <code>filter</code> 之前做一次检查点，后续 <code>worker 2</code> 崩溃时只需从检查点读取并重算后续阶段，不必跨过 <code>shuffle</code> 一直回溯到最开始的 GFS。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155651034.png" alt="窄依赖与宽依赖下重建回溯范围不同，checkpoint 截断回溯"></p>
+<h2 id="Ray：让-worker-保留状态">Ray：让 worker 保留状态</h2>
+<p>Spark 消除了“阶段之间”读写 GFS 的边界开销，但它依然保留了 MapReduce 对单个任务的假设：一个任务就是把一个函数作用到一个数据分区上，在任意空闲 Worker 上运行。一旦任务返回，它在运行期间建立的内存状态就被回收，下一个任务到来时又得从头初始化。在 <code>classify</code> 阶段，这个假设带来了新的瓶颈：从下图可以看到，同一台 Worker 连续执行 <code>task 1</code> 至 <code>task 4</code> 时，每个任务都要先花时间把分类器权重重新加载到 GPU 显存（红色 <code>load</code> 块），再执行一个批次的推理（蓝色 <code>batch</code> 块）。阶段之间的边界开销虽然没了，但阶段内部反复加载状态的开销依然存在。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155659925.png" alt="分类器每个任务都要重新加载权重"></p>
+<blockquote>
+<p>Worker 必须保留什么，才能让加载好的模型权重跨过单个任务的生命周期？</p>
+<p>保留状态本身。Ray 引入了 Actor 抽象：一个 Actor 就是一个有状态的 Worker，在多次方法调用之间，它持有的状态和资源始终保留。由于模型权重是驻留在 GPU 上的状态，只需让一个 Actor 申请一块 GPU 并在初始化时加载一次权重即可。</p>
+</blockquote>
+<p>Ray 同时提供了两种抽象：Task 用于在无状态 Worker 上运行普通函数，延续了 MapReduce/Spark 任务的假设；Actor 则用于在有状态 Worker 上运行类实例的方法，上一次调用创建的状态在下一次调用时依然可用。从下方代码可以看到，用 <code>@ray.remote(num_gpus=1)</code> 修饰 <code>Classifier</code> 类后，构造函数 <code>__init__</code> 只在创建 Actor 时加载一次模型权重，后续反复调用 <code>score(self, batch)</code> 时，模型一直驻留在 GPU 上。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155653737.png" alt="Ray actor 的伪代码，权重加载一次驻留 GPU"></p>
+<p>与前面每个任务重新加载权重的流程相比，一个 Actor 在最开始加载一次权重之后，就可以连续处理多个 batch，省去了大量重复加载模型的时间（图中右侧的 <code>saved</code> 区间）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155654194.png" alt="一个 actor 加载一次权重后连续处理多个 batch"></p>
+<h2 id="不变的问题">不变的问题</h2>
+<p>回顾这三种框架的演进：MapReduce 的抽象是两个函数，Spark 的抽象是一张 DAG，Ray 的抽象是 Task 加上 Actor。然而从下图可以看到，尽管上层抽象不断变化，它们底层面对的仍然是最初那五个核心分布式挑战——数据切分（<code>partition</code>）、跨节点收发数据（<code>send data</code>）、任务协调（<code>coordinate</code>）、故障恢复（<code>failures</code>）以及局部性优化（<code>locality</code>）。上层抽象之所以不断调整，是为了更贴合内存迭代、机器学习等新的计算模式，让框架能更高效地接管这五件底层工作。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155659598.png" alt="三种抽象之下仍是同五个分布式挑战"></p>
+<p>下方的雷达图从五个维度定性比较了单机计算与 MapReduce：单机计算在易编程性（Ease of programming）与强一致性（Consistency）上占优，但在可扩展性（Scalability）、集群总性能（Performance）和容错能力（Fault tolerance）上受限于单台设备；MapReduce 则限制了编程自由度（只能写 Map 和 Reduce 两个原语），换来了良好的横向扩展能力、自动容错和面向契合任务的高吞吐性能。五项指标之间的取舍决定了不同框架各自的适用边界。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261208155658268.png" alt="单机计算与 MapReduce 的五维定性对比"></p>
+<p>作为分布式批处理的开创性系统，MapReduce 首次用简洁的编程抽象为开发者屏蔽了分布式计算中最繁琐的五个底层环节——在节点间收发数据、协调任务进度、从节点故障中恢复、优化数据局部性，以及切分数据以提高并行度。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/08/SE3331_18/">https://acannedfish.github.io/2026/12/08/SE3331_18/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background4.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/03/SE3331_17/" title="计算机系统工程-17：分布式推理请求调度"><img class="cover" src="/img/background3.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">计算机系统工程-17：分布式推理请求调度</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/10/SE3331_19/" title="计算机系统工程-19：分布式模型训练与并行策略"><img class="cover" src="/img/background5.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">计算机系统工程-19：分布式模型训练与并行策略</div></div></div></a></nav><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">134</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%BA%E4%BB%80%E4%B9%88%E9%9C%80%E8%A6%81%E5%88%86%E5%B8%83%E5%BC%8F"><span class="toc-number">1.</span> <span class="toc-text">为什么需要分布式</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E6%9C%BA%EF%BC%9A%E7%BB%99%E9%A2%84%E8%AE%AD%E7%BB%83%E8%AF%AD%E6%96%99%E5%8E%BB%E9%87%8D"><span class="toc-number">2.</span> <span class="toc-text">动机：给预训练语料去重</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#MapReduce-%E6%8A%BD%E8%B1%A1"><span class="toc-number">3.</span> <span class="toc-text">MapReduce 抽象</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%89%A7%E8%A1%8C%E6%B5%81%E7%A8%8B"><span class="toc-number">4.</span> <span class="toc-text">执行流程</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%B9%E9%94%99%E4%B8%8E%E4%BC%98%E5%8C%96"><span class="toc-number">5.</span> <span class="toc-text">容错与优化</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%B2%E6%88%90%E6%B5%81%E6%B0%B4%E7%BA%BF"><span class="toc-number">6.</span> <span class="toc-text">串成流水线</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Spark%EF%BC%9A%E4%B8%AD%E9%97%B4%E6%95%B0%E6%8D%AE%E7%95%99%E5%9C%A8%E5%86%85%E5%AD%98"><span class="toc-number">7.</span> <span class="toc-text">Spark：中间数据留在内存</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Ray%EF%BC%9A%E8%AE%A9-worker-%E4%BF%9D%E7%95%99%E7%8A%B6%E6%80%81"><span class="toc-number">8.</span> <span class="toc-text">Ray：让 worker 保留状态</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%8D%E5%8F%98%E7%9A%84%E9%97%AE%E9%A2%98"><span class="toc-number">9.</span> <span class="toc-text">不变的问题</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

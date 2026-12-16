@@ -1,0 +1,790 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>计算机系统工程-17：分布式推理请求调度 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="集群与全局调度器 单个推理引擎的优化再充分，单卡或单机能承载的算力和显存也存在上限。当线上请求流量超过单个实例的处理能力时，集群层面的标准做法是横向扩展：把同一个模型复制部署成一组推理实例来共同分担请求。如下图所示，来自聊天（chat）和智能体（agent）两类客户端的请求汇聚后，会被分发给三个运行相同模型的推理实例，每个实例各自维护等待队列和正在执行的批处理请求。  多实例并行之后，集群入口处需">
+<meta property="og:type" content="article">
+<meta property="og:title" content="计算机系统工程-17：分布式推理请求调度">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/03/SE3331_17/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="集群与全局调度器 单个推理引擎的优化再充分，单卡或单机能承载的算力和显存也存在上限。当线上请求流量超过单个实例的处理能力时，集群层面的标准做法是横向扩展：把同一个模型复制部署成一组推理实例来共同分担请求。如下图所示，来自聊天（chat）和智能体（agent）两类客户端的请求汇聚后，会被分发给三个运行相同模型的推理实例，每个实例各自维护等待队列和正在执行的批处理请求。  多实例并行之后，集群入口处需">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background3.png">
+<meta property="article:published_time" content="2026-12-03T05:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-09T08:06:55.802Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="推理服务">
+<meta property="article:tag" content="请求调度">
+<meta property="article:tag" content="KV Cache">
+<meta property="article:tag" content="负载均衡">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background3.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "计算机系统工程-17：分布式推理请求调度",
+  "url": "https://acannedfish.github.io/2026/12/03/SE3331_17/",
+  "image": "https://acannedfish.github.io/img/background3.png",
+  "datePublished": "2026-12-03T05:30:00.000Z",
+  "dateModified": "2026-12-09T08:06:55.802Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/03/SE3331_17/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '计算机系统工程-17：分布式推理请求调度',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">134</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;计算机系统工程-17：分布式推理请求调度&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">计算机系统工程-17：分布式推理请求调度</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-03T05:30:00.000Z" title="发表于 2026-12-03 13:30:00">2026-12-03</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-09T08:06:55.802Z" title="更新于 2026-12-09 16:06:55">2026-12-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F%E5%B7%A5%E7%A8%8B/">计算机系统工程</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="集群与全局调度器">集群与全局调度器</h2>
+<p>单个推理引擎的优化再充分，单卡或单机能承载的算力和显存也存在上限。当线上请求流量超过单个实例的处理能力时，集群层面的标准做法是横向扩展：把同一个模型复制部署成一组推理实例来共同分担请求。如下图所示，来自聊天（chat）和智能体（agent）两类客户端的请求汇聚后，会被分发给三个运行相同模型的推理实例，每个实例各自维护等待队列和正在执行的批处理请求。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151325480.png" alt="请求超过单实例容量后，同一模型复制为多个实例共同分担"></p>
+<p>多实例并行之后，集群入口处需要引入一个新角色——全局调度器（global scheduler），也常被称为路由器（router）。它以当前请求本身和各个实例的运行状态作为输入，输出一个目标实例编号；这套针对每个请求做出分流决策的规则，就是路由策略（routing policy）。如下图中 <code>critical path</code> 所示，路由（route）位于排队（queue）、prefill 和 decode 之前，直接落在每个请求的关键路径上，因此调度决策本身必须足够快，不能成为新的延迟瓶颈。图中的全局调度器读取各实例的队列长度（<code>A:4</code>、<code>B:2</code>、<code>C:0</code>）后，直接把新到的请求 7 送入当前空闲的实例 C。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151324195.png" alt="全局调度器读取各实例负载后，在请求关键路径上将其送入目标实例"></p>
+<p>衡量全局调度好坏的核心指标与单机推理引擎一致。在延迟方面，TTFT（Time-To-First-Token，首 token 延迟）从请求到达调度器开始计算，直到第一个输出 token 产生为止，既包含在实例队列中的等待时间，也包含 prefill 阶段的计算时间；TPOT（Time-Per-Output-Token，每输出 token 耗时）则衡量相邻两个输出 token 之间的平均时间间隔。在集群容量方面，吞吐量表示集群每秒完成的请求数，而容量（capacity）是指在满足既定延迟 SLO（Service Level Objective，服务等级目标）的前提下集群所能维持的最高吞吐。</p>
+<p>路由决策会直接影响上述延迟指标：如果一个请求被送进已经过载的实例，它不仅要在较长的队列中等待，拉高 TTFT，还会让该实例在更大批次（batch）下运行，拖慢每一步 decode 的执行速度，从而抬高 TPOT。</p>
+<blockquote>
+<p>哪些指标反映用户等待，哪个指标反映集群能接多少流量？</p>
+<p>TTFT 和 TPOT 从用户视角刻画等待首字出现以及后续流式输出的快慢；吞吐量反映集群每秒能完成多少请求，而容量则是在此基础上加上延迟 SLO 约束后集群能够稳态承载的流量上限。</p>
+</blockquote>
+<p>全局调度策略对端到端性能的影响非常显著。在不改动底层模型和推理引擎的前提下，仅仅替换路由策略，生产集群就能获得接近两倍的性能提升。下图是同一套生产集群（<code>qwen3.5-27b-text-model</code>）仅更换路由策略前后的监控对比截图：与 Bailian 基线策略（黄线）相比，新策略（绿线）的平均首包耗时从 <code>1.86 s</code> 降至 <code>1.14 s</code>，平均 TPOT 从 <code>23.1 ms</code> 降至 <code>11.4 ms</code>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151318829.png" alt="仅更换路由策略后，生产集群的首包耗时与 TPOT 均明显下降"></p>
+<h2 id="负载均衡">负载均衡</h2>
+<p>全局调度器首先要解决的是负载均衡问题。如果流量分配不均导致负载倾斜，过载实例上的每个请求都会被迫排队并挤进更大的批处理中运行，拖累整体吞吐与硬件利用率。如下图对比所示，在均衡调度下，9 个等长请求平均分摊给三个实例，到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">3T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 时刻全部完成；而在倾斜调度下，请求 1 到 6 全堆到实例 A（请求 6 需等待前面 5 个请求依次完成，整批拖延到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">6T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">6</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>），实例 B 只分到请求 7 到 9，实例 C 则全程处于空闲（<code>idle</code>）状态。从表面上看，这与传统分布式集群里的请求路由是同一个问题。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151328605.png" alt="均衡与倾斜负载下三个实例的任务推进与完成时间对比"></p>
+<h3 id="轮转">轮转</h3>
+<p>最直接的均衡策略是轮转（Round Robin，RR）。如下图伪代码所示，调度器只需维护一个全局递增指针 <code>i</code>，将第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi></mrow><annotation encoding="application/x-tex">i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span> 个请求发给第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mtext> </mtext><mo lspace="0.22em" rspace="0.22em"><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow></mo><mtext> </mtext><mi>N</mi></mrow><annotation encoding="application/x-tex">i \bmod N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.0556em;"></span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 个实例，既不检查请求内容，也不读取任何实例状态。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151324840.png" alt="轮转策略的伪代码，仅依赖全局递增指针进行取模分发"></p>
+<p>轮转的决策开销是 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 的无状态操作，各个实例也无需周期性地向调度器上报负载。当所有请求耗时相近时，请求数量相等就等价于实际工作量相等。如下图的玩具示例所示，六个等长请求轮流分给实例 A 和 B 后，两边各承担三个请求，在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">3T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 时刻同步完成。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151325168.png" alt="等长请求下轮转将请求均分给两个实例并同步在 3T 完成"></p>
+<h3 id="请求不等长">请求不等长</h3>
+<p>然而，轮转策略依赖的“请求等长”假设在 LLM 推理中并不成立。传统的静态网页请求或定长 RPC（Remote Procedure Call，远程过程调用）耗时相差无几，因此 nginx、LVS 等通用负载均衡器默认使用轮转；但 LLM 请求的执行时长差异极大，且在调度时刻无法预先得知——虽然输入 prompt 的长度可见，但模型究竟会 decode 多少轮，只有生成遇到结束符时才能确定。</p>
+<p>沿用上面的六个请求场景，如果将请求 R3 换成 1000 token 的长请求（耗时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">5T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">5</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>），其余请求仍为 200 token（耗时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>），问题就会立刻暴露。如下图所示，轮转依然机械地按请求个数平分，把 1、3、5 交给实例 A（共 1400 token），把 2、4、6 交给实例 B（共 600 token）。结果实例 B 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">3T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 完成任务后便进入空闲，而实例 A 上的请求 5 必须等待长请求 R3 执行完毕才能启动，将整个批次的完成时间拉长到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>7</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">7T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">7</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151324520.png" alt="长短请求混杂时，轮转的等个数分配会演变为严重的不等负载"></p>
+<p>这说明在变长请求场景下，仅仅统计请求个数是不够的，好的调度策略必须感知实例上真实的实时负载。</p>
+<h3 id="最短队列">最短队列</h3>
+<p>既然不能盲目轮转，一个自然改进是采用最短队列策略（Join-the-Shortest-Queue，JSQ）：每次将新请求派发给当前队列最短的实例，这里的队列长度同时统计正在等待（<code>waiting</code>）和正在运行（<code>running</code>）的请求数。如下方伪代码所示，调度器对所有实例按 <code>queue_len(inst)</code> 取最小值即可，遇到相等时按先来先服务（FCFS）顺序优先选第一个实例。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151320889.png" alt="JSQ 的伪代码，按等待与运行请求数之和选取最小实例"></p>
+<p>回到刚才含有长请求 R3 的例子（假设两个同构实例每次运行一个请求，R3 耗时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">5T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">5</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>，其余耗时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>），设定请求 1、2 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span> 时刻到达，3 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 时刻到达，4 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">2T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 时刻到达，5 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">3T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 时刻到达，6 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">4T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 时刻到达。由于 R3 持续占用了实例 A，后续在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">2T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">3T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">4T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">4</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 到达的请求 4、5、6 都能实时看到实例 A 仍在运行中而实例 B 已空出，于是依次被分往实例 B。如下图所示，请求 5 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">3T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 便得以启动，而不需要像轮转那样等到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">6T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">6</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>；所有请求在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>6</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">6T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">6</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 即可全部完成。JSQ 并不需要预先猜测请求的生成长度，只需观察当前排队状况就能自动避开被长请求占用的实例。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151321564.png" alt="JSQ 根据实时队列长度派发请求，避免短请求在长请求后空等"></p>
+<p>JSQ 不仅符合直觉，在经典排队论模型下也是理论最优策略，能够同时使期望队列长度和平均延迟最小。如下图所示，这一理论结论建立在三个理想假设之上：首先，请求到达服从泊松过程（Poisson process），各请求相互独立到达，平均到达率为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span>，时间线上会自然出现密集突发（bursts）与稀疏间隔（gaps）；其次，服务时间服从指数分布，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>P</mi><mo stretchy="false">[</mo><mtext>服务时间</mtext><mo>&gt;</mo><mi>t</mi><mo stretchy="false">]</mo><mo>=</mo><msup><mi>e</mi><mrow><mo>−</mo><mi>μ</mi><mi>t</mi></mrow></msup></mrow><annotation encoding="application/x-tex">P[\text{服务时间}&gt;t]=e^{-\mu t}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="mopen">[</span><span class="mord text"><span class="mord cjk_fallback">服务时间</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">t</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7936em;"></span><span class="mord"><span class="mord mathnormal">e</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7936em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">−</span><span class="mord mathnormal mtight">μ</span><span class="mord mathnormal mtight">t</span></span></span></span></span></span></span></span></span></span></span></span>，均值为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>μ</mi></mrow><annotation encoding="application/x-tex">1/\mu</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal">μ</span></span></span></span>，少数长请求构成了分布的长尾；最后，所有实例完全同构，同一请求落到任意实例上的耗时分布都相同。当系统处于重负载区间时，多个并行实例在 JSQ 调度下的整体表现会趋近于一台共享队列的大型服务器。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151321861.png" alt="泊松到达的突发与间隔特征及指数分布服务时间的长尾特征"></p>
+<p>在工业界实现中，vLLM v1 的数据并行（DP）请求路由就是一种加权 JSQ。如下图代码所示，它从各引擎获取等待队列数（<code>waiting</code>）和运行中请求数（<code>running</code>），以 <code>waiting * 4 + running</code> 作为负载打分，选出分数最小的引擎。之所以要把运行中的请求数也计入权重，是因为 prefill 阶段本身会消耗一段时间，新请求到达调度器时，前序请求可能正处于某个运行批次的 prefill 过程中，若不将其算入就会低估引擎的真实压力。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151331753.png" alt="vLLM v1 数据并行调度代码，按等待数乘 4 加运行数打分选引擎"></p>
+<h3 id="数请求不等于数工作量">数请求不等于数工作量</h3>
+<p>尽管 JSQ 比轮转更贴合实时状态，但它只统计请求个数，依然无法度量各实例上剩余的真实工作量。如下图所示，假设实例 A 上有一个还剩 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">5T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">5</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 才能跑完的长请求 R1，而实例 B 上有两个各剩 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 的短请求 R2 和 R3。当耗时为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi></mrow><annotation encoding="application/x-tex">T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 的短请求 R4 到达时，JSQ 只看到实例 A 有 1 个请求、实例 B 有 2 个请求，便把 R4 派发给了实例 A，导致 R4 被迫等待 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">5T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">5</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span>；实际上若发往实例 B，R4 只需等待 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>T</mi></mrow><annotation encoding="application/x-tex">2T</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span></span></span></span> 就能开始执行。请求数量少并不等同于剩余工作量少，这是 JSQ 在变长推理任务中的固有局限。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151321236.png" alt="只数请求个数时，请求数更少的实例反而可能剩余更大的工作量"></p>
+<h2 id="KV-缓存亲和">KV 缓存亲和</h2>
+<p>除了假设请求个数能代表工作量，JSQ 的同构假设在 LLM 服务中同样不再成立——同一个请求送往不同实例，所需付出的计算代价并不相同。一个请求在某个实例上完成推理后，其上下文对应的键值缓存（KVCache，下文简记为 KV<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>）会保留在该实例的显存中。如果后续请求与之前请求共享相同的</mtext><mi>p</mi><mi>r</mi><mi>o</mi><mi>m</mi><mi>p</mi><mi>t</mi><mtext>前缀，且被路由到保有这段</mtext><mi>K</mi><mi>V</mi></mrow><annotation encoding="application/x-tex">）会保留在该实例的显存中。如果后续请求与之前请求共享相同的 prompt 前缀，且被路由到保有这段 KV</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord cjk_fallback">）会保留在该实例的显存中。如果后续请求与之前请求共享相同的</span><span class="mord mathnormal">p</span><span class="mord mathnormal">ro</span><span class="mord mathnormal">m</span><span class="mord mathnormal">pt</span><span class="mord cjk_fallback">前缀，且被路由到保有这段</span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span></span></span></span> 的实例，就可以直接复用缓存并跳过共享前缀的 prefill 计算；反之，一旦换到其他实例，就只能从头重算整段前缀。</p>
+<p>下图对比了两种调度思路的差异：左侧仅按负载均衡派发时，三个带有相同蓝色前缀的请求被分散到三个不同实例，导致同一段前缀被重复 prefill 了三次（橙色部分）；右侧采用缓存亲和（cache affinity）策略，将这三个请求集中送到已缓存该前缀的同一实例，从而直接命中 KV<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>，只需为各自新增的后缀</mtext><mi>t</mi><mi>o</mi><mi>k</mi><mi>e</mi><mi>n</mi><mtext>（绿色部分）执行</mtext><mi>p</mi><mi>r</mi><mi>e</mi><mi>f</mi><mi>i</mi><mi>l</mi><mi>l</mi><mtext>。显然，共享前缀的请求比例越高，命中缓存节省的计算量就越大，而只有全局调度器能决定这些请求是否会落到同一实例上，因此调度器必须感知各实例的</mtext><mi>K</mi><mi>V</mi></mrow><annotation encoding="application/x-tex">，只需为各自新增的后缀 token（绿色部分）执行 prefill。显然，共享前缀的请求比例越高，命中缓存节省的计算量就越大，而只有全局调度器能决定这些请求是否会落到同一实例上，因此调度器必须感知各实例的 KV</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord cjk_fallback">，只需为各自新增的后缀</span><span class="mord mathnormal">t</span><span class="mord mathnormal">o</span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mord mathnormal">e</span><span class="mord mathnormal">n</span><span class="mord cjk_fallback">（绿色部分）执行</span><span class="mord mathnormal">p</span><span class="mord mathnormal">re</span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mord mathnormal">i</span><span class="mord mathnormal" style="margin-right:0.01968em;">ll</span><span class="mord cjk_fallback">。显然，共享前缀的请求比例越高，命中缓存节省的计算量就越大，而只有全局调度器能决定这些请求是否会落到同一实例上，因此调度器必须感知各实例的</span><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span></span></span></span> 状态。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151314747.png" alt="共享前缀的请求分散调度导致重复 prefill，集中调度则可复用 KV 缓存"></p>
+<h3 id="线性组合">线性组合</h3>
+<p>要同时兼顾负载均衡与缓存复用，最直观的改法是把 KV$ 亲和度加入打分函数中。相比 JSQ 只看队列长度这一项，如下方伪代码所示，线性组合策略将打分扩展为缓存未命中率与归一化批大小的加权和：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>score</mtext><mo>=</mo><mi>λ</mi><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mtext>hit</mtext><mo stretchy="false">)</mo><mo>+</mo><mo stretchy="false">(</mo><mn>1</mn><mo>−</mo><mi>λ</mi><mo stretchy="false">)</mo><mtext> </mtext><mtext>norm_bs</mtext></mrow><annotation encoding="application/x-tex">\text{score} = \lambda(1-\text{hit}) + (1-\lambda)\,\text{norm\_bs}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord text"><span class="mord">score</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">λ</span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">hit</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord mathnormal">λ</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">norm_bs</span></span></span></span></span></span></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151322188.png" alt="线性组合策略伪代码，将前缀未命中率与归一化批大小按权重求和"></p>
+<p>在这个公式里，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>hit</mtext></mrow><annotation encoding="application/x-tex">\text{hit}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">hit</span></span></span></span></span>（即 <code>kv_hit_ratio</code>）表示候选实例本地已缓存的前缀占当前请求前缀的比例，命中越多，惩罚项 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mtext>hit</mtext></mrow><annotation encoding="application/x-tex">1-\text{hit}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">hit</span></span></span></span></span> 就越小；<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>norm_bs</mtext></mrow><annotation encoding="application/x-tex">\text{norm\_bs}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">norm_bs</span></span></span></span></span> 则是将实例当前批大小（等待数加运行数）归一化到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[0,1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span> 区间的负载项，经过统一量纲后才能与命中率相加；而权重系数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span>（图中示例设为 <code>0.7</code>）用来调节调度器对两个目标的偏重程度，这也引入了一个需要人工设定的超参数自由度。</p>
+<p>引入 KV$ 亲和带来的性能收益相当可观。如下图所示，在 Bailian 真实的 ChatBot 业务流量轨迹（trace）测试中（使用 Qwen-30B-A3B 模型与 16 张 NVIDIA H20 GPU 运行 20 分钟），加入缓存命中率项后，集群平均缓存命中率从 <code>0.173</code> 提升至 <code>0.378</code>，平均 TTFT 下降了 84%。由于大量共享前缀无需重新计算 prefill，释放出的 GPU 算力减少了同一批次中 prefill 对计算资源的占用，连带让 decode 阶段推进得更快，TPOT 也随之下滑了 17%。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151320174.png" alt="在 vLLM 中加入命中率打分项后，缓存命中率大幅上升且 TTFT 与 TPOT 均下降"></p>
+<h3 id="根本权衡">根本权衡</h3>
+<p>不过，提高缓存权重并不总能换来更好的性能。当调度器过度追求局部缓存命中时，具有相同前缀的请求会持续涌向同一台实例，打破负载平衡。如下图所示，当把权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span> 从 <code>0.7</code> 继续上调至 <code>0.9</code> 时，左下角的缓存命中率曲线几乎没有再上升多少，但右上角两个实例每 10 秒统计一次的 prefill 耗时差（<code>Prefill time |Ins.1 - Ins.2|</code>）却明显拉大并频繁出现尖峰，说明实例间的负载倾斜正在恶化。这就是分布式推理调度中最核心的根本权衡：负载均衡要求把请求打散以充分利用所有算力，而 KV$ 亲和要求把相似请求集中以提高缓存复用，两个目标天然互相牵制。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151330970.png" alt="将缓存权重从 0.7 提高到 0.9 后，命中率收益有限但实例间 prefill 负载倾斜显著加剧"></p>
+<h2 id="组合指标">组合指标</h2>
+<h3 id="统一模板">统一模板</h3>
+<p>为了在“均衡”和“亲和”之间做决策，调度器需要读取一系列指标（indicator）。所谓指标，就是路由决策时可以获取的量化数值，用来预测“如果把这个请求发往某个实例，代价会有多大”。负载侧常用的指标包括批大小（batch size）、总 token 数、排队 prefill token 数以及 decode 速度；KV$ 侧常用的指标包括前缀命中率和剩余待算 prefill token 数。这些数值通常由各推理实例周期性上报负载信息，再配合路由器本地维护的缓存索引计算得出（例如前缀命中率需要路由器结合请求内容在本地估算）。</p>
+<p>由于没有任何单一指标能够同时刻画负载压力与缓存复用，路由策略需要一个组合框架，将多个指标合成为一个可比较的标量分数，最终选出分数最小的实例。如下图所示，<code>score(inst)</code> 先分别读取负载侧指标 <code>x1</code> 和缓存侧指标 <code>x2</code>，再通过 <code>combine(x1, x2)</code> 完成融合。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151330628.png" alt="统一路由模板：分别读取负载侧与缓存侧指标，组合为标量打分后选最小"></p>
+<h3 id="三种已有组合">三种已有组合</h3>
+<p>围绕指标如何选取以及 <code>combine</code> 函数如何构造，学术界和工业界已有的工作大致可以分为三类。如下页汇总所示，第一类是线性组合（linear combination），将不同指标归一化后加权求和，代表系统有 Bailian 和 AI-Dynamo（其中 Dynamo 使用归一化的剩余 prefill token 数 <code>P-Tkn</code> 与总 token 数 <code>total-Tkn</code> 相加）；第二类是过滤式（filter-based），根据负载阈值在不同分支间切换策略，代表系统是 AIBrix-KV$；第三类是模拟器式（simulator-based），直接用离散事件和性能模型预测请求在该实例上的 TTFT 作为分数，代表系统有 MoonCake 和 llm-d。此外，Preble 采用了先过滤再线性打分的混合方式，而 PolyServe 则属于模拟器路线。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151330232.png" alt="线性组合、过滤式与模拟器式三类路由组合方案及其代表系统"></p>
+<h3 id="过滤式">过滤式</h3>
+<p>过滤式策略试图绕开线性组合中“如何确定归一化尺度与权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span>”的麻烦。以 AIBrix 的 <code>prefix_cache.go</code> 为例，如下图所示，它先检查集群内最大与最小批大小的差值 <code>max_bs() - min_bs()</code> 是否超过阈值 <code>RANGE</code>（默认设为 <code>8</code>）。如果超过阈值，说明负载已经出现明显倾斜，路由器进入负载均衡分支，直接从所有实例中挑选批大小最小的实例；反之，如果负载差在容忍范围内，则进入缓存亲和分支，完全按前缀命中率 <code>kv_hit_ratio</code> 选出命中最高的实例（并列时再看最小批大小）。由于两个指标不再相加，过滤式既不需要归一化，也不需要权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span>，同时能够把批大小的绝对倾斜硬性压在阈值 <code>RANGE</code> 以内。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151318196.png" alt="过滤式组合伪代码（AIBrix）：先判断批大小差值是否超阈值，再决定只看负载还是只看命中率"></p>
+<p>然而，这种非此即彼的硬切换机制有一个明显缺点：一旦进入某个分支，另一个维度的信息就被完全丢弃。具体来说，当触发负载均衡分支（<code>max_bs - min_bs &gt; RANGE</code>）时，打分里只看批大小，哪怕某个请求的 prompt 前缀已经在某台实例上缓存了 90%，调度器也会把它送去最闲的实例从头执行 prefill——这忽略了一个基本事实：缓存命中本身就能大幅减少 GPU 上的 prefill 计算时间，本质上也是一种“减负”。相比之下，线性组合中的两项始终共同参与评估，没有任何一方会被完全清零。如下图所示，在 Coder 业务轨迹测试中，无论将过滤阈值 <code>RANGE</code> 扫过 <code>4</code>、<code>8</code>、<code>12</code> 还是 <code>16</code>，它在 P50、P90、P99 TTFT 上的表现都追不上调优后的线性组合（图中红色柱 <code>BL</code>）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151318517.png" alt="Coder 轨迹上不同阈值的过滤式策略在 P50/P90/P99 TTFT 上均不及调优的线性组合 BL"></p>
+<h3 id="都要调参">都要调参</h3>
+<p>无论是线性组合的权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span> 还是过滤式的阈值 <code>RANGE</code>，都不存在放之四海而皆准的取值，最优参数会随着业务负载特征的变化而改变。如下图所示，线性组合在 Coder 负载下最佳权重是 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi><mo>=</mo><mn>0.7</mn></mrow><annotation encoding="application/x-tex">\lambda = 0.7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.7</span></span></span></span>（P50/P90/P99 TTFT 均最低），但在 ToolAgent 负载下最佳值却变成了 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi><mo>=</mo><mn>0.55</mn></mrow><annotation encoding="application/x-tex">\lambda = 0.55</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.55</span></span></span></span>；同样，在右图的 ChatBot 测试中，改变过滤式的阈值也会导致 P90 与 P99 TPOT 明显波动。要在真实生产环境中确定这些超参数，往往需要在 GPU 集群上反复回放历史请求轨迹，消耗大量算力与时间；更棘手的是，线上业务负载会随时间推移发生分布漂移，几天前调好的参数可能很快就不再适用。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151331339.png" alt="不同负载下线性组合最佳权重（0.7 对 0.55）与过滤式最佳阈值均发生改变"></p>
+<h3 id="模拟器式">模拟器式</h3>
+<p>为了避免手工编写线性加权或阈值分支规则，模拟器式路线选择直接构建一个推理引擎的性能模拟器：对于每个候选实例，预测请求发往该实例后能获得的 TTFT，然后选出预测 TTFT 最小的实例，如下图伪代码所示。至此，指标的组合方式从人工指定的简单函数，变成了一个基于系统建模的非线性预测函数。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151327289.png" alt="模拟器式组合伪代码，直接以模拟器预测的 TTFT 作为打分依据"></p>
+<p>模拟器的核心骨架是离散事件模拟（Discrete Event Simulation，DES）。DES 在内存中维护一张按时间戳排序的事件表，仿真时钟不需要逐毫秒步进，而是直接跳到下一个即将发生的事件上，执行该事件的状态更新逻辑，并把由此触发的新事件推入事件表。只要明确每个事件如何改变系统状态以及下一个事件何时发生，整套过程就可以在 CPU 上高速回放。如下方的简例所示，当仿真时钟在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>7</mn></mrow><annotation encoding="application/x-tex">t=7</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">7</span></span></span></span> 处理完“R1 完成”事件时，处于等待状态的 R2 得以开始运行，系统随即计算出“R2 完成”事件的时间戳 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>11</mn><mo>=</mo><mn>7</mn><mo>+</mo><mtext>R2 自身耗时</mtext></mrow><annotation encoding="application/x-tex">11 = 7 + \text{R2 自身耗时}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">11</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">7</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">R2 </span><span class="mord cjk_fallback">自身耗时</span></span></span></span></span> 并推入事件表，时钟随即跳向 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>11</mn></mrow><annotation encoding="application/x-tex">t=11</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">11</span></span></span></span>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151317495.png" alt="离散事件模拟的事件表与时钟跳变机制示意"></p>
+<p>将 DES 映射到 LLM 推理引擎时，模拟器只需关注两类关键事件（如下方伪代码与时序图所示）。当遇到 <code>req arrives</code> 事件时，新请求仅被压入 <code>waiting</code> 等待队列，并不立即调度；真正的调度发生在每次 GPU 迭代结束的 <code>iteration done</code> 事件边界——模拟器先记录本轮输出（若某个请求刚产出第一个 token，则记下它的 TTFT），接着调用引擎自身的调度逻辑 <code>vllm_schedule(batch, waiting)</code> 组建下一批待执行的请求，再向算子耗时预测器 <code>est(batch)</code> 询问这批计算需要多久，从而推算出下一次 <code>iteration done</code> 的发生时刻。如下方时序对比所示，CPU 上的 <code>handle()</code> 函数只在离散的迭代边界介入一次，而 GPU 上则按批连续执行 prefill 与 decode 的混合计算。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151316851.png" alt="将 DES 映射到 LLM 实例：在迭代边界调用引擎调度逻辑并询问耗时预测器 est"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151317175.png" alt="CPU 在离散事件边界执行调度与预测，GPU 上连续执行混合批次的 prefill 与 decode"></p>
+<p>耗时预测器 <code>est</code> 之所以能够实现，是因为 Transformer 模型单次前向传播对应的算子计算图是固定的。如下图所示，输入批次的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 个 token 依次经过 Embedding 层、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span> 个结构完全相同的 Transformer 层，最后到达 LM head；而在每一层内部，主要耗时集中在 Attention、MLP（多层感知机）和 Norm 等少数几类算子上。模型确定后，计算图结构随之固定，每次迭代变化的参数主要是输入批的规模。因此，<code>est</code> 可以拆解为针对每类算子建立小模型再相加，即 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>est</mtext><mo>≈</mo><mi>L</mi><mo>×</mo><mo stretchy="false">(</mo><mtext>est_attn</mtext><mo>+</mo><mtext>est_mlp</mtext><mo>+</mo><mo>⋯</mo><mtext> </mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{est}\approx L\times(\text{est\_attn}+\text{est\_mlp}+\cdots)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord text"><span class="mord">est</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">L</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mopen">(</span><span class="mord text"><span class="mord">est_attn</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">est_mlp</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mclose">)</span></span></span></span>。开源推理模拟器 Vidur 正是通过逐算子进行性能剖析（profile）并拟合回放，将请求级的预测误差控制在 9% 以内。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151322863.png" alt="固定模型下一次前向传播对应固定算子图，可按 Attention 与 MLP 等算子拆解建模"></p>
+<p>构建 <code>est</code> 模型分为两步。第一步是在目标硬件上进行实测剖析（profile）。以单层 MLP 为例，其计算包含两次矩阵乘法：先将输入激活 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo stretchy="false">[</mo><mi>N</mi><mo separator="true">,</mo><mi>d</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">x[N,d]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">x</span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">d</span><span class="mclose">]</span></span></span></span> 与权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>W</mi><mn>1</mn></msub><mo stretchy="false">[</mo><mi>d</mi><mo separator="true">,</mo><mn>4</mn><mi>d</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">W_1[d,4d]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord mathnormal">d</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mord mathnormal">d</span><span class="mclose">]</span></span></span></span> 相乘并过激活函数，再与 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>W</mi><mn>2</mn></msub><mo stretchy="false">[</mo><mn>4</mn><mi>d</mi><mo separator="true">,</mo><mi>d</mi><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">W_2[4d,d]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">[</span><span class="mord">4</span><span class="mord mathnormal">d</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">d</span><span class="mclose">]</span></span></span></span> 相乘。由于模型隐藏层维度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> 是常数，影响单次前向耗时的唯一变量就是当前批内的 token 总数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span>。从下方的实测曲线可以看到，MLP 层延迟随 <code>num_tokens</code> 的增加并不是平滑上升，而是呈现出明显的阶梯状跳变——例如在 128 附近仅仅增加 4 个 token，延迟就骤增 <code>2.9 ms</code>；而在 256 到 384 之间的平台上，增加 120 个 token 的延迟却几乎保持不变。这是因为底层 GPU kernel 会沿 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 维度按 128 行为一个分块（tile）并行切分，跨过分块边界时就需要多调度一轮计算块。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151329581.png" alt="MLP 层延迟随批内 token 数呈 128 阶梯状跳变，跨分块边界骤升而平台内持平"></p>
+<p>第二步是利用采样点对未实测的输入规模进行插值预测。如下图所示，测试中只剖析了 32 个规模点（占全部 256 个测试点的 12%），把其余 224 个点留作验证集。对比两种拟合器可以看出，差异的关键不在于参数量，而在于模型本身能否刻画阶梯特征：多项式回归最终选出了一条直线（MAPE 平均绝对百分比误差为 9.5%），在每个分块跳变点附近都会系统性地偏高或偏低；而基于分段常数的随机森林天然契合阶梯结构（MAPE 降至 5.9%），能够贴合硬件分块带来的平台效应。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151320566.png" alt="仅剖析 32 个规模点后，随机森林的分段常数特征比多项式直线更贴合阶梯状延迟曲线"></p>
+<p>当耗时模型调校准确时，模拟器式调度能发挥很强的效果。如下方 ToolAgent 负载测试所示，调校良好的模拟器（蓝柱）在 P50、P90、P99 各个分位上的 TTFT 与 TPOT 均不逊于甚至优于最佳调优的线性组合（浅绿柱）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151328225.png" alt="调优后的模拟器在 ToolAgent 负载各分位上的 TTFT 与 TPOT 均优于或持平调优线性组合"></p>
+<p>但模拟器方案的工程维护成本极高，它强绑定具体的模型架构与硬件型号。一旦更换模型或底层硬件而未重新剖析调校（即上图中的红柱 <code>Simulation (Poorly tuned)</code>），调度质量就会严重恶化——P90 TTFT 从 <code>1.6 s</code> 飙升到 <code>11.3 s</code>，P90 TPOT 从 <code>28 ms</code> 恶化到 <code>216 ms</code>。从下方的误差 CDF（累积分布函数）图也能看到，未重调模型的预测误差率中位数会从低于 10% 暴涨到约 60%。考虑到大模型（如 MoE 混合专家、线性注意力等新架构）和推理硬件迭代极快，每次变更几乎都意味着推倒重做性能模型。此外，即使模型完全调优，由于 decode 阶段的生成长度随机且并发干扰复杂，仍有约 10% 的请求存在超过 20% 的预测误差，而调度质量又高度依赖模拟器的准确度。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151327913.png" alt="更换模型未重调模拟器时，预测误差率 CDF 从低于 10% 恶化至约 60%"></p>
+<h3 id="小结">小结</h3>
+<p>回顾上述三类既有方案，它们本质上都在通过不同形式的外部人工配置，来尝试平衡 KV$ 亲和与负载均衡（如下表总结）。线性加权方案依赖按负载调校的静态权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>λ</mi></mrow><annotation encoding="application/x-tex">\lambda</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">λ</span></span></span></span>，无法适应动态的负载漂移；过滤式分支方案依赖切换阈值，硬切换会直接丢弃另一个优化目标；模拟器方案依赖逐模型、逐硬件拟合的延迟模型，一旦精度不足反而会让调度效果变得更差。它们的共同症结在于组合函数都需要外部先验知识——要么是一个权重、要么是一个阈值、要么是一套精确的性能模型。能否在完全不调参的前提下，同时有效兼顾负载均衡与缓存亲和，正是 LMetric 的出发点。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151329907.png" alt="三类已有组合策略调校的对象及其结构性缺陷对比表"></p>
+<h2 id="乘法组合">乘法组合</h2>
+<p>LMetric 给出的方案非常简洁：把加法换成乘法。如下图伪代码所示，调度器针对每个候选实例计算 <code>p_token * bs(inst)</code> 并选取最小值，其中 <code>p_token</code> 是请求路由到该实例后仍然需要计算的剩余 prefill token 数（即扣除该实例本地 KV$ 命中部分后的数量），<code>bs(inst)</code> 是该实例当前的批大小。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151322536.png" alt="LMetric 乘法组合伪代码：以剩余 prefill token 数乘批大小作为打分，无需归一化与权重"></p>
+<p>与线性组合相比，乘法组合中不再需要 <code>LAMBDA</code> 和 <code>norm_bs</code>，因为乘法天生对量纲不敏感（给某一项乘以常数系数不会改变各个实例之间的大小排序），从而消除了所有需要人工调节的超参数；与模拟器方案相比，它无需构建复杂的耗时模型 <code>est</code>，打分只需两个实时计数器相乘即可完成。</p>
+<blockquote>
+<p>一次乘法怎么同时服务两个目标？</p>
+<p><code>p_token</code> 越小，说明该实例上本地缓存命中越多、缓存亲和度越好（同时待算 prefill 负担越轻）；批大小 <code>bs</code> 越小，说明实例当前负载越轻。两个正数相乘时，只要任意一项过大都会显著抬高乘积，因此选取乘积最小会自然地压低两个指标，不需要额外设置权重去仲裁。</p>
+</blockquote>
+<p>除了组合运算从加法改为乘法，LMetric 在两侧指标的选取上也做了针对性设计。</p>
+<p>在 KV$ 亲和与 prefill 负载侧，LMetric 选择了 <code>P-token</code>（即加上当前实例队列里待算 prefill 工作后、该请求路由过去仍需执行的 prefill token 量，已扣除命中缓存），而没有沿用常见的 <code>1 - hit</code>。虽然两者都能感知前缀缓存命中率，但 <code>1 - hit</code> 只看比例，完全忽略了实例队列里是否已经堆积了大量 prefill 任务。如下图所示，在面板（b）缓存命中率几乎重合的情况下，面板（a）显示 <code>P-token</code> 将 P95 尾部的 TTFT 又降低了 42.8%。原因就在于面板（c）所揭示的现象：使用 <code>1 - hit</code> 时，调度器会不断把命中前缀的请求继续堆往热点实例，导致 1100–1200 秒区间内排队待算的 prefill token 暴涨至 200K 以上，而 <code>P-token</code> 感知到了队列里的 prefill 堆积并及时分流，将排队量控制在较低水平。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151323160.png" alt="P-token 与 (1-hit) 在命中率相近时，前者显著减少排队 prefill token 并压低尾部 TTFT"></p>
+<p>在 decode 负载侧，LMetric 选择了批大小 <code>BS</code>，而没有采用 Dynamo、AIGW 等系统使用的总 token 数（<code>#tokens</code>）。由于 prefill 工作量已经在 <code>P-token</code> 中度量，这一项只需负责刻画 decode 阶段的内存带宽与计算压力。从下方面板（b）的箱线图可以看出，在相同的批大小下（例如 <code>BS = 32</code> 时），批内总 token 数的分布方差非常大（跨度从约 60K 到 175K），信号噪声过强；同时，decode 每步的耗时 TPOT 并不与总 token 数成正比，一个批大小不大但上下文较长的请求组，其 decode 速度未必比大并发小上下文的批次慢。因此，面板（a）的实测 CDF 也印证了 <code>BS</code> 相比 <code>#tokens</code> 能带来更低的尾部 TTFT 与 TPOT。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151316347.png" alt="相同批大小下总 token 数方差极大，使用批大小 BS 作为负载指标比总 token 数更稳定"></p>
+<h2 id="评测">评测</h2>
+<p>系统工作需要公平、可复现的端到端评测。实验搭建在 16 张 NVIDIA H20 GPU 上，选用 <code>Qwen3-30B-A3B</code> 与 <code>Qwen2.5-7B</code> 两个模型，在 Chatbot、Coder、Agent、ToolAgent 四条真实业务轨迹下扫描不同的请求到达速率，并将乘法组合（LMetric）与 vLLM-v1（纯负载均衡）、Dynamo、llm-d（模拟器路线）以及 Bailian（调优线性组合）四个生产级调度器进行端到端对比。如下方 16 宫格曲线所示，在不同负载和请求速率下，LMetric 无需任何调参即在 TTFT Mean/P99 和 TPOT Mean/P99 上保持了领先或与最佳基线持平的表现。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151317833.png" alt="LMetric 与 vLLM-v1、Dynamo、llm-d、Bailian 在四条轨迹上的端到端延迟对比"></p>
+<p>为了验证收益来源，以 <code>Qwen3-30B</code> 在 ChatBot 负载下的细粒度指标为例。从下方的缓存命中率曲线可以看到，LMetric 拿到了与调优后的 Bailian 及 llm-d 几乎相当的 KV$ 命中率（均在 0.5 上下波动）；而在最底下的实例间 prefill 耗时差曲线中，LMetric 在 10 秒时间窗内的实例耗时差 <code>|Ins.1 - Ins.2|</code> 明显比 llm-d 更平稳（尤其在 300–400 秒区间）。换言之，它在保住同等缓存复用率的同时实现了更均衡的负载分配。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151332395.png" alt="ChatBot 负载下 LMetric 取得了与 Bailian 和 llm-d 相近的缓存命中率"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151332092.png" alt="同等命中率下，LMetric 的实例间 10 秒 prefill 耗时差比 llm-d 更均衡"></p>
+<p>在实际生产集群上也进行了线上灰度验证：将集群划分为两部分（各包含数百张 GPU），保持两边每张 GPU 承担的请求速率严格对齐，其中三分之二流量运行原基线策略，三分之一流量切入乘法组合。线上观测结果显示，TTFT 下降 39%、TPOT 下降 51%——这正是文章开头那张监控截图中“只改一个调度函数就获得接近两倍性能提升”的来源。</p>
+<h2 id="Agent-负载">Agent 负载</h2>
+<h3 id="会话">会话</h3>
+<p>随着大模型应用从单轮问答转向编程助手等 agent（例如 Claude Code），集群面对的流量形态发生了根本变化。一个 agent 通常通过一个会话（session）来完成复杂任务，如下图工作流所示：先发出首轮请求，拿到模型回复后，agent 在本地调用工具（如查看代码文件、修改源码、执行测试），再把工具执行结果追加到已有上下文末尾，发出下一轮请求。在无状态的推理 API 架构下，第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi></mrow><annotation encoding="application/x-tex">i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span> 轮请求会携带完整的历史上下文，因此其前缀恰好能与第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">i-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7429em;vertical-align:-0.0833em;"></span><span class="mord mathnormal">i</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> 轮请求留下的 KV$ 匹配。对于服务端引擎而言，接口协议和单次 API 调用形式没有变化，真正发生变化的是跨请求的上下文连续性与负载结构。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151315527.png" alt="一个 coding agent 会话中，各轮请求逐轮追加工具执行结果形成连续递增的前缀"></p>
+<h3 id="目标变为-TPS">目标变为 TPS</h3>
+<p>人类用户与 agent 对延迟的感知方式截然不同。人类阅读流式输出，关心首字何时出现（TTFT）以及字词蹦出的节奏是否稳定（TPOT）；而 agent 必须等完整的一整段回复全部生成后才能解析指令并调用工具，单个输出 token 的快慢对它来说并不可见，真正决定任务进度的是整段回复的完成时间。同时，完成一个复杂 agent 任务动辄消耗上百万 token，巨大的消耗量使得服务成本异常敏感，集群必须具备极高的产出率。因此，集群的核心优化目标从单请求低延迟转向了 TPS（Tokens Per Second，每秒产出的 token 数）。当然，延迟约束只是放宽而并未消失——如果单次响应太慢，在 agent 看来依然等同于请求超时，因此工程上通常使用“SLO 内的 TPS”（TPS within SLO）作为衡量标准，即只统计那些同时满足 TTFT 与 TPOT SLO 约束的请求所产出的有效 token。</p>
+<h3 id="复用更高更早">复用更高更早</h3>
+<p>从缓存特征来看，agent 负载与传统聊天负载有两个显著差异：可复用的比例更高，且复用的时间窗口更早。</p>
+<p>如下图所示，在传统聊天时代，理想情况下的总体缓存命中率只有 54–62%；而在 agent 时代，高达 81–82% 的 prefill token 是可复用的（其中会话内后续轮次的上下文追加约占 67%，固定的系统提示占 18–20%）。越接近满命中，命中率每多提升一个百分点的价值就越大：剩余待算 prefill 算力正比于 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>−</mo><mtext>hit</mtext></mrow><annotation encoding="application/x-tex">1-\text{hit}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">hit</span></span></span></span></span>，命中率从 50% 提到 55% 只节省了 10% 的剩余算力，而从 90% 提到 95% 却能直接将剩余算力减半。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151323463.png" alt="传统聊天（54–62%）与 agent 负载（81–82%）的可复用 prefill token 比例及构成对比"></p>
+<p>在时间分布上，聊天场景中模型输出后需要等待人类阅读和打字，因此有一半的缓存复用间隔超过 100 秒（P90 更是长达 8.6 分钟），在此期间旧请求的 KV$ 很容易已被显存驱逐；而 agent 拥有极短的自动化反馈环，93–94% 的请求由程序在工具返回后立即发出。如下图右侧 CDF 所示，agent 场景中 90% 的缓存复用都集中在约 100 秒以内完成，这意味着下一轮请求到达时，上一轮留下的 KV$ 大概率依然热乎地留在原实例的显存中。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151323825.png" alt="聊天场景复用间隔长（P90 达 8.6 分钟），而 agent 场景 90% 的复用集中在 100 秒内"></p>
+<h3 id="已有调度的困境">已有调度的困境</h3>
+<p>然而，面对复用率极高的 agent 负载，前文介绍的已有方法依然受限于 KV$ 亲和与负载均衡之间的权衡，而且一味为了均衡而牺牲 KV$ 亲和，对整体性能并不最优。从下图 32 实例的实测回放结果可以看到，尽管乘法组合（LMetric）把负载压得比 Bailian 平稳得多（窗口内最大/平均负载比 <code>max/mean</code> 基本控制在 8 以内，而 Bailian 高达 12–15），但这种均衡是以牺牲缓存命中为代价的：LMetric 的 KV$ 命中率只有 33%，远低于 Bailian 的 58%，最终导致 SLO 内的有效 TPS 只有 431，反而明显落后于 Bailian 的 944。也就是说，无论是偏重亲和导致严重倾斜的 Bailian，还是强行拉平负载却丢掉热缓存的 LMetric，都无法在 agent 场景下同时把两头都做好。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151315980.png" alt="32 实例 agent 负载回放：LMetric 负载更平但命中率（33%）与有效 TPS（431）均低于 Bailian"></p>
+<h2 id="全局-KV-存储">全局 KV 存储</h2>
+<p>既然把请求强行绑定在单机显存上会引发“要命中还是要均衡”的两难冲突，那么有没有办法从存储架构上同时拿到负载均衡和 KV$ 复用？如今在生产集群中已成为标配的全局层（global tier）KV 存储给出了第一层解耦方案：它将各个实例释放或产出的 KV$ 池化到集群级的 CPU 内存（CPU DRAM）甚至云存储中。如下图所示，当某个实例本地没有请求所需的 KV$ 时，可以通过 PCIe 从本机 CPU 内存取回（路径 ①），也可以经由高速数据中心网络通过 RDMA（Remote Direct Memory Access，远程直接内存访问）从其他节点的内存池中拉取（路径 ②、③）。这样一来，缓存复用不再死板地绑定在“请求必须发回原实例”这一放置前提上，且整个集群的聚合 KV$ 传输带宽会随参与服务的实例数线性扩展，即 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mtext># instances utilized</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\text{\# instances utilized})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord text"><span class="mord"># instances utilized</span></span><span class="mclose">)</span></span></span></span>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151319521.png" alt="全局 KV 存储架构：实例可通过 PCIe 或 RDMA 从集群内存池取回本地缺失的缓存"></p>
+<p>在配备完整全局层的集群上，纯负载均衡策略的表现发生了质变。如下方 32 实例实测回放所示，纯负载均衡的总缓存命中率达到了 73%，与 Bailian 的 75% 几乎持平——区别在于 Bailian 主要命中本地显存（<code>local</code>），而纯负载均衡通过从全局池拉取（<code>global</code>）补齐了缺失部分。在有效 TPS 上，纯负载均衡达到 1547，与 Bailian 的 1653 差距已经缩小到 7% 以内；与此同时，它的负载倾斜度（<code>max/mean</code>）均值仅有 1.1，几乎是一条紧贴左侧的垂线，而 Bailian 的倾斜均值高达 20.7。不过也要注意，全局池中的跨机/跨总线 KV$ 搬运本身仍存在传输延迟与网络带宽开销，因此那不到 7% 的 TPS 差距说明：如果能尽可能多地实现本地命中，系统还有进一步挖潜的空间。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151319182.png" alt="配备完整全局层后，纯负载均衡总命中率（73%）接近 Bailian（75%）且负载倾斜极小"></p>
+<h2 id="会话亲和调度">会话亲和调度</h2>
+<p>全局 KV 池兜底之后，第二个优化机会来自 agent 会话自身的结构规律。这基于两个直接观察：第一，不同会话独立产生并在集群里分布相对均匀，如果能把不同会话均匀摆放到各个实例，就能免费得到负载均衡；第二，一旦某个会话的初始请求落定在某个实例上，只要把该会话的后续请求都“钉”（pin）在同一台实例上，绝大多数轮次就能直接命中本地显存里的 KV$。至于每个会话的第一轮请求（主要复用公共的系统提示），因为没有任何历史包袱，直接交给负载均衡并由全局 KV 池接住即可，如下图所示。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151325791.png" alt="会话亲和调度示意：会话首轮由全局池兜底复用，后续轮次钉在单实例获得本地命中"></p>
+<p>落实这一思路的工程难点在于：路由器如何准确地获取“当前请求属于哪个会话”的信息？直接依赖请求里携带的 <code>session ID</code> 存在两个棘手问题，如下图所示。首先，session ID 由各种第三方客户端（如 Claude Code、OpenClaw 等）自行生成，推理平台无法强求所有客户端遵守规范——实践中 ID 经常缺失，或者两个完全无关的客户端撞出同一个 <code>sid = 42</code>；其次，即便 ID 唯一，如果让路由器自己在内存里维护一张全局会话映射表（<code>s17 -&gt; inst 2</code>、<code>s42 -&gt; inst 5</code>……），随着活跃会话不断累积，表项的记录、保活刷新和过期回收都会成为路由器的沉重负担。因此，理想的调度器应当能够无状态地识别会话归属，同时不对客户端提任何额外要求。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151326889.png" alt="直接按 session ID 调度的两大难题：跨客户端 ID 撞号与路由器会话映射表无限膨胀"></p>
+<p>为此，SMetric 放弃了“将所有指标揉成单一数值”的打分公式，转而采用一套无状态的、以会话为中心的分流规则。如下方伪代码（a）所示，SMetric 首先通过请求体历史消息列表的长度 <code>#messages</code> 直接推断出当前请求是第几轮（<code>req.turn</code>），路由器无需存储任何每会话状态。对于首轮请求（<code>turn == 0</code>），路由器直接走均衡分支（<code>rr_argmin(estimate_load)</code>），依靠全局 KV 池完成系统提示复用；对于后续轮次（<code>turn != 0</code>），路由器直接查询各实例上当前请求的本地 KV$ 命中长度 <code>c = kvc.hit_len(req)</code>，选出命中最高的那台实例 <code>prev = instances.argmax(c)</code>——这台实例极大概率就是刚刚服务过该会话上一轮请求的实例，于是默认将请求钉回 <code>prev</code>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151328929.png" alt="SMetric 无状态会话中心路由伪代码（a）：首轮均衡，后续轮次通过本地最大命中定位上一轮实例"></p>
+<p>不过，由于会话在放置首轮请求时无法预知未来会持续多少轮、上下文会长到多大，如果无条件永远钉死在同一台实例上，几个长会话凑巧碰头就可能把该实例压垮。因此，SMetric 在“钉住”条件中加入了两道安全护栏（如下方代码（b）、（c）与前图中的 <code>session_cached</code> 所示）：第一道护栏是 SLO 检查 <code>meets_ttft(req, prev)</code>，它利用基于排队 prefill 加上非线性注意力与线性计算开销的负载模型 <code>estimate_load</code>，估算当前请求留在 <code>prev</code> 上的预期 TTFT 是否仍在容忍期限 <code>SLACK * ttft_slo(req)</code> 内；只有赶得上截止时间才继续钉住，一旦过载就立刻退回均衡分支，将该会话平滑迁移到最轻载的实例上（仅当集群里所有实例都无法满足 TTFT，即 <code>none_meets_ttft(req)</code> 成立时，才作为保底手段继续留在 <code>prev</code> 以免去别处再付一次冷启动开销）。第二道护栏是 <code>session_cached(req, prev)</code>，它对比当前本地命中长度 <code>c[prev]</code> 与根据请求历史估算的期望命中 <code>est_hit(req)</code>；如果远低于预期比例 <code>HIT_RATIO * est_hit(req)</code>，说明该会话的本地缓存大概率已经被显存驱逐，此时不再强行钉住，而是直接当作首轮请求重新做负载均衡。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151319849.png" alt="SMetric 的两道护栏伪代码：（b）TTFT SLO 期限检查与（c）排队及非线性 prefill 负载模型"></p>
+<p>在配备完整全局 KV 池（Mooncake 加 LMCache）的 32 实例实测平台（4 个节点乘 8 张 H20 GPU、运行 Qwen3-Coder-30B 与 vLLM）上，回放真实生产 trace 并将请求速率从 1.0 倍扫描到 2.0 倍，结果如下图所示。在左图的 1.5 倍负载饱和点上，SMetric 在 SLO 约束内产出的有效 TPS 比 Bailian、LMetric 以及纯负载均衡高出 15%；而在右图 384 实例的大规模模拟回放中，SMetric 的窗口负载倾斜度（<code>per-window max/mean</code>）紧贴纯负载均衡曲线，远低于 LMetric 与严重倾斜的 Bailian，实现了高本地缓存命中与低负载倾斜的兼得。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261203151329247.png" alt="SMetric 在 32 实例实测饱和点取得高出 15% 的有效 TPS，且在 384 实例回放中保持极低负载倾斜"></p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/03/SE3331_17/">https://acannedfish.github.io/2026/12/03/SE3331_17/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background3.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/01/SE3331_16/" title="计算机系统工程-16：大模型推理引擎与请求调度"><img class="cover" src="/img/background2.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">计算机系统工程-16：大模型推理引擎与请求调度</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/08/SE3331_18/" title="计算机系统工程-18：MapReduce 与批处理框架"><img class="cover" src="/img/background4.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">计算机系统工程-18：MapReduce 与批处理框架</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/01/SE3331_16/" title="计算机系统工程-16：大模型推理引擎与请求调度"><img class="cover" src="/img/background2.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-01</div><div class="info-item-2">计算机系统工程-16：大模型推理引擎与请求调度</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">134</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%9B%86%E7%BE%A4%E4%B8%8E%E5%85%A8%E5%B1%80%E8%B0%83%E5%BA%A6%E5%99%A8"><span class="toc-number">1.</span> <span class="toc-text">集群与全局调度器</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B4%9F%E8%BD%BD%E5%9D%87%E8%A1%A1"><span class="toc-number">2.</span> <span class="toc-text">负载均衡</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AE%E8%BD%AC"><span class="toc-number">2.1.</span> <span class="toc-text">轮转</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%B7%E6%B1%82%E4%B8%8D%E7%AD%89%E9%95%BF"><span class="toc-number">2.2.</span> <span class="toc-text">请求不等长</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E7%9F%AD%E9%98%9F%E5%88%97"><span class="toc-number">2.3.</span> <span class="toc-text">最短队列</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%95%B0%E8%AF%B7%E6%B1%82%E4%B8%8D%E7%AD%89%E4%BA%8E%E6%95%B0%E5%B7%A5%E4%BD%9C%E9%87%8F"><span class="toc-number">2.4.</span> <span class="toc-text">数请求不等于数工作量</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#KV-%E7%BC%93%E5%AD%98%E4%BA%B2%E5%92%8C"><span class="toc-number">3.</span> <span class="toc-text">KV 缓存亲和</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BA%BF%E6%80%A7%E7%BB%84%E5%90%88"><span class="toc-number">3.1.</span> <span class="toc-text">线性组合</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B9%E6%9C%AC%E6%9D%83%E8%A1%A1"><span class="toc-number">3.2.</span> <span class="toc-text">根本权衡</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BB%84%E5%90%88%E6%8C%87%E6%A0%87"><span class="toc-number">4.</span> <span class="toc-text">组合指标</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%9F%E4%B8%80%E6%A8%A1%E6%9D%BF"><span class="toc-number">4.1.</span> <span class="toc-text">统一模板</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%89%E7%A7%8D%E5%B7%B2%E6%9C%89%E7%BB%84%E5%90%88"><span class="toc-number">4.2.</span> <span class="toc-text">三种已有组合</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%87%E6%BB%A4%E5%BC%8F"><span class="toc-number">4.3.</span> <span class="toc-text">过滤式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%83%BD%E8%A6%81%E8%B0%83%E5%8F%82"><span class="toc-number">4.4.</span> <span class="toc-text">都要调参</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A8%A1%E6%8B%9F%E5%99%A8%E5%BC%8F"><span class="toc-number">4.5.</span> <span class="toc-text">模拟器式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B0%8F%E7%BB%93"><span class="toc-number">4.6.</span> <span class="toc-text">小结</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B9%98%E6%B3%95%E7%BB%84%E5%90%88"><span class="toc-number">5.</span> <span class="toc-text">乘法组合</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%AF%84%E6%B5%8B"><span class="toc-number">6.</span> <span class="toc-text">评测</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Agent-%E8%B4%9F%E8%BD%BD"><span class="toc-number">7.</span> <span class="toc-text">Agent 负载</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%9A%E8%AF%9D"><span class="toc-number">7.1.</span> <span class="toc-text">会话</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%9B%AE%E6%A0%87%E5%8F%98%E4%B8%BA-TPS"><span class="toc-number">7.2.</span> <span class="toc-text">目标变为 TPS</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%8D%E7%94%A8%E6%9B%B4%E9%AB%98%E6%9B%B4%E6%97%A9"><span class="toc-number">7.3.</span> <span class="toc-text">复用更高更早</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B7%B2%E6%9C%89%E8%B0%83%E5%BA%A6%E7%9A%84%E5%9B%B0%E5%A2%83"><span class="toc-number">7.4.</span> <span class="toc-text">已有调度的困境</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%85%A8%E5%B1%80-KV-%E5%AD%98%E5%82%A8"><span class="toc-number">8.</span> <span class="toc-text">全局 KV 存储</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BC%9A%E8%AF%9D%E4%BA%B2%E5%92%8C%E8%B0%83%E5%BA%A6"><span class="toc-number">9.</span> <span class="toc-text">会话亲和调度</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
