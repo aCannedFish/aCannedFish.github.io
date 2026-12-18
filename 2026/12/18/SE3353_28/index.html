@@ -1,0 +1,903 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-28：Apache Spark | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="引擎定位架构 内存计算破局 传统 Hadoop MapReduce 在设计上强依赖高持久性，暴露出两大结构性瓶颈：作业无状态粗粒度、无法跨作业共享内存；Map 输出需写本地磁盘，Reduce 结果需经 3 副本网络复制落盘 HDFS。在 PageRank、梯度下降等多轮迭代算法中，80%~90% 的执行时间耗费在反序列化与磁盘读写上。 加州大学伯克利分校提出的 Apache Spark 并非简单“">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-28：Apache Spark">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_28/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="引擎定位架构 内存计算破局 传统 Hadoop MapReduce 在设计上强依赖高持久性，暴露出两大结构性瓶颈：作业无状态粗粒度、无法跨作业共享内存；Map 输出需写本地磁盘，Reduce 结果需经 3 副本网络复制落盘 HDFS。在 PageRank、梯度下降等多轮迭代算法中，80%~90% 的执行时间耗费在反序列化与磁盘读写上。 加州大学伯克利分校提出的 Apache Spark 并非简单“">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:28:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T01:26:51.498Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-28：Apache Spark",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_28/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:28:00.000Z",
+  "dateModified": "2026-12-18T01:26:51.498Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_28/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-28：Apache Spark',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-28：Apache Spark&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-28：Apache Spark</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:28:00.000Z" title="发表于 2026-12-18 08:28:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T01:26:51.498Z" title="更新于 2026-12-18 09:26:51">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="引擎定位架构">引擎定位架构</h2>
+<h3 id="内存计算破局">内存计算破局</h3>
+<p>传统 Hadoop MapReduce 在设计上强依赖高持久性，暴露出两大结构性瓶颈：作业无状态粗粒度、无法跨作业共享内存；Map 输出需写本地磁盘，Reduce 结果需经 3 副本网络复制落盘 HDFS。在 PageRank、梯度下降等多轮迭代算法中，80%~90% 的执行时间耗费在反序列化与磁盘读写上。</p>
+<p>加州大学伯克利分校提出的 <strong>Apache Spark</strong> 并非简单“把文件读进内存”，而是通过<strong>弹性分布式数据集（RDD）</strong>、<strong>DAG 算子流水线融合（Pipelining）<strong>与</strong>基于血统（Lineage）的轻量容错</strong>重构分布式计算模型：连续窄依赖算子压平为单循环在 CPU 寄存器与缓存中直接流转，节点宕机按血统单点重算。由此实现内存迭代计算提速 <strong>100 倍</strong>、纯磁盘运行亦提速 <strong>10 倍</strong>。</p>
+<h3 id="统一生态全景">统一生态全景</h3>
+<p>早期大数据栈呈碎片化孤岛（MapReduce 批处理 + Hive SQL + Storm 流计算 + Mahout 算法），超半数算力消耗在跨系统数据搬运与格式对齐。Spark 以 <strong>One Stack to Rule Them All</strong> 哲学，依托底层统一内核打通全栈算力：</p>
+<ul>
+<li><strong>Spark Core</strong>：任务调度（DAG 切分与 TaskSet 分发）、统一内存管理、血统容错与多存储对接（HDFS、S3、Alluxio）。</li>
+<li><strong>Spark SQL</strong>：带 Schema 的列式关系视图（DataFrame / Dataset）、Catalyst 优化器（RBO + CBO）与 Tungsten 硬件加速，直读 Parquet、ORC、JSON、Iceberg、JDBC。</li>
+<li><strong>Structured Streaming</strong>：将实时流抽象为无界表（Unbounded Table），离线与实时 100% 复用代码，支持端到端 Exactly-Once。</li>
+<li><strong>MLlib &amp; GraphX</strong>：内存直连特征工程（OneHot、TF-IDF）、分类聚类流水线与 Pregel 图迭代计算；在大模型时代承担万亿 Token 预训练语料清洗与分布式 MinHash 去重枢纽。</li>
+</ul>
+<h3 id="核心运行实体">核心运行实体</h3>
+<p>Spark 集群运行时由三大物理实体协同驱动：</p>
+<ul>
+<li><strong>Driver Program（指挥大脑）</strong>：运行用户 <code>main()</code> 函数，创建并维护 <code>SparkSession</code> / <code>SparkContext</code>；负责 DAG 逻辑切分（DAGScheduler）、Stage 划分与 TaskSet 下发（TaskScheduler），监听 Executor 心跳与状态，绝不直接承担海量数据计算。</li>
+<li><strong>Cluster Manager（资源仲裁者）</strong>：外部资源管理器（Standalone / YARN / Kubernetes），不感知任务数据内容，仅负责仲裁 CPU Core 与 Memory 配额并指令从节点拉起 Executor。</li>
+<li><strong>Worker 与 Executor（计算工蜂）</strong>：Worker 为物理/虚拟宿主节点；<strong>Executor 是专属于单个 Application 的常驻 JVM 进程</strong>，贯穿应用全生命周期，内部以多线程并发执行多个 Task（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mtext> Core</mtext><mo>=</mo><mn>1</mn><mtext> Thread</mtext></mrow><annotation encoding="application/x-tex">1\text{ Core} = 1\text{ Thread}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> Core</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> Thread</span></span></span></span></span>），消灭 MapReduce 反复拉起进程的冷启动开销；内置 <strong>BlockManager</strong> 负责 RDD 缓存持有与 Shuffle 跨网拉取。</li>
+</ul>
+<h3 id="部署与管理器">部署与管理器</h3>
+<p><strong>Client Mode vs. Cluster Mode（以 Driver 物理驻留位置划分）</strong>：</p>
+<ul>
+<li><strong>Client Mode（客户端模式）</strong>：Driver 运行在本地提交机，标准输出直显终端，适合 <code>spark-shell</code>、<code>pyspark</code> 与 Jupyter 交互调试。存在两大生产致命隐患：执行 <code>collect()</code> 时成百上千 Executor 灌爆本地网卡与内存（OOM）；提交机休眠或断网导致 Driver 暴毙、整批集群作业灰飞烟灭。</li>
+<li><strong>Cluster Mode（集群模式 · 生产军规）</strong>：客户端提交包后即可退出，Cluster Manager 在机房内网 Worker 节点拉起 Driver 容器（YARN 下为 ApplicationMaster，K8s 下为 Driver Pod），享 10Gbps/100Gbps 内网带宽且支持 Driver 宕机自动重试，日志通过 Web UI 或日志中心回溯。生产 Airflow 定时任务与大规模 ETL 严禁使用 Client 模式。</li>
+</ul>
+<p><strong>三大集群资源管理器演进</strong>：</p>
+<ol>
+<li><strong>Standalone</strong>：Spark 内置 Master-Worker 调度器，结合 ZooKeeper 实现 Master 主备高可用，开箱即用但无法与其他框架共享资源池，适合开发测试与独立专享集群。</li>
+<li><strong>Hadoop YARN</strong>：通过 ApplicationMaster 动态申领 Container，配合 CapacityScheduler / FairScheduler 与 Hive、MapReduce、Flink 共池隔离，传统大型企业离线数仓主力。</li>
+<li><strong>Kubernetes Native</strong>：Driver 直连 K8s API Server 调度 Executor Pod，独立 Docker 镜像终结依赖冲突（Jar Hell）；支持白天微服务、夜间 Spark 的<strong>在线离线混部（Colocation）</strong>，物理机利用率飙升 40%+，配合 Spark Operator、Volcano 与 Spot 竞价实例成为云原生主流标准。</li>
+</ol>
+<h3 id="作业提交流程">作业提交流程</h3>
+<p>生产级 <code>spark-submit</code> 核心参数模板（单 Executor 核数建议 4~5 核以兼顾 HDFS 并发与 GC 停顿）：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="variable">$SPARK_HOME</span>/bin/spark-submit \</span><br><span class="line">  --master yarn \</span><br><span class="line">  --deploy-mode cluster \</span><br><span class="line">  --name <span class="string">&quot;Production_ETL_Pipeline&quot;</span> \</span><br><span class="line">  --driver-memory 8g \</span><br><span class="line">  --driver-cores 4 \</span><br><span class="line">  --executor-memory 16g \</span><br><span class="line">  --executor-cores 4 \</span><br><span class="line">  --num-executors 50 \</span><br><span class="line">  --conf spark.sql.adaptive.enabled=<span class="literal">true</span> \</span><br><span class="line">  --class com.reins.spark.JobMain \</span><br><span class="line">  /apps/jars/production-job-v3.jar</span><br></pre></td></tr></table></figure>
+<p><strong>六步提交流水线</strong>：</p>
+<ol>
+<li>Client 校验参数并上传依赖包，向 Cluster Manager 提交作业。</li>
+<li>Cluster Manager 仲裁资源，在从节点拉起 Driver（AM / Driver Pod）。</li>
+<li>Driver 初始化 <code>SparkContext</code>，向 Cluster Manager 申领指定规格 Executor 容器。</li>
+<li>Cluster Manager 通知各节点 NodeManager / Kubelet 拉起常驻 <code>CoarseGrainedExecutor</code> 进程。</li>
+<li><strong>Executor 反向注册（关键命脉）</strong>：Executor 主动跨网络回连 Driver 汇报心跳，建立长链路通信。</li>
+<li>DAGScheduler 切分 Stage，TaskScheduler 依据数据本地性派发 TaskSet 并发执行。</li>
+</ol>
+<p><strong>典型提交排障</strong>：长期卡在 <code>ACCEPTED / Pending</code> 说明队列资源打满或单 Executor 内存超出单机可用上限；报错 <code>Initial job has not accepted any resources</code> 通常为第 5 步反向注册失败（防火墙阻挡 Driver 随机端口或跨子网 NAT 无法解析 Driver IP）。</p>
+<h3 id="监控诊断体系">监控诊断体系</h3>
+<p>Spark Web UI 提供实时与历史双观测通道：<strong>Port 4040</strong> 为 Driver 内置实时监控端口（冲突顺延 4041/4042，作业结束即消亡）；<strong>Port 18080</strong> 为独立守护进程 <strong>Spark History Server</strong>，配合 <code>spark.eventLog.enabled=true</code> 重放持久化 EventLog。</p>
+<p>单 Task 耗时（Event Timeline）拆解为调度延迟（Scheduler Delay）、反序列化、计算耗时（Run Time）、JVM GC（占比超 10% 为堆吃紧告警）、Shuffle Fetch Wait 与 Result Fetch。</p>
+<p>四大核心诊断页与“看病四步法”：</p>
+<ol>
+<li><strong>Jobs / Stages</strong>：对比 Tasks 耗时分位数（Min / 25% / Median / 75% / Max），若 Max 远大于 Median（如 99% 秒完、个别跑数小时）必为数据倾斜；全部慢且 GC 飘红为内存不足。</li>
+<li><strong>Executors</strong>：追踪各节点 GC Time 占比与 Shuffle 读写吞吐，节点变为 Dead 时排查 Exit Code 137（OOM Killed）。</li>
+<li><strong>Storage</strong>：核查 <code>cache()</code> / <code>persist()</code> 的 <code>Fraction Cached</code>，若小于 100% 说明内存不足已发生磁盘溢写。</li>
+<li><strong>SQL</strong>：审视 Catalyst 物理计划树、各算子实际输出行数及 Join 算法（BroadcastHashJoin vs. SortMergeJoin）。</li>
+</ol>
+<h2 id="物理模型调度">物理模型调度</h2>
+<h3 id="不可变与血统">不可变与血统</h3>
+<p>传统分布式共享内存（DSM）允许细粒度可变更新，为防节点宕机必须执行高频跨网 Checkpoint 或 3 副本实时同步，导致网络与 WAL 开销压垮系统。Spark（NSDI 2012）提出 <strong>RDD 三位一体公理</strong>：</p>
+<ul>
+<li><strong>不可变性（Immutable）</strong>：只读分区集合，消灭并发写锁与跨机一致性协议。</li>
+<li><strong>粗粒度转换（Coarse-grained）</strong>：同一算子批量统一作用于全部分区。</li>
+<li><strong>血统追踪（Lineage Graph）</strong>：仅记录父数据集与变换公式，节点崩溃时按血统单点重算丢失分区，<strong>以廉价 CPU 重算换取昂贵冗余存储</strong>。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">特性维度</th>
+<th style="text-align:left">分布式共享内存（DSM）</th>
+<th style="text-align:left">弹性分布式数据集（RDD）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">读写粒度</td>
+<td style="text-align:left">细粒度读写单个内存单元</td>
+<td style="text-align:left">粗粒度批量统一变换</td>
+</tr>
+<tr>
+<td style="text-align:left">可变性</td>
+<td style="text-align:left">可变（Mutable）</td>
+<td style="text-align:left">绝对不可变（Immutable）</td>
+</tr>
+<tr>
+<td style="text-align:left">容错开销</td>
+<td style="text-align:left">昂贵网络复制 / Checkpoint</td>
+<td style="text-align:left">轻量血统重算（Lineage）</td>
+</tr>
+<tr>
+<td style="text-align:left">慢节点处理</td>
+<td style="text-align:left">难以处理 Straggler</td>
+<td style="text-align:left">推测执行（Speculation）备份</td>
+</tr>
+</tbody>
+</table>
+<h3 id="五大核心属性">五大核心属性</h3>
+<p><code>org.apache.spark.rdd.RDD[T]</code> 抽象基类本质是一份元数据配方（Recipe），由 <strong>3 个必选 + 2 个可选</strong>核心属性构成：</p>
+<figure class="highlight scala"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">abstract</span> <span class="class"><span class="keyword">class</span> <span class="title">RDD</span>[<span class="type">T</span>: <span class="type">ClassTag</span>] </span>&#123;</span><br><span class="line">  <span class="function"><span class="keyword">def</span> <span class="title">getPartitions</span></span>: <span class="type">Array</span>[<span class="type">Partition</span>]                            <span class="comment">// 1. 分区切片集合（必选）</span></span><br><span class="line">  <span class="function"><span class="keyword">def</span> <span class="title">compute</span></span>(split: <span class="type">Partition</span>, context: <span class="type">TaskContext</span>): <span class="type">Iterator</span>[<span class="type">T</span>] <span class="comment">// 2. 流式迭代计算（必选）</span></span><br><span class="line">  <span class="function"><span class="keyword">def</span> <span class="title">getDependencies</span></span>: <span class="type">Seq</span>[<span class="type">Dependency</span>[_]]                        <span class="comment">// 3. 父 RDD 依赖链（必选）</span></span><br><span class="line">  <span class="keyword">val</span> partitioner: <span class="type">Option</span>[<span class="type">Partitioner</span>] = <span class="type">None</span>                    <span class="comment">// 4. KV 分区器（可选）</span></span><br><span class="line">  <span class="function"><span class="keyword">def</span> <span class="title">getPreferredLocations</span></span>(split: <span class="type">Partition</span>): <span class="type">Seq</span>[<span class="type">String</span>] = <span class="type">Nil</span> <span class="comment">// 5. 数据本地性位置（可选）</span></span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<ol>
+<li><strong>Partitions</strong>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mtext> Partition</mtext><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><mn>1</mn><mtext> Task</mtext></mrow><annotation encoding="application/x-tex">1\text{ Partition} \iff 1\text{ Task}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7073em;vertical-align:-0.024em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> Partition</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">1</span><span class="mord text"><span class="mord"> Task</span></span></span></span></span>，直接锚定并行度基数。</li>
+<li><strong>Compute</strong>：返回惰性流 <code>Iterator[T]</code>，实现边拉取边变换，不在内存物化中间集合。</li>
+<li><strong>Dependencies</strong>：编织血统并区分窄依赖与宽依赖，指导 Stage 切分。</li>
+<li><strong>Partitioner</strong>：仅 <code>RDD[(K, V)]</code> 拥有（<code>HashPartitioner</code> / <code>RangePartitioner</code>），决定 Key 路由并可避免二次 Shuffle。</li>
+<li><strong>PreferredLocations</strong>：返回数据块所在宿主节点（如 HDFS DataNode），引导 TaskScheduler 实现“移动计算而非移动数据”。</li>
+</ol>
+<h3 id="算子惰性求值">算子惰性求值</h3>
+<p>Spark 算子严格二分为两类：</p>
+<ul>
+<li><strong>Transformations（转换算子 · 惰性造谱）</strong>：输入 RDD 返回新 RDD，仅在 Driver 端编织 DAG 血统，CPU 计算占用为 0%。单值型包括 <code>map</code>、<code>filter</code>、<code>flatMap</code>、<code>distinct</code>；键值型包括 <code>reduceByKey</code>（支持 Map 端预聚合，生产首选）、<code>groupByKey</code>（全量拉取明细，极易 OOM 慎用）、<code>join</code>、<code>mapValues</code>（保持原 Partitioner 零 Shuffle）。</li>
+<li><strong>Actions（行动算子 · 动量点火）</strong>：返回非 RDD 标量或写出外部存储（<code>count</code>、<code>first</code>、<code>take(n)</code>、<code>reduce</code>、<code>collect</code>、<code>saveAsTextFile</code>、<code>foreachPartition</code>），调用瞬间触发 <code>DAGScheduler.runJob()</code> 创建 ActiveJob 执行集群计算。生产严禁对海量 RDD 调用 <code>collect()</code>（打爆 Driver 内存与网卡），看样本用 <code>take(10)</code>，写外库必须用 <code>foreachPartition</code> 复用连接池。</li>
+</ul>
+<p><strong>惰性求值（Lazy Evaluation）三大工程红利</strong>：</p>
+<ol>
+<li><strong>算子流水线融合（Pipelining）</strong>：连续窄依赖算子压平为单个 <code>while(iter.hasNext)</code> 循环，数据在 CPU 寄存器与 L1/L2 Cache 中一次性流转。</li>
+<li><strong>全局执行计划重排</strong>：编译期自动执行谓词下推，或识别 <code>take(10)</code> 仅扫描头部少量分区即早停。</li>
+<li><strong>零中间态物化</strong>：迭代器流式消费将内存占用从 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathcal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span> 降至常数级 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathcal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>，大幅削减 GC 压力。</li>
+</ol>
+<p><strong>双刃剑警示（Double-Action Trap）</strong>：因 RDD 不存数据，若对同一 RDD 连续触发两次 Action（如先 <code>count()</code> 再 <code>saveAsTextFile()</code>），整个上游 DAG 会完整重算两遍，必须借助 <code>cache()</code> 截断重复计算。</p>
+<h3 id="窄宽依赖划分">窄宽依赖划分</h3>
+<p><strong>窄依赖（NarrowDependency）</strong>：父 RDD 的每个分区最多仅被子 RDD 的一个分区消费：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">∀</mi><mi>p</mi><mo>∈</mo><mtext>Partition</mtext><mo stretchy="false">(</mo><mi>R</mi><mi>D</mi><msub><mi>D</mi><mtext>parent</mtext></msub><mo stretchy="false">)</mo><mo separator="true">,</mo><mtext>  </mtext><mi mathvariant="normal">∣</mi><mo stretchy="false">{</mo><msup><mi>p</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>∈</mo><mtext>Partition</mtext><mo stretchy="false">(</mo><mi>R</mi><mi>D</mi><msub><mi>D</mi><mtext>child</mtext></msub><mo stretchy="false">)</mo><mo>∣</mo><mi>p</mi><mo>→</mo><msup><mi>p</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo stretchy="false">}</mo><mi mathvariant="normal">∣</mi><mo>≤</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\forall p \in \text{Partition}(RDD_{\text{parent}}),\; |\{ p&#x27; \in \text{Partition}(RDD_{\text{child}}) \mid p \to p&#x27; \}| \le 1
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">∀</span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.088em;vertical-align:-0.2861em;"></span><span class="mord text"><span class="mord">Partition</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">parent</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∣</span><span class="mopen">{</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8019em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Partition</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">child</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0519em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8019em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mclose">}</span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span></p>
+<p>包含 <code>OneToOneDependency</code>（<code>map</code>、<code>filter</code>）、<code>RangeDependency</code>（<code>union</code> 的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>:</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">N:1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">:</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> 合并）与 <code>PruneDependency</code>。具备三大红利：单 Executor 内纯内存流水线零网络落盘；单分区故障 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\mathcal{O}(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathcal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 局部自愈；若两张 RDD 拥有相同 <code>Partitioner</code> 且已协同分区（Co-partitioned），<code>join</code> 直接退化为无 Shuffle 的窄依赖。工程上在 <code>mapPartitions</code> 中严禁调用 <code>iter.toList</code> 破坏流式契约引发 OOM。</p>
+<p><strong>宽依赖（ShuffleDependency）</strong>：父 RDD 的单个分区被子 RDD 的多个分区消费：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">∃</mi><mi>p</mi><mo>∈</mo><mtext>Partition</mtext><mo stretchy="false">(</mo><mi>R</mi><mi>D</mi><msub><mi>D</mi><mtext>parent</mtext></msub><mo stretchy="false">)</mo><mo separator="true">,</mo><mtext>  </mtext><mi mathvariant="normal">∣</mi><mo stretchy="false">{</mo><msup><mi>p</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>∈</mo><mtext>Partition</mtext><mo stretchy="false">(</mo><mi>R</mi><mi>D</mi><msub><mi>D</mi><mtext>child</mtext></msub><mo stretchy="false">)</mo><mo>∣</mo><mi>p</mi><mo>→</mo><msup><mi>p</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo stretchy="false">}</mo><mi mathvariant="normal">∣</mi><mo>&gt;</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\exists p \in \text{Partition}(RDD_{\text{parent}}),\; |\{ p&#x27; \in \text{Partition}(RDD_{\text{child}}) \mid p \to p&#x27; \}| &gt; 1
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord">∃</span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.088em;vertical-align:-0.2861em;"></span><span class="mord text"><span class="mord">Partition</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">parent</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∣</span><span class="mopen">{</span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8019em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Partition</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">child</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∣</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal">p</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0519em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal">p</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8019em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mclose">}</span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span></p>
+<p>下游任意子分区必须等待上游全部父分区写盘完成才能汇总，形成不可逾越的<strong>分布式执行栅栏（Barrier）</strong>，强制切断内存流水线。其三大物理代价为：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>×</mo><mi>R</mi></mrow><annotation encoding="application/x-tex">M \times R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span></span></span></span> 全网连接风暴（ToR 交换机拥塞 / TCP Incast）、强制序列化与本地磁盘落盘开销、热点 Key 汇聚引发的数据倾斜与 OOM。<code>reduceByKey</code> 设置 <code>mapSideCombine = true</code> 在 Map 端本地预聚合，可将跨网字节数压缩数倍。</p>
+<h3 id="阶段切分容错">阶段切分容错</h3>
+<p><strong>DAGScheduler 逆向拓扑回溯切分算法</strong>：从触发 Action 的 Result RDD 逆向追溯父血统——遇到窄依赖直接吞并入当前 Stage 流水线；一旦遇到 <code>ShuffleDependency</code> 立即挥刀截断，封顶当前 Stage 并为父 RDD 开启新 Stage，直至全部祖先 RDD 归位。</p>
+<p>Stage 分为两类：<strong>ShuffleMapStage</strong>（产出 <code>ShuffleMapTask</code>，结果强制落盘供下游拉取）与 <strong>ResultStage</strong>（产出 <code>ResultTask</code>，计算最终结果回传 Driver 或写出外存）。后代 Stage 必须等待所有祖先 Stage 全部成功落盘后方可调度。</p>
+<p><strong>缓存（Cache/Persist）与检查点（Checkpoint）抉择</strong>：</p>
+<ul>
+<li><strong><code>cache()</code> / <code>persist()</code></strong>：暂存至内存或本地磁盘（<code>MEMORY_ONLY</code>、<code>MEMORY_AND_DISK</code>、<code>MEMORY_ONLY_SER</code> 等存储级别），<strong>绝不切断血统</strong>；若缓存被驱逐或节点宕机，自动沿原 Lineage 重算恢复，适合常规 ETL 多次复用。</li>
+<li><strong><code>checkpoint()</code></strong>：强制写入 HDFS/S3 等可靠外部存储，<strong>彻底斩断血统依赖链</strong>；后续直接从外存读取，避免超长迭代（如机器学习迭代 100 轮）导致血统树无限膨胀引发 Driver 栈溢出（StackOverflow）。</li>
+</ul>
+<p><strong>分区控制算子辨析</strong>：</p>
+<ul>
+<li><strong><code>coalesce(num, shuffle=false)</code></strong>：窄依赖就地合并相邻父分区，不走网络 Shuffle，适合 <code>filter()</code> 过滤掉大量数据后缩减分区、消除空洞小任务；切忌用于放大分区（新分区无数据流入变成空跑白板）。</li>
+<li><strong><code>repartition(num)</code></strong>：等价于 <code>coalesce(num, shuffle=true)</code>，强制触发全网 Hash Shuffle 打散数据，用于无条件放大并行度或消除数据倾斜，但具较高网络与落盘开销，切忌滥用。</li>
+</ul>
+<h2 id="洗牌内存治理">洗牌内存治理</h2>
+<h3 id="洗牌演进落盘">洗牌演进落盘</h3>
+<p><strong>Shuffle 架构演进</strong>：</p>
+<ul>
+<li><strong>早期 HashShuffle（Spark 1.1 前）</strong>：每个 Map Task 为每个下游 Reduce 独立建文件，全集群同时打开 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi><mo>×</mo><mi>R</mi></mrow><annotation encoding="application/x-tex">M \times R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span></span></span></span> 个文件句柄，千级任务爆发百万小文件，压垮 OS 句柄与随机 I/O；优化版 Consolidated HashShuffle 以 FileGroup 复用句柄降至 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Core</mtext><mo>×</mo><mi>R</mi></mrow><annotation encoding="application/x-tex">\text{Core} \times R</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">Core</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span></span></span></span>，面对超大规模仍不稳定。</li>
+<li><strong>现代 SortShuffle（生产默认）</strong>：每个 Map Task 永远仅产出 <strong>2 个文件</strong>（全集群固定 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mi>M</mi></mrow><annotation encoding="application/x-tex">2 \times M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 个文件），彻底终结小文件灾难。</li>
+</ul>
+<p><strong>SortShuffleManager 物理落盘与寻址</strong>：</p>
+<ol>
+<li><strong>缓冲排序溢写</strong>：数据与 Partition ID 写入内存环形缓冲区 <code>PartitionedPairBuffer</code>（默认 5MB），达 80% 阈值后调用 <strong>TimSort</strong> 按 <code>(Partition ID, Key)</code> 排序并溢写（Spill）为临时磁盘文件。</li>
+<li><strong>多路归并</strong>：Map 结束时将所有临时溢写文件多路归并（Merge）为单一连续排序的 <code>.data</code> 数据文件，同步生成固定结构的 <code>.index</code> 字节偏移索引文件。</li>
+<li><strong>精准范围拉取</strong>：下游 Reducer 向 Driver 查询 Map 位置后，先读 <code>.index</code> 获取第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span></span></span></span> 分区的 <code>[offset, length]</code>，再直接向 <code>.data</code> 发起 <strong>HTTP Range GET</strong> 精准拉取，零全盘扫描。</li>
+</ol>
+<p><strong>两种进阶 Shuffle 分支</strong>：</p>
+<ul>
+<li><strong>BypassMergeSortShuffle</strong>：当无 Map 端预聚合且下游分区数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mo>&lt;</mo><mtext>spark.shuffle.sort.bypassMergeThreshold</mtext></mrow><annotation encoding="application/x-tex">R &lt; \text{spark.shuffle.sort.bypassMergeThreshold}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7224em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.00773em;">R</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">spark.shuffle.sort.bypassMergeThreshold</span></span></span></span></span>（默认 200）时触发；Map Task 直接为各下游分区开启独立临时文件顺序直写，结束时合并为 <code>.data</code> / <code>.index</code>，省去 TimSort CPU 开销。</li>
+<li><strong>UnsafeShuffle（Tungsten 模式）</strong>：数据入内存即序列化为紧凑二进制字节流不建 Java 对象，排序时仅对 <strong>24 字节元组指针</strong> <code>[Partition ID + Memory Address Page + Offset]</code> 快排，零反序列化、极高 CPU 缓存命中率，彻底免疫 GC 停顿。</li>
+</ul>
+<h3 id="统一内存模型">统一内存模型</h3>
+<p>Spark 1.6 前静态内存硬切分常致“一边 OOM、另一边大片闲置”。现代 <strong>Unified Memory Manager</strong> 将 Executor JVM 堆划分为三层：</p>
+<ul>
+<li><strong>Reserved Memory（300MB）</strong>：系统预留，保障框架内部对象防崩。</li>
+<li><strong>User Memory（40%）</strong>：用户自定义对象与非聚合 RDD 转换数据。</li>
+<li><strong>Spark Memory（60%）</strong>：由 <strong>Storage（缓存）</strong> 与 <strong>Execution（Shuffle 排序计算）</strong> 共享，初始各占一半（各 30%）并可互借对方空闲空间。</li>
+</ul>
+<p><strong>计算绝对优先铁律</strong>：Execution 内存不足时，有权强行将 Storage 占用的缓存驱逐溢写至磁盘（Spill）；反之 Storage 无权驱逐正在运行的 Execution 内存。因为缓存丢失可沿血统重算，而排序执行内存被强收会直接触发 Task OOM 崩溃。</p>
+<h3 id="堆外与回收">堆外与回收</h3>
+<p>大堆内存（64GB~128GB）在 JVM 对象模型下存在严重瓶颈：每个对象自带 16 字节对象头，海量指针引用导致 CMS/G1 标记整理触发长达数秒至数分钟的 <strong>Stop-The-World（STW）</strong>，进而引发心跳超时与节点被剔除。</p>
+<p>Spark 依托 Tungsten 通过 <code>sun.misc.Unsafe</code> 直接向 OS 申请连续物理页开辟<strong>堆外内存（Off-Heap）</strong>，以紧凑二进制字节流存储数据，零对象包装、垃圾回收器完全不扫描。生产通过 <code>spark.memory.offHeap.enabled = true</code> 与合理配额配置，彻底消解大内存 GC 停顿。</p>
+<h3 id="倾斜机理治理">倾斜机理治理</h3>
+<p>**数据倾斜（Data Skew）**是分布式批处理头号杀手，典型表象为 Stage 进度长期卡在 99%（长尾任务 Straggler）与局部 Executor 频发 <code>OutOfMemoryError</code>。根因在于 <code>hash(key) % numPartitions</code> 遇上极度不均的 Key 分布（大量 <code>null</code>、默认占位符 <code>-1</code> / <code>unknown</code> 或电商大促爆品 ID），海量数据涌入单个分区桶。</p>
+<p><strong>工业级六大治理战术矩阵</strong>：</p>
+<ol>
+<li><strong>过滤无效 Key 与空值</strong>：Join 或 Agg 前通过 <code>df.filter($&quot;key&quot;.isNotNull &amp;&amp; $&quot;key&quot; =!= &quot;unknown&quot;)</code> 源头剔除脏数据黑洞。</li>
+<li><strong>放大 Shuffle 并行度</strong>：调大 <code>spark.sql.shuffle.partitions</code>（如从默认 200 升至 2000），增加哈希桶稀释单 Task 负载。</li>
+<li><strong>广播关联（Broadcast Hash Join）</strong>：大表关联小维表时使用 <code>largeDf.join(broadcast(smallDf), &quot;id&quot;)</code>，将小表广播至全集群 Executor 内存，宽依赖降维为无 Shuffle 窄依赖。</li>
+<li><strong>局部加盐打散（Salting &amp; Two-Phase Agg）</strong>：给热点 Key 拼接随机前缀（<code>key_1 ~ key_N</code>）执行局部聚合，去掉前缀后再二次全局聚合，强行均摊单点热点。</li>
+<li><strong>拆分热点 Key 独立处理</strong>：采样识别顽固热点 Key，将大表拆分为倾斜表与正常表分别关联后再 <code>union</code> 合并。</li>
+<li><strong>Spark 3.0 自适应查询执行（AQE）动态自愈</strong>：开启 <code>spark.sql.adaptive.enabled = true</code>，在运行期基于已完成 Stage 真实统计信息自动完成三项自愈——<strong>动态合并碎小 Shuffle 分区</strong>、<strong>运行时动态转 Broadcast Hash Join</strong>、<strong>自动检测并切分超大倾斜 Partition 并发消化</strong>。</li>
+</ol>
+<h2 id="查询硬件加速">查询硬件加速</h2>
+<h3 id="结构化抽象">结构化抽象</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">抽象演进</th>
+<th style="text-align:left">类型安全</th>
+<th style="text-align:left">Schema 感知</th>
+<th style="text-align:left">优化引擎支持</th>
+<th style="text-align:left">典型定位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>RDD</strong></td>
+<td style="text-align:left">强类型（对象闭包）</td>
+<td style="text-align:left">无（黑盒对象）</td>
+<td style="text-align:left">无法自动谓词下推/列裁剪</td>
+<td style="text-align:left">底层分布式计算基石</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>DataFrame</strong></td>
+<td style="text-align:left">弱类型（Row 级运行期检查）</td>
+<td style="text-align:left">带完整行列 Schema</td>
+<td style="text-align:left">Catalyst + Tungsten 全面加速</td>
+<td style="text-align:left">企业级 ETL 与 SQL 主力</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>Dataset</strong></td>
+<td style="text-align:left">强类型（<code>Dataset[T]</code> 编译期检查）</td>
+<td style="text-align:left">带完整 Schema</td>
+<td style="text-align:left">Catalyst + Tungsten 全面加速</td>
+<td style="text-align:left">Scala/Java 强类型服务开发巅峰</td>
+</tr>
+</tbody>
+</table>
+<p>Spark 2.0 引入 <strong>SparkSession</strong> 统一门面取代割裂的 <code>SparkContext</code>、<code>SQLContext</code> 与 <code>HiveContext</code>。其上支持 <strong>DSL 链式强类型编程</strong>（<code>df.filter($&quot;age&quot; &gt; 18).groupBy(&quot;city&quot;).agg(avg(&quot;salary&quot;))</code>）与 <strong>原生 ANSI SQL</strong>（基于临时视图 <code>spark.sql(...)</code>）双轨范式，两者在底层生成 <strong>100% 等价的逻辑计划树</strong>并由 Catalyst 统一接管。</p>
+<h3 id="查询优化引擎">查询优化引擎</h3>
+<p><strong>Catalyst 优化器四步转换流水线</strong>：</p>
+<ol>
+<li><strong>未解析逻辑计划（Unresolved Plan）</strong>：ANTLR 将纯文本 SQL 解析为抽象语法树（AST），表名与列名尚未校验。</li>
+<li><strong>已解析逻辑计划（Resolved Plan）</strong>：<code>Analyzer</code> 绑定外部元数据目录（Catalog / Hive Metastore），完成表、字段类型与函数合法性验证。</li>
+<li><strong>优化后逻辑计划（Optimized Plan）</strong>：<strong>RBO（基于规则的优化器）</strong> 注入百余条重写规则重构树结构。</li>
+<li><strong>物理执行计划（Physical Plan）</strong>：结合 <strong>CBO（基于代价的优化器）</strong> 生成多套候选物理方案（如 SortMergeJoin vs. BroadcastHashJoin），择优翻译为底层 RDD 算子。</li>
+</ol>
+<p><strong>RBO 三大核心黑魔法</strong>：</p>
+<ul>
+<li><strong>谓词下推（PushDownPredicate）</strong>：将 <code>WHERE</code> 过滤推至底层 <code>Scan</code> 算子，读取 Parquet/ORC 时直接跳过 90% 无关文件块。</li>
+<li><strong>列裁剪（ColumnPruning）</strong>：百列宽表仅读取 <code>SELECT</code> 引用的必要列，大幅降低列存解压与反序列化开销。</li>
+<li><strong>常量折叠（ConstantFolding）</strong>：编译期直接求值常量表达式（如 <code>3600 * 24</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>86400</code>），避免运行时逐行重复计算。</li>
+</ul>
+<p><strong>CBO 代价模型与多表 Join 重排序</strong>：RBO 缺乏数据体量感知，面对多表 Join 顺序无能为力。CBO 借助 <code>ANALYZE TABLE users COMPUTE STATISTICS FOR COLUMNS age, salary</code> 采集行数（RowCount）、字节数（SizeInBytes）、非重复基数（NDV）与列直方图（Histogram），依据代价函数自动重排多表 Join 顺序，将中间结果集与网络传输压缩至最低。</p>
+<h3 id="钨丝硬件压榨">钨丝硬件压榨</h3>
+<p>随着 NVMe SSD 与 100Gbps 网络普及，大数据瓶颈从 I/O 全面转向 <strong>CPU 缓存命中率与内存带宽</strong>。JVM 对象头开销（16B）、指针跳跃导致的 Cache Miss 与装箱拆箱 GC 成为性能桎梏。**Project Tungsten（钨丝计划）**以三剑客将吞吐压榨至 C 语言级：</p>
+<ol>
+<li><strong>UnsafeRow 二进制行格式（堆外紧凑编码）</strong>：抛弃 Java 对象，将整行编码为连续字节数组，分为三段——<code>Null 位图区</code> + <code>定长数据/指针区（8 字节对齐）</code> + <code>变长数据区（UTF-8/二进制）</code>。读取字段通过 <code>Platform.getInt(baseObject, baseOffset + offsetInRow)</code> 直接偏移寻址，实现<strong>零反序列化（Zero-Deserialization）</strong>。</li>
+<li><strong>Cache-aware 指针排序</strong>：大规模排序不搬运笨重行本体，仅对 24 字节内存元组指针 <code>[Partition ID + Memory Page Address + Offset]</code> 快排，高度契合 CPU L1/L2 缓存预取。</li>
+<li><strong>全阶段代码生成（WSCG）</strong>：传统火山迭代模型（Volcano Model）层层调用 <code>next()</code> 产生海量虚函数调用与分支预测失败，阻塞 CPU 流水线。Spark 运行期通过 <strong>Janino 动态字节码编译器</strong>将整个 Stage 多个算子压平融合为一段扁平原生 <code>while(iter.hasNext)</code> 循环字节码，数据常驻 CPU 寄存器，执行效率逼近手写 C 语言循环。</li>
+</ol>
+<h2 id="现代演进实战">现代演进实战</h2>
+<h3 id="瘦客户端解耦">瘦客户端解耦</h3>
+<p>传统架构中，本地 Python/Scala 客户端必须运行庞大 Driver JVM 并通过 Py4J 桥接，环境沉重且频发依赖冲突（Dependency Hell），客户端崩溃即连累集群任务。</p>
+<p><strong>Spark Connect</strong> 基于 <strong>gRPC + Protobuf</strong> 实现彻底解耦：本地仅需安装数 MB 轻量级瘦客户端，将 DataFrame 逻辑计划经 gRPC 发送至远端服务端独立 Driver 编译执行。客户端崩溃不影响服务端，服务端 Driver 支持对客户端完全透明的热升级，大幅提升多租户云原生平台与 AI Notebook 稳定性。</p>
+<h3 id="流批一体引擎">流批一体引擎</h3>
+<p><strong>Structured Streaming</strong> 将实时输入流抽象为持续向后追加的<strong>无界表（Unbounded Table）</strong>——“流只是永远未读到文件末尾的静态表”，离线与实时查询语法与优化器 100% 统一。</p>
+<ul>
+<li><strong>Watermark（水位线）</strong>：针对网络延迟导致的事件乱序，通过 <code>df.withWatermark(&quot;eventTime&quot;, &quot;10 minutes&quot;)</code> 容忍有限延迟窗口并自动回收过期状态，防止内存无限膨胀。</li>
+<li><strong>端到端 Exactly-Once</strong>：依托可重放数据源（Kafka Offset 追踪）、确定性状态机 Checkpoint 与幂等输出端（Idempotent Sinks），保障节点宕机恢复后状态零丢失、零重复。</li>
+</ul>
+<h3 id="语料清洗实战">语料清洗实战</h3>
+<p>大语言模型性能上限高度依赖万亿 Token 预训练语料质量。Common Crawl 等 PB 级原始网页充满广告、乱码与重复文本，单机 Python 无法吞吐。工业界基于 PySpark 构建四步分布式清洗流水线：</p>
+<ol>
+<li><strong>格式转换与正则清洗</strong>：<code>mapPartitions</code> 分布式提取正文并剔除乱码。</li>
+<li><strong>启发式规则过滤</strong>：按字数上下限（如 200~100,000 字符）、异常标点比率与垃圾词拦截。</li>
+<li><strong>MinHash LSH 模糊去重</strong>：通过 <code>NGram</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>HashingTF</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>MinHashLSH</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>ApproximateSimilarityJoin</code> 替代全量笛卡尔积，高效聚类剔除微小变体与转载冗余文本。</li>
+<li><strong>质量分类器评分与入湖</strong>：分布式加载 FastText 分类器打分过滤，写入 Apache Iceberg 事务表供训练直读。</li>
+</ol>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br><span class="line">26</span><br><span class="line">27</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">from</span> pyspark.sql <span class="keyword">import</span> SparkSession</span><br><span class="line"><span class="keyword">from</span> pyspark.sql.functions <span class="keyword">import</span> col, length, md5</span><br><span class="line"></span><br><span class="line"><span class="comment"># 1. 初始化启用 AQE 与大分区并发的 SparkSession</span></span><br><span class="line">spark = SparkSession.builder \</span><br><span class="line">    .appName(<span class="string">&quot;LLM_Corpus_Pretraining_Pipeline&quot;</span>) \</span><br><span class="line">    .config(<span class="string">&quot;spark.sql.shuffle.partitions&quot;</span>, <span class="string">&quot;2000&quot;</span>) \</span><br><span class="line">    .config(<span class="string">&quot;spark.sql.adaptive.enabled&quot;</span>, <span class="string">&quot;true&quot;</span>) \</span><br><span class="line">    .getOrCreate()</span><br><span class="line"></span><br><span class="line"><span class="comment"># 2. 读取 PB 级多源原始网页压缩文本</span></span><br><span class="line">raw_df = spark.read.json(<span class="string">&quot;/data/llm-raw-corpus/2026/cc/*.jsonl.gz&quot;</span>)</span><br><span class="line"></span><br><span class="line"><span class="comment"># 3. 启发式规则过滤（Catalyst 自动谓词下推）</span></span><br><span class="line">filtered_df = raw_df \</span><br><span class="line">    .<span class="built_in">filter</span>((length(col(<span class="string">&quot;text&quot;</span>)) &gt;= <span class="number">200</span>) &amp; (length(col(<span class="string">&quot;text&quot;</span>)) &lt;= <span class="number">100000</span>)) \</span><br><span class="line">    .<span class="built_in">filter</span>(~col(<span class="string">&quot;text&quot;</span>).rlike(<span class="string">&quot;(?i)error|404 not found|forbidden&quot;</span>))</span><br><span class="line"></span><br><span class="line"><span class="comment"># 4. 计算文本摘要哈希并执行分布式精确去重</span></span><br><span class="line">dedup_df = filtered_df \</span><br><span class="line">    .withColumn(<span class="string">&quot;doc_hash&quot;</span>, md5(col(<span class="string">&quot;text&quot;</span>))) \</span><br><span class="line">    .dropDuplicates([<span class="string">&quot;doc_hash&quot;</span>])</span><br><span class="line"></span><br><span class="line"><span class="comment"># 5. 湖仓一体入湖（写入 Apache Iceberg 保障版本隔离）</span></span><br><span class="line">dedup_df.write.<span class="built_in">format</span>(<span class="string">&quot;iceberg&quot;</span>) \</span><br><span class="line">    .mode(<span class="string">&quot;append&quot;</span>) \</span><br><span class="line">    .save(<span class="string">&quot;lakehouse.llm_clean.train_v1&quot;</span>)</span><br></pre></td></tr></table></figure>
+<p>该流水线融合 AQE 运行期动态分区合并与防倾斜、Catalyst 自动谓词下推以及 Iceberg 事务隔离，构成了现代 AI 时代兼具高吞吐与数据一致性的大规模数据底座。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_28/">https://acannedfish.github.io/2026/12/18/SE3353_28/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_27/" title="应用系统体系架构-27：集群与数据湖"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-27：集群与数据湖</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_29/" title="应用系统体系架构-29：流式计算演进"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-29：流式计算演进</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_09/" title="应用系统体系架构-09：Java 并发编程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-09：Java 并发编程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_13/" title="应用系统体系架构-13：数据库事务"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-13：数据库事务</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_15/" title="应用系统体系架构-15：高性能缓存架构"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-15：高性能缓存架构</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_30/" title="应用系统体系架构-30：HDFS 与 HBase"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-30：HDFS 与 HBase</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_23/" title="应用系统体系架构-23：时序数据库"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-23：时序数据库</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_19/" title="应用系统体系架构-19：InnoDB 性能调优"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-19：InnoDB 性能调优</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%BC%95%E6%93%8E%E5%AE%9A%E4%BD%8D%E6%9E%B6%E6%9E%84"><span class="toc-text">引擎定位架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%85%E5%AD%98%E8%AE%A1%E7%AE%97%E7%A0%B4%E5%B1%80"><span class="toc-text">内存计算破局</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%9F%E4%B8%80%E7%94%9F%E6%80%81%E5%85%A8%E6%99%AF"><span class="toc-text">统一生态全景</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E8%BF%90%E8%A1%8C%E5%AE%9E%E4%BD%93"><span class="toc-text">核心运行实体</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%83%A8%E7%BD%B2%E4%B8%8E%E7%AE%A1%E7%90%86%E5%99%A8"><span class="toc-text">部署与管理器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BD%9C%E4%B8%9A%E6%8F%90%E4%BA%A4%E6%B5%81%E7%A8%8B"><span class="toc-text">作业提交流程</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%9B%91%E6%8E%A7%E8%AF%8A%E6%96%AD%E4%BD%93%E7%B3%BB"><span class="toc-text">监控诊断体系</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%89%A9%E7%90%86%E6%A8%A1%E5%9E%8B%E8%B0%83%E5%BA%A6"><span class="toc-text">物理模型调度</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%8D%E5%8F%AF%E5%8F%98%E4%B8%8E%E8%A1%80%E7%BB%9F"><span class="toc-text">不可变与血统</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%94%E5%A4%A7%E6%A0%B8%E5%BF%83%E5%B1%9E%E6%80%A7"><span class="toc-text">五大核心属性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AE%97%E5%AD%90%E6%83%B0%E6%80%A7%E6%B1%82%E5%80%BC"><span class="toc-text">算子惰性求值</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AA%84%E5%AE%BD%E4%BE%9D%E8%B5%96%E5%88%92%E5%88%86"><span class="toc-text">窄宽依赖划分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%98%B6%E6%AE%B5%E5%88%87%E5%88%86%E5%AE%B9%E9%94%99"><span class="toc-text">阶段切分容错</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B4%97%E7%89%8C%E5%86%85%E5%AD%98%E6%B2%BB%E7%90%86"><span class="toc-text">洗牌内存治理</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B4%97%E7%89%8C%E6%BC%94%E8%BF%9B%E8%90%BD%E7%9B%98"><span class="toc-text">洗牌演进落盘</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%9F%E4%B8%80%E5%86%85%E5%AD%98%E6%A8%A1%E5%9E%8B"><span class="toc-text">统一内存模型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A0%86%E5%A4%96%E4%B8%8E%E5%9B%9E%E6%94%B6"><span class="toc-text">堆外与回收</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%80%BE%E6%96%9C%E6%9C%BA%E7%90%86%E6%B2%BB%E7%90%86"><span class="toc-text">倾斜机理治理</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9F%A5%E8%AF%A2%E7%A1%AC%E4%BB%B6%E5%8A%A0%E9%80%9F"><span class="toc-text">查询硬件加速</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%93%E6%9E%84%E5%8C%96%E6%8A%BD%E8%B1%A1"><span class="toc-text">结构化抽象</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9F%A5%E8%AF%A2%E4%BC%98%E5%8C%96%E5%BC%95%E6%93%8E"><span class="toc-text">查询优化引擎</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%92%A8%E4%B8%9D%E7%A1%AC%E4%BB%B6%E5%8E%8B%E6%A6%A8"><span class="toc-text">钨丝硬件压榨</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%8E%B0%E4%BB%A3%E6%BC%94%E8%BF%9B%E5%AE%9E%E6%88%98"><span class="toc-text">现代演进实战</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%98%A6%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%A7%A3%E8%80%A6"><span class="toc-text">瘦客户端解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%81%E6%89%B9%E4%B8%80%E4%BD%93%E5%BC%95%E6%93%8E"><span class="toc-text">流批一体引擎</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%AD%E6%96%99%E6%B8%85%E6%B4%97%E5%AE%9E%E6%88%98"><span class="toc-text">语料清洗实战</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

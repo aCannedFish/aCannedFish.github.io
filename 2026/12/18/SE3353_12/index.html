@@ -1,0 +1,926 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-12：事件驱动与消息 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="当分布式系统规模持续扩张，同步阻塞的点对点 RPC 调用会暴露出严重的时空耦合、延迟累加与雪崩脆弱性。事件驱动架构（EDA）与分布式消息中间件是现代服务端的异步血脉，它沿着从经典 JMS 破坏性队列，到以不可变追加日志为核心的 Apache Kafka，再到云原生存算分离的 Apache Pulsar 演进，并催生出 CQRS、Event Sourcing、Transactional Outbox">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-12：事件驱动与消息">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_12/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="当分布式系统规模持续扩张，同步阻塞的点对点 RPC 调用会暴露出严重的时空耦合、延迟累加与雪崩脆弱性。事件驱动架构（EDA）与分布式消息中间件是现代服务端的异步血脉，它沿着从经典 JMS 破坏性队列，到以不可变追加日志为核心的 Apache Kafka，再到云原生存算分离的 Apache Pulsar 演进，并催生出 CQRS、Event Sourcing、Transactional Outbox">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:12:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T00:45:44.892Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-12：事件驱动与消息",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_12/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:12:00.000Z",
+  "dateModified": "2026-12-18T00:45:44.892Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_12/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-12：事件驱动与消息',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-12：事件驱动与消息&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-12：事件驱动与消息</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:12:00.000Z" title="发表于 2026-12-18 08:12:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T00:45:44.892Z" title="更新于 2026-12-18 08:45:44">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>当分布式系统规模持续扩张，同步阻塞的点对点 RPC 调用会暴露出严重的时空耦合、延迟累加与雪崩脆弱性。<strong>事件驱动架构（EDA）与分布式消息中间件</strong>是现代服务端的异步血脉，它沿着从经典 <strong>JMS 破坏性队列</strong>，到以不可变追加日志为核心的 <strong>Apache Kafka</strong>，再到云原生存算分离的 <strong>Apache Pulsar</strong> 演进，并催生出 <strong>CQRS、Event Sourcing、Transactional Outbox + CDC 与 Saga</strong> 等核心分布式架构模式。</p>
+<h2 id="消息通信基础">消息通信基础</h2>
+<h3 id="同步与异步">同步与异步</h3>
+<p>在传统同步点对点 RPC（REST / gRPC）模式下，上游调用链串行阻塞（例如总耗时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>100</mn><mtext>ms</mtext><mo>+</mo><mn>200</mn><mtext>ms</mtext><mo>=</mo><mn>300</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">100\text{ms} + 200\text{ms} = 300\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">100</span><span class="mord text"><span class="mord">ms</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">200</span><span class="mord text"><span class="mord">ms</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">300</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>），发送方与接收方存在<strong>时空强耦合</strong>（双方必须同时在线且感知彼此 IP 与接口契约），下游卡顿会迅速拖垮上游线程池，突发流量则直接击穿数据库。</p>
+<p>引入异步消息代理（Message Broker）后，生产者将事件写入中间件即刻返回（感知延迟仅约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>5</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">5\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>），消费者按自身节奏离线或在线异步拉取，彻底打破时空耦合：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">同步 RPC（gRPC / REST）</th>
+<th style="text-align:left">异步消息（JMS / Kafka / Pulsar）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">时间耦合</td>
+<td style="text-align:left">强耦合（双方必须同时在线响应）</td>
+<td style="text-align:left">解耦（发完即走，支持离线延迟消费）</td>
+</tr>
+<tr>
+<td style="text-align:left">空间耦合</td>
+<td style="text-align:left">强耦合（须寻址目标服务 IP/端口）</td>
+<td style="text-align:left">解耦（仅面向 Queue / Topic 名称交互）</td>
+</tr>
+<tr>
+<td style="text-align:left">抗突发流量</td>
+<td style="text-align:left">差（流量洪峰直接冲击脆弱 DB）</td>
+<td style="text-align:left">极强（队列充当蓄水池缓冲削峰）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="三大核心价值">三大核心价值</h3>
+<p>在服务端架构中引入消息中间件的核心收益归结为三大价值：</p>
+<ol>
+<li><strong>极速异步化（Asynchrony）</strong>：将发邮件、发短信、送优惠券、日志上报等非核心旁路逻辑剥离出主干链路，将主流程响应时间从数百毫秒压缩至十毫秒级；</li>
+<li><strong>流量削峰填谷（Peak Shaving）</strong>：面对双十一秒杀、整点抢票等数万 QPS 瞬时洪峰，消息中间件充当蓄水池（Reservoir Buffer），下游按数据库安全阈值（如 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo separator="true">,</mo><mn>000</mn><mtext> QPS</mtext></mrow><annotation encoding="application/x-tex">1,000\text{ QPS}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">1</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">000</span><span class="mord text"><span class="mord"> QPS</span></span></span></span></span>）平稳消费，杜绝级联雪崩；</li>
+<li><strong>架构松耦合（Loose Coupling）</strong>：实现空间、时间与跨语言解耦，未来接入新消费方时生产者代码零修改，天然契合开闭原则（OCP）。</li>
+</ol>
+<p>需注意，引入中间件也会带来架构复杂度上升、最终一致性延迟以及消息重发防重等新工程挑战。</p>
+<h3 id="消息服务规范">消息服务规范</h3>
+<p><strong>JMS（Java Message Service，JMS 2.0 / JSR 343）</strong> 是 Java EE 制定的厂商无关消息标准。管理员通过 JNDI 或 Spring 容器配置 <code>ConnectionFactory</code> 与 <code>Destination</code>，业务代码仅面向标准接口编程即可在 ActiveMQ、Artemis、IBM MQ 等 Provider 间无缝切换，且原生支持参与 <strong>JTA 全局 XA 分布式事务</strong>（数据库更新与消息发送原子提交或回滚）。</p>
+<p>JMS 2.0 引入了实现 <code>AutoCloseable</code> 的流式接口 <strong><code>JMSContext</code></strong>，将 JMS 1.1 中冗长的 <code>Connection</code> / <code>Session</code> / <code>MessageProducer</code> 创建与手动关闭模板代码精简为单行调用：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">try</span> (<span class="type">JMSContext</span> <span class="variable">context</span> <span class="operator">=</span> connectionFactory.createContext()) &#123;</span><br><span class="line">    context.createProducer().send(queue, <span class="string">&quot;Hello World (JMS 2.0)&quot;</span>);</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>消息确认模式涵盖 <code>AUTO_ACKNOWLEDGE</code>（返回自动确认）、<code>CLIENT_ACKNOWLEDGE</code>（显式调用 <code>msg.acknowledge()</code>）与 <code>DUPS_OK_ACKNOWLEDGE</code>（允许重复以换取更高性能）。</p>
+<h3 id="载荷与过滤">载荷与过滤</h3>
+<p>一条 JMS 消息在物理上分为三层：<strong>Message Headers</strong>（系统预定义元数据，如 <code>JMSMessageID</code>、<code>JMSDestination</code>、<code>JMSDeliveryMode</code>、<code>JMSReplyTo</code>、<code>JMSCorrelationID</code>）、<strong>Message Properties</strong>（应用自定义键值对，供过滤使用）与 <strong>Message Body</strong>。Body 支持 5 种载荷类型：<code>TextMessage</code>（最常用，承载 JSON/XML）、<code>MapMessage</code>（键值对字典）、<code>BytesMessage</code>（原始 <code>byte[]</code>，适配 Protobuf 等二进制协议）、<code>StreamMessage</code>（顺序基础数据流）与 <code>ObjectMessage</code>（Java 序列化对象）。在多语言微服务架构中应<strong>避免使用强绑定 JVM 的 <code>ObjectMessage</code></strong>，优先选用 <code>TextMessage</code>（JSON）或 <code>BytesMessage</code>（Protobuf）。</p>
+<p>借助 <strong>Message Selectors</strong>，消费者可在创建时传入基于 Properties 的 <strong>SQL-92 过滤表达式</strong>（如 <code>&quot;Region = 'EAST' AND Priority &gt;= 4&quot;</code>），由 Broker 在服务端直接拦截不匹配的消息，避免无效报文占用网络带宽。</p>
+<h3 id="队列与主题">队列与主题</h3>
+<p>JMS 定义了两种经典消息传递范式：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">点对点模式（P2P / <code>Queue</code>）</th>
+<th style="text-align:left">发布/订阅模式（Pub/Sub / <code>Topic</code>）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">消费模型</td>
+<td style="text-align:left">竞赛消费（Competing Consumers），独占投递</td>
+<td style="text-align:left">一对多广播（1-to-N Broadcast），各收一份副本</td>
+</tr>
+<tr>
+<td style="text-align:left">离线积压</td>
+<td style="text-align:left">默认持久化留存队列，上线后拉取</td>
+<td style="text-align:left">非持久订阅下默认丢弃离线期间消息</td>
+</tr>
+<tr>
+<td style="text-align:left">典型场景</td>
+<td style="text-align:left">异步订单处理、转账结算、负载均衡任务池</td>
+<td style="text-align:left">实时行情推送、配置变更通知、多系统同步</td>
+</tr>
+</tbody>
+</table>
+<h3 id="高级特性集成">高级特性集成</h3>
+<p>针对 Topic 默认丢弃离线消息的问题，JMS 提供了<strong>持久订阅（Durable Subscription）</strong>：订阅者断线期间 Broker 持续存盘，重连后自动补发；<strong>JMS 2.0</strong> 进一步推出<strong>共享持久订阅（<code>createSharedDurableConsumer</code>）</strong>，允许多个集群实例共享同一持久订阅名称，在 Topic 上同时实现离线保底与负载均衡平摊。此外，<code>QueueBrowser</code> 支持只读、非破坏性地窥探队列积压，便于运维监控。</p>
+<p>在 Spring Boot 中引入 <code>spring-boot-starter-artemis</code>（可配置 <code>spring.artemis.mode=embedded</code> 启用内嵌 Broker），注册 <code>MappingJackson2MessageConverter</code> 后即可通过 <strong><code>JmsTemplate.convertAndSend()</code></strong> 透明序列化发送 POJO，并在消费端通过 <strong><code>@JmsListener(destination = &quot;mailbox&quot;)</code></strong> 实现声明式异步消费。</p>
+<h3 id="传统队列瓶颈">传统队列瓶颈</h3>
+<p>面向海量高并发事件流与大数据实时分析场景，传统 JMS 暴露出三大架构天花板：</p>
+<ul>
+<li><strong>破坏性读取（Destructive Read）</strong>：消息一经消费 Ack 即被物理擦除，新上线业务无法回放历史数据；</li>
+<li><strong>单节点队列扩容困难</strong>：为维护队列顺序难以水平分片；</li>
+<li><strong>万级 TPS 天花板</strong>：沉重的队列状态机与 JTA 事务开销限制了吞吐扩展。</li>
+</ul>
+<p>由此引发了从“破坏性消息队列”到以 <strong>Apache Kafka</strong> 为代表的“分布式持久化追加日志（Append-Only Commit Log）”的范式跃迁。</p>
+<h2 id="日志流平台">日志流平台</h2>
+<h3 id="核心定位演进">核心定位演进</h3>
+<p><strong>Apache Kafka</strong> 不仅是消息队列，更是集三大能力于一体的<strong>分布式事件流平台（Event Streaming Platform）</strong>：高吞吐跨语言<strong>发布与订阅</strong>、支持自定义保留期与多副本容错的<strong>持久化存储</strong>，以及内置 Kafka Streams 并无缝衔接 Flink/Spark 的<strong>实时流式计算</strong>，充当现代企业的“中央事件血脉”。</p>
+<h3 id="追加日志游标">追加日志游标</h3>
+<p>Kafka 最具颠覆性的物理抽象是<strong>不可变追加日志（Append-Only Commit Log）<strong>与</strong>单调递增 Offset</strong>：</p>
+<ul>
+<li><strong>顺序追加写</strong>：放弃 B-Tree 等随机读写结构，Producer 仅向分区日志文件尾部顺序追加（Sequential Write），磁盘吞吐媲美内存；已写入事件不可原地修改或删除，日志保留由 <code>log.retention.hours</code> 等策略控制，与消费状态完全解耦；</li>
+<li><strong>独立 Offset 游标与无损重放</strong>：分区内每条事件获得全局单调递增的 64 位整数 <strong>Offset</strong>。不同业务的 Consumer Group 独立维护各自游标，消费不删除数据，新算法上线或修复 Bug 时可随时调用 <code>seek(offset)</code> 将游标回退至历史任意点实现<strong>无损重放（Replayability）</strong>。</li>
+</ul>
+<h3 id="分区与键路由">分区与键路由</h3>
+<p><strong>Topic</strong> 是事件流的逻辑分类，物理上被切分为多个独立存于不同 Broker 磁盘上的 <strong>Partition（分区）</strong>。Partition 数量直接决定了 Topic 的最大并发读写吞吐上限，支持在线增分区实现线性水平扩容。</p>
+<p>顺序性权衡：<strong>Kafka 仅保证单个 Partition 内部严格 FIFO 有序，不保证跨分区全局有序</strong>。每条 Kafka Record 在物理上均为纯二进制 <code>byte[]</code>，由四部分组成：<strong>Headers</strong>（轻量元数据，不反序列化 Value 即可读取 <code>trace_id</code> 等）、<strong>Key</strong>（路由键）、<strong>Timestamp</strong>（支持 <code>CreateTime</code> 或 <code>LogAppendTime</code>）与 <strong>Value</strong>（无模式约束载荷）。</p>
+<p>路由策略：当指定 Key（如 <code>order_1001</code>）时，默认 Partitioner 采用 MurmurHash2 哈希取模：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Partition</mtext><mo>=</mo><mtext>Utils.toPositive</mtext><mo stretchy="false">(</mo><mtext>MurmurHash2</mtext><mo stretchy="false">(</mo><mi>k</mi><mi>e</mi><mi>y</mi><mo stretchy="false">)</mo><mo stretchy="false">)</mo><mspace></mspace><mspace width="1em"/><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow><mspace width="0.3333em"/><mtext>NumPartitions</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Partition} = \text{Utils.toPositive}(\text{MurmurHash2}(key)) \pmod{\text{NumPartitions}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">Partition</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Utils.toPositive</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">MurmurHash2</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mord mathnormal" style="margin-right:0.03588em;">ey</span><span class="mclose">))</span><span class="mspace allowbreak"></span><span class="mspace" style="margin-right:1em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.3333em;"></span><span class="mord text"><span class="mord">NumPartitions</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>确保同一实体的全部变更严格落入同一 Partition 保持有序；当 Key 为 <code>null</code> 时，现代 Kafka 采用<strong>粘性分区（Sticky Partitioning）</strong>，在达到 <code>batch.size</code> 或 <code>linger.ms</code> 之前集中向同一分区打包发送，大幅减少离散小包并提升吞吐。</p>
+<h3 id="集群副本选主">集群副本选主</h3>
+<p>生产集群通常为 Topic 配置多副本（推荐 <code>replication.factor = 3</code>，容忍 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>−</mo><mn>1</mn><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">N-1=2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span> 台 Broker 宕机）。每个 Partition 拥有唯一一个 <strong>Leader 副本</strong>（独占处理客户端全部读写请求）与多个 <strong>Follower 副本</strong>（作为内部消费者向 Leader 发起 <code>FetchRequest</code> 被动拉取日志同步）；不同分区的 Leader 均匀散布在各 Broker 上以分摊读写压力。</p>
+<p>集群动态维护与 Leader 落后时间不超过 <code>replica.lag.time.max.ms</code> 的健康副本列表 <strong>ISR（In-Sync Replicas）</strong>。一旦 Leader 所在 Broker 宕机，Controller 在毫秒级内从 ISR 中选举最新 Follower 晋升为新 Leader，实现客户端无感故障转移（Failover）。</p>
+<h3 id="消费组重平衡">消费组重平衡</h3>
+<p><strong>Consumer Group</strong> 统一了工作队列单播与发布订阅广播：同属一个 <code>group.id</code> 的多个 Consumer 均摊消费，不同 <code>group.id</code> 各自获得全量副本。在同组内部，<strong>每个 Partition 有且仅有一个 Consumer 独占读取</strong>，因此若组内 Consumer 数量超过 Partition 总数，多余实例将完全空闲（提升组内并行度必须先扩分区）。</p>
+<p>由指定 Broker 担任的 <strong>Group Coordinator</strong> 通过心跳监控成员健康。当成员增减、心跳超时（<code>session.timeout.ms</code>）、处理超时（<code>max.poll.interval.ms</code>）或 Topic 扩分区时，会触发 <strong>Rebalance（重平衡）</strong>。现代 Kafka 采用 <strong>Cooperative Sticky（合作粘性重平衡）</strong> 替代传统引发全组暂停（Stop-the-World）的 Eager 重平衡，仅重分配发生变动的分区实现平滑过渡。</p>
+<h3 id="零拷贝高吞吐">零拷贝高吞吐</h3>
+<p>Kafka 单集群突破百万 TPS 依赖对底层硬件与 Linux 内核的极致利用：</p>
+<ol>
+<li><strong>磁盘顺序 I/O 与 OS PageCache</strong>：顺序写盘速度可达数百 MB/s；Kafka 放弃在 JVM 堆内缓存消息对象（彻底规避巨型堆 GC 停顿），将空闲内存全交由操作系统 <strong>PageCache</strong> 管理，利用 OS 预读与异步刷盘获得近内存读写速度，且 Broker 重启后 PageCache 依然热存；</li>
+<li><strong>零拷贝（Zero-Copy）</strong>：传统文件发送需经历 4 次数据拷贝与 4 次上下文切换（磁盘 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> PageCache <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> JVM 堆 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> Socket Buffer <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 网卡）。Kafka 借助 Java <code>FileChannel.transferTo()</code> 直接调用 Linux <strong><code>sendfile()</code></strong> 系统调用，数据从 PageCache 经 DMA Gather 直接送入网卡，<strong>完全绕过 JVM 用户态，消除 2 次 CPU 拷贝与 2 次上下文切换</strong>；</li>
+<li><strong>端到端批量打包与压缩</strong>：Producer 经 <code>batch.size</code> 与 <code>linger.ms</code> 聚合成批，并使用 Gzip / Snappy / LZ4 / Zstd 压缩；Broker 保持压缩态直接落盘并零拷贝转发，直至 Consumer 端才解压，极大节省带宽与存储。</li>
+</ol>
+<h3 id="可靠性与事务">可靠性与事务</h3>
+<p>Producer 通过 <code>acks</code> 参数权衡吞吐与可靠性：<code>acks = 0</code>（即发即弃，吞吐最高但易丢数据）、<code>acks = 1</code>（仅 Leader 落盘确认，Leader 突发宕机未同步仍会丢数据）、<code>acks = all</code> / <code>-1</code>（等待 ISR 中全部健康副本落盘确认）。需警惕：若 ISR 仅剩 Leader，单独 <code>acks = all</code> 会退化为 <code>acks = 1</code>，因此金融级<strong>零数据丢失黄金配方</strong>必须协同配置：Producer <code>acks = all</code> + <code>retries = Integer.MAX_VALUE</code> + Topic <code>replication.factor = 3</code> + Broker <code>min.insync.replicas = 2</code> + Consumer 关闭自动提交（<code>enable.auto.commit = false</code>）。</p>
+<p>针对三种传输语义（At-Most-Once、At-Least-Once、Exactly-Once），Kafka 借助三大机制实现流处理场景的端到端 <strong>Exactly-Once（EOS）</strong>：</p>
+<ul>
+<li><strong>幂等 Producer（<code>enable.idempotence = true</code>）</strong>：Broker 为 Producer 分配 <code>PID</code> 并为各分区维护递增 <code>Sequence Number</code>，按 <code>(PID, Partition, Sequence)</code> 自动去重；</li>
+<li><strong>事务协调器与两阶段提交（2PC）</strong>：<code>Transaction Coordinator</code> 借助内部 Topic <code>__transaction_state</code> 管理事务，提交时向目标分区写入 Commit/Abort Control Marker；</li>
+<li><strong>Read-Process-Write 原子绑定</strong>：在事务中调用 <code>producer.sendOffsetsToTransaction(offsets, groupId)</code>，将“写下游 Topic”与“提交源 Offset”打包为同一原子事务；下游 Consumer 配置 <code>isolation.level = read_committed</code>，自动过滤未提交与已回滚消息。</li>
+</ul>
+<h3 id="控制面与工具">控制面与工具</h3>
+<p>传统 Kafka 强依赖外部 ZooKeeper 存储集群元数据，不仅带来双系统运维负担，更在 Controller 故障重选时因全量拉取元数据与 <strong>Watch 惊群效应</strong>导致数分钟停顿，将单集群分区上限锁死在约 20 万。</p>
+<p><strong>KRaft（KIP-500）</strong> 将控制面元数据抽象为 Kafka 自身最擅长的内部追加日志 Topic（<code>@metadata</code>），由内置 Raft 共识的 Active Quorum Controllers 驱动事件级热复制，实现零外部依赖、<strong>毫秒级 Failover</strong> 并突破 <strong>100 万+ 分区上限</strong>（Kafka 3.3+ 生产可用，Kafka 4.0 已彻底移除 ZooKeeper 代码）。</p>
+<p>常用运维 CLI 均统一使用 <code>--bootstrap-server</code>（摒弃旧版 <code>--zookeeper</code>）：<code>kafka-topics.sh</code> 管理分区与 ISR、<code>kafka-console-producer.sh</code>（支持 <code>parse.key=true</code>）与 <code>kafka-console-consumer.sh</code>（支持 <code>--from-beginning</code>）联调测试、<code>kafka-consumer-groups.sh</code> 排查消费积压（<code>LAG = LOG-END - CURRENT</code>）及紧急 <code>--reset-offsets</code> 重置回放。使用原生 Java 客户端时务必牢记线程安全差异：<strong><code>KafkaProducer</code> 完全线程安全，全应用共享单例；<code>KafkaConsumer</code> 绝对非线程安全，必须单线程独占</strong>，且关闭自动提交后在业务成功时调用 <code>commitSync()</code>。</p>
+<h2 id="工程落地实践">工程落地实践</h2>
+<h3 id="自动装配发送">自动装配发送</h3>
+<p>引入 <code>spring-boot-starter-kafka</code> 后，<code>KafkaAutoConfiguration</code> 自动完成 <code>KafkaTemplate</code> 与监听容器装配，且可通过注册 <code>NewTopic</code> Bean 让 <code>KafkaAdmin</code> 在启动时自动向 Broker 创建目标 Topic。</p>
+<p>Spring Kafka 3.x（对应 Spring Boot 3.x）已废弃 <code>ListenableFuture</code>，<code>kafkaTemplate.send()</code> 直接返回标准 Java <strong><code>CompletableFuture&lt;SendResult&lt;K, V&gt;&gt;</code></strong>。高吞吐服务绝不可调用 <code>.get()</code> 同步阻塞，应使用 <code>.whenComplete()</code> 注册非阻塞回调处理成功元数据或异常报警；搭配 <code>JsonSerializer</code> 时，框架自动在 Record Header 写入 <code>__TypeId__</code> 供消费端还原 POJO。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">CompletableFuture&lt;SendResult&lt;String, OrderEvent&gt;&gt; future =</span><br><span class="line">    kafkaTemplate.send(<span class="string">&quot;order-events&quot;</span>, event.getOrderId(), event);</span><br><span class="line">future.whenComplete((result, ex) -&gt; &#123;</span><br><span class="line">    <span class="keyword">if</span> (ex == <span class="literal">null</span>) &#123;</span><br><span class="line">        <span class="type">RecordMetadata</span> <span class="variable">meta</span> <span class="operator">=</span> result.getRecordMetadata();</span><br><span class="line">        log.info(<span class="string">&quot;Sent [&#123;&#125;] to P&#123;&#125; offset &#123;&#125;&quot;</span>, event.getOrderId(), meta.partition(), meta.offset());</span><br><span class="line">    &#125; <span class="keyword">else</span> &#123;</span><br><span class="line">        log.error(<span class="string">&quot;Send failed for [&#123;&#125;]&quot;</span>, event.getOrderId(), ex);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;);</span><br></pre></td></tr></table></figure>
+<h3 id="声明式与手动">声明式与手动</h3>
+<p><code>@KafkaListener</code> 隐藏了底层 <code>poll()</code> 循环，通过 <code>concurrency = &quot;3&quot;</code> 即可拉起多线程 <code>ConcurrentMessageListenerContainer</code> 并行消费，方法参数支持直接注入 <code>@Payload</code> POJO、<code>@Header</code> 元数据与 <code>Acknowledgment</code>。生产环境必须设置 <code>enable-auto-commit: false</code> 与 <code>ack-mode: MANUAL_IMMEDIATE</code>，仅在业务逻辑无异常完成后显式调用 <code>ack.acknowledge()</code>；使用 <code>JsonDeserializer</code> 时须配置 <code>spring.json.trusted.packages</code> 防范反序列化安全漏洞。</p>
+<h3 id="毒丸与死信">毒丸与死信</h3>
+<p>若损坏字节流（<strong>毒丸消息，Poison Pill</strong>）进入分区，普通 <code>JsonDeserializer</code> 会在 <code>poll()</code> 阶段直接抛异常导致 Offset 停滞、陷入无限死循环卡死整个分区。生产防御采用两道防线：</p>
+<ol>
+<li><strong>反序列化委派包装</strong>：将 <code>value-deserializer</code> 设为 <strong><code>ErrorHandlingDeserializer</code></strong> 并委派给 <code>JsonDeserializer</code>，解包失败时返回 <code>null</code> 并将原始字节与异常写入 Header 透传给错误处理器；</li>
+<li><strong>错误分类与死信重路由</strong>：配置 <code>DefaultErrorHandler</code> 搭配 <code>DeadLetterPublishingRecoverer</code>，将 <code>DeserializationException</code> 标记为不可重试异常直接转发至 <code>&#123;topic&#125;.DLT</code> 死信队列，确保主分区 Offset 顺畅推进。</li>
+</ol>
+<p>对于银行转账等金融管线，可使用 <strong><code>@RetryableTopic</code></strong>（如 <code>attempts = &quot;3&quot;</code>, <code>@Backoff(delay = 1000, multiplier = 2.0)</code>，并通过 <code>exclude</code> 排除余额不足、账号不存在等不可重试业务异常）开辟独立非阻塞重试主题；达到上限后自动路由至 <strong><code>@DltHandler</code></strong> 落盘死信审计表并触发告警。</p>
+<h3 id="消费幂等防重">消费幂等防重</h3>
+<p>网络重试与集群 Rebalance 决定了“至少一次（At-Least-Once）”传递中重复消息必然发生，<strong>“至少一次传输 + 消费端强制幂等”在工程上等价于端到端精确一次</strong>。三种经典幂等防重手段可组合构筑防线：</p>
+<ul>
+<li><strong>Redis <code>SETNX</code> 状态锁</strong>：高并发入口执行 <code>setIfAbsent(&quot;lock:tx:&quot; + txId, &quot;PROCESSING&quot;, 10, MINUTES)</code> 极速拦截重复投递，业务完成后置为 <code>&quot;DONE&quot;</code>，遇到可重试异常则删除锁以便重试；</li>
+<li><strong>数据库唯一主键/唯一索引</strong>：以业务唯一键（<code>tx_id</code> / <code>order_id</code>）兜底，捕获 <code>DuplicateKeyException</code> 直接 Ack；</li>
+<li><strong>本地事务去重表</strong>：在同一个数据库 <code>@Transactional</code> 事务中原子执行“业务更新”与“插入去重流水表”，保障 Redis 失效时仍有绝对一致性兜底。</li>
+</ul>
+<h2 id="云原生与模式">云原生与模式</h2>
+<h3 id="存算分离架构">存算分离架构</h3>
+<p>Kafka 的有状态 Broker 绑定本地磁盘，集群扩容时必须跨节点全量拷贝硬盘分区数据（Rebalance），耗时长且冲击线上性能。<strong>Apache Pulsar</strong> 采用云原生<strong>存算分离</strong>三层架构彻底破解此瓶颈：</p>
+<ul>
+<li><strong>无状态计算层（Stateless Brokers）</strong>：仅处理 TCP 接入、缓存与路由，不存任何磁盘数据，秒级扩容且<strong>零数据搬迁（Zero Rebalance）</strong>；</li>
+<li><strong>分片存储层（Apache BookKeeper）</strong>：将 Partition 细切为多个 <strong>Ledger Segments</strong> 打散存储于 Bookie 阵列，新节点拉起后新 Segment 自动落入；</li>
+<li><strong>自动分层存储（Tiered Storage）</strong>：历史冷数据 Ledger 自动卸载至 AWS S3 / GCS / HDFS，客户端无缝回放且存储成本降低 80%+。</li>
+</ul>
+<p>Pulsar 同时通过 4 种订阅模式统一了队列与流模型：<code>Exclusive</code>（独占流）、<code>Failover</code>（主备流）、<code>Shared</code>（无视分区限制的轮询工作队列）与 <code>Key_Shared</code>（按键保序共享队列），并原生支持 Tenant / Namespace 多租户隔离。</p>
+<h3 id="主流队列对比">主流队列对比</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">RabbitMQ（AMQP）</th>
+<th style="text-align:left">Apache Kafka</th>
+<th style="text-align:left">Apache Pulsar</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">集群存储架构</td>
+<td style="text-align:left">有状态 Broker 内存/磁盘队列</td>
+<td style="text-align:left">有状态 Broker 绑本地分区磁盘</td>
+<td style="text-align:left">无状态 Broker + BookKeeper 存算分离</td>
+</tr>
+<tr>
+<td style="text-align:left">消息模型</td>
+<td style="text-align:left">Exchange / Binding / Queue 路由</td>
+<td style="text-align:left">Topic 分区追加日志</td>
+<td style="text-align:left">统一模型（4 种订阅融合队列与流）</td>
+</tr>
+<tr>
+<td style="text-align:left">吞吐量</td>
+<td style="text-align:left">万级 TPS / 节点</td>
+<td style="text-align:left">百万级 TPS（零拷贝 PageCache）</td>
+<td style="text-align:left">百万级 TPS（分片并发写）</td>
+</tr>
+<tr>
+<td style="text-align:left">端到端延迟</td>
+<td style="text-align:left">微秒 ~ 毫秒级（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>1</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">&lt; 1\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>）</td>
+<td style="text-align:left">毫秒级（约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">10\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>，微批打包）</td>
+<td style="text-align:left">毫秒级（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>5</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">&lt; 5\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>）</td>
+</tr>
+<tr>
+<td style="text-align:left">持久化与重放</td>
+<td style="text-align:left">破坏性读取（Ack 后擦除）</td>
+<td style="text-align:left">持久化存盘，Offset 任意重放</td>
+<td style="text-align:left">持久化存盘 + S3 冷数据自动卸载</td>
+</tr>
+<tr>
+<td style="text-align:left">扩容与迁移</td>
+<td style="text-align:left">手动镜像队列迁移</td>
+<td style="text-align:left">全量拷贝分区硬盘，重平衡慢</td>
+<td style="text-align:left">零数据搬迁，秒级弹性扩缩容</td>
+</tr>
+<tr>
+<td style="text-align:left">多租户隔离</td>
+<td style="text-align:left">支持 VHost</td>
+<td style="text-align:left">较弱（Topic ACL）</td>
+<td style="text-align:left">原生 Tenant / Namespace 隔离</td>
+</tr>
+</tbody>
+</table>
+<h3 id="事件驱动拓扑">事件驱动拓扑</h3>
+<p>**事件驱动架构（EDA）**以“发生了某件事实（Event）”取代“命令某人执行（Command）”，形成两大核心拓扑：</p>
+<ul>
+<li><strong>中介者拓扑（Mediator / Orchestration）</strong>：由中央编排器（如 Camunda、Temporal）接收初始事件并按规则串/并行调度各步骤队列，全局状态清晰可控、易于错误补偿，适合复杂长工作流，但存在中心耦合；</li>
+<li><strong>代理者拓扑（Broker / Choreography）</strong>：无中心控制器，各微服务通过监听并发布新事件接力协作，极致解耦且自演进性强，但复杂链路追踪与全局调试难度更高。</li>
+</ul>
+<p>事件载荷可分为<strong>事件通知（Event Notification）</strong>（仅传 ID，下游回查 API）与<strong>事件携带状态转移（Event-Carried State Transfer）</strong>（内含完整快照，消除下游回调）。</p>
+<h3 id="读写分离架构">读写分离架构</h3>
+<p>**CQRS（Command Query Responsibility Segregation，命令查询职责分离）**打破单模型既要满足 3NF 写入校验又要支撑复杂无 JOIN 读聚合的冲突：</p>
+<ul>
+<li><strong>命令侧（Write Side）</strong>：面向 MySQL 等关系型数据库执行强一致性 ACID 写入，并向事件总线发布领域事件（如 <code>OrderCreatedEvent</code>）；</li>
+<li><strong>查询侧（Read Side）</strong>：监听器异步消费领域事件，将数据投影（Projection）为反规范化的平铺 JSON 视图存入 Elasticsearch / Redis / MongoDB，支撑毫秒级高并发检索，并允许针对 10:1 乃至 100:1 的读多写少负载实施<strong>非对称独立扩容</strong>。</li>
+</ul>
+<p>CQRS 引入了毫秒级的<strong>最终一致性</strong>同步延迟，前端常辅以乐观 UI 预渲染优化体验；工程上切忌盲目全量引入，仅在读写高度非对称或领域模型极度复杂时采用。</p>
+<h3 id="事件溯源模式">事件溯源模式</h3>
+<p>**Event Sourcing（事件溯源）<strong>重塑了状态持久化方式：放弃传统 CRUD 原地 <code>UPDATE</code> 覆盖状态，将不可变的</strong>领域事件流（Append-Only Event Store）**作为唯一事实来源，任意时刻的聚合体状态均由历史事件序列重放演算得出：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>State</mtext><mo>=</mo><mi>f</mi><mo stretchy="false">(</mo><msub><mtext>Event</mtext><mn>0</mn></msub><mo separator="true">,</mo><msub><mtext>Event</mtext><mn>1</mn></msub><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msub><mtext>Event</mtext><mi>N</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{State} = f(\text{Event}_0, \text{Event}_1, \dots, \text{Event}_N)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">State</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mopen">(</span><span class="mord"><span class="mord text"><span class="mord">Event</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord text"><span class="mord">Event</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord text"><span class="mord">Event</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.10903em;">N</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>该模式天然附带 100% 完整的金融级<strong>审计日志（Audit Trail）<strong>与</strong>时间倒流（Time Travel）<strong>还原能力，且完美充当 CQRS 写入侧事件源。为避免数万条历史事件重放耗时过长，系统每隔 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 条事件保存一次</strong>状态快照（Snapshot）</strong>，重构时加载最近快照再追赶少量增量事件即可。</p>
+<h3 id="发件箱与日志">发件箱与日志</h3>
+<p>在微服务中直接串联 <code>orderRepo.save()</code> 与 <code>kafkaTemplate.send()</code> 会引发经典的<strong>双写不一致漏洞</strong>（DB 成功但 MQ 超时，或 MQ 发送后 DB 回滚）。</p>
+<p><strong>Transactional Outbox + CDC</strong> 是破解双写冲突的黄金范式：</p>
+<ol>
+<li><strong>本地 ACID 事务原子落盘</strong>：在同一个关系型数据库 <code>@Transactional</code> 事务中，同时插入业务表与 <code>outbox</code> 事件临时表，将跨系统分布式双写降维为单库本地 ACID 事务；</li>
+<li><strong>CDC 日志尾随提取</strong>：摒弃会引发数据库行锁与 CPU 飙升的定时轮询线程，采用 <strong>Debezium / Canal</strong> 非侵入监听 MySQL Binlog 或 PostgreSQL WAL 事务日志，毫秒级捕获 <code>outbox</code> 变更并可靠投递至 Kafka。</li>
+</ol>
+<h3 id="分布式长事务">分布式长事务</h3>
+<p>跨微服务的 2PC/XA 全局锁会成倍拉长持锁时间并诱发死锁与吞吐雪崩。<strong>Saga 模式</strong>放弃 ACID 中的隔离性（Isolation），将跨库长事务拆分为多个本地 ACID 子事务序列 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>T</mi><mn>2</mn></msub><mo separator="true">,</mo><mo>…</mo><mo separator="true">,</mo><msub><mi>T</mi><mi>n</mi></msub></mrow><annotation encoding="application/x-tex">T_1, T_2, \dots, T_n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，每个正向动作 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">T_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 必须配备 <strong>100% 幂等且绝不失败的逆向补偿动作 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">C_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></strong>（如扣款 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>↔</mo></mrow><annotation encoding="application/x-tex">\leftrightarrow</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">↔</span></span></span></span> 退款、锁库存 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>↔</mo></mrow><annotation encoding="application/x-tex">\leftrightarrow</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">↔</span></span></span></span> 释放库存）。当 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>3</mn></msub></mrow><annotation encoding="application/x-tex">T_3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 失败时，沿事件总线依次触发逆向补偿 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mn>2</mn></msub><mo>→</mo><msub><mi>C</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">C_2 \to C_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">C</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0715em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 恢复 <strong>BASE 最终一致性</strong>。拓扑上同样支持无中心的 <strong>Choreography（舞蹈模式）</strong> 与由中央状态机（如 <code>OrderSagaOrchestrator</code>）统一下发命令的 <strong>Orchestration（编排模式）</strong>。</p>
+<h3 id="实时流式计算">实时流式计算</h3>
+<p>与面向有界数据集的离线批处理不同，实时流计算针对无界连续事件流实现毫秒级增量计算与 ETL，核心概念包括<strong>流表对偶性（Stream-Table Duality）</strong>（<code>KStream</code> 代表完整历史变更事件流，<code>KTable</code> 代表按 Key 聚合的最新状态快照表，两者可自由互转）以及基于 <strong>Event Time 与 Watermark（水位线）</strong> 处理网络乱序与迟到事件。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">Kafka Streams</th>
+<th style="text-align:left">Apache Flink</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">部署形态</td>
+<td style="text-align:left">轻量级 Java 库，直接嵌入 Spring Boot</td>
+<td style="text-align:left">独立重量级 JobManager / TaskManager 集群</td>
+</tr>
+<tr>
+<td style="text-align:left">状态与容错</td>
+<td style="text-align:left">嵌入式 RocksDB + Kafka Changelog</td>
+<td style="text-align:left">Chandy-Lamport 分布式快照 Checkpoint</td>
+</tr>
+<tr>
+<td style="text-align:left">适用场景</td>
+<td style="text-align:left">微服务内部轻量级流式过滤与窗口聚合</td>
+<td style="text-align:left">超大规模复杂事件处理（CEP）、实时风控与数仓</td>
+</tr>
+</tbody>
+</table>
+<h2 id="选型与权衡">选型与权衡</h2>
+<h3 id="四维架构权衡">四维架构权衡</h3>
+<p>消息中间件与 EDA 模式选型本质是在四个物理维度间做出清晰取舍：</p>
+<ol>
+<li><strong>吞吐 vs. 延迟</strong>：Kafka 借微批打包（<code>batch.size</code> / <code>linger.ms</code>）与零拷贝换取百万 TPS，但引入毫秒级等待；要求 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>1</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">&lt; 1\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord">ms</span></span></span></span></span> 的高频即时推送须选逐条派发的 RabbitMQ；</li>
+<li><strong>顺序 vs. 并行</strong>：全局严格 FIFO 会将并发度锁死为单分区；工程上以 Message Key 哈希分片实现“单实体局部严格有序，跨实体多分区高并行”；</li>
+<li><strong>强锁 vs. 最终一致</strong>：放弃跨服务 2PC 强锁，借 Outbox + CDC 与 Saga 柔性补偿换取高可用与高吞吐；</li>
+<li><strong>极简 vs. 云原生弹性</strong>：Pulsar 存算分离消除扩容重平衡并支持 S3 冷备，但多组件（ZK + Broker + BookKeeper）运维门槛高于单集群架构。</li>
+</ol>
+<h3 id="选型与金律">选型与金律</h3>
+<p>场景驱动选型路径：复杂 AMQP 路由与亚毫秒延迟选 <strong>RabbitMQ</strong>；百万级事件日志流与 Flink 实时数仓选 <strong>Apache Kafka</strong>；云原生 K8s 多租户与 S3 冷数据卸载选 <strong>Apache Pulsar</strong>；电商金融延时定时与半消息事务可选 <strong>Apache RocketMQ</strong>。</p>
+<p>全讲浓缩为四条工程金律：<strong>消费端强制幂等</strong>（Redis <code>SETNX</code> + DB 唯一约束兜底 At-Least-Once）、<strong>双写必用 Outbox + CDC</strong>（降维为本地 ACID 事务）、<strong>读写冲突选 CQRS</strong>（事件异步投影解耦 3NF 与平铺视图）、<strong>长事务用 Saga 替代 2PC</strong>（正向提交配合逆向幂等补偿）。延伸阅读推荐 Martin Kleppmann《Designing Data-Intensive Applications (DDIA)》、Gregor Hohpe《Enterprise Integration Patterns》、Adam Bellemare《Building Event-Driven Microservices》及 Kafka KIP-500、JSR 343、Pulsar 官方文档。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_12/">https://acannedfish.github.io/2026/12/18/SE3353_12/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_11/" title="应用系统体系架构-11：高性能通信协议"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-11：高性能通信协议</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_13/" title="应用系统体系架构-13：数据库事务"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-13：数据库事务</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_24/" title="应用系统体系架构-24：LSM-Tree 引擎"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-24：LSM-Tree 引擎</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_17/" title="应用系统体系架构-17：微服务与云原生"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-17：微服务与云原生</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_09/" title="应用系统体系架构-09：Java 并发编程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-09：Java 并发编程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_02/" title="应用系统体系架构-02：MCP 协议"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-02：MCP 协议</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_01/" title="应用系统体系架构-01：Prompt 工程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-01：Prompt 工程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_13/" title="应用系统体系架构-13：数据库事务"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-13：数据库事务</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B6%88%E6%81%AF%E9%80%9A%E4%BF%A1%E5%9F%BA%E7%A1%80"><span class="toc-text">消息通信基础</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%8C%E6%AD%A5%E4%B8%8E%E5%BC%82%E6%AD%A5"><span class="toc-text">同步与异步</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%89%E5%A4%A7%E6%A0%B8%E5%BF%83%E4%BB%B7%E5%80%BC"><span class="toc-text">三大核心价值</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B6%88%E6%81%AF%E6%9C%8D%E5%8A%A1%E8%A7%84%E8%8C%83"><span class="toc-text">消息服务规范</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%BD%E8%8D%B7%E4%B8%8E%E8%BF%87%E6%BB%A4"><span class="toc-text">载荷与过滤</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%98%9F%E5%88%97%E4%B8%8E%E4%B8%BB%E9%A2%98"><span class="toc-text">队列与主题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%AB%98%E7%BA%A7%E7%89%B9%E6%80%A7%E9%9B%86%E6%88%90"><span class="toc-text">高级特性集成</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%A0%E7%BB%9F%E9%98%9F%E5%88%97%E7%93%B6%E9%A2%88"><span class="toc-text">传统队列瓶颈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%97%A5%E5%BF%97%E6%B5%81%E5%B9%B3%E5%8F%B0"><span class="toc-text">日志流平台</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E5%AE%9A%E4%BD%8D%E6%BC%94%E8%BF%9B"><span class="toc-text">核心定位演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%BD%E5%8A%A0%E6%97%A5%E5%BF%97%E6%B8%B8%E6%A0%87"><span class="toc-text">追加日志游标</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E5%8C%BA%E4%B8%8E%E9%94%AE%E8%B7%AF%E7%94%B1"><span class="toc-text">分区与键路由</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9B%86%E7%BE%A4%E5%89%AF%E6%9C%AC%E9%80%89%E4%B8%BB"><span class="toc-text">集群副本选主</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B6%88%E8%B4%B9%E7%BB%84%E9%87%8D%E5%B9%B3%E8%A1%A1"><span class="toc-text">消费组重平衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9B%B6%E6%8B%B7%E8%B4%9D%E9%AB%98%E5%90%9E%E5%90%90"><span class="toc-text">零拷贝高吞吐</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%AF%E9%9D%A0%E6%80%A7%E4%B8%8E%E4%BA%8B%E5%8A%A1"><span class="toc-text">可靠性与事务</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E9%9D%A2%E4%B8%8E%E5%B7%A5%E5%85%B7"><span class="toc-text">控制面与工具</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B7%A5%E7%A8%8B%E8%90%BD%E5%9C%B0%E5%AE%9E%E8%B7%B5"><span class="toc-text">工程落地实践</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E5%8A%A8%E8%A3%85%E9%85%8D%E5%8F%91%E9%80%81"><span class="toc-text">自动装配发送</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A3%B0%E6%98%8E%E5%BC%8F%E4%B8%8E%E6%89%8B%E5%8A%A8"><span class="toc-text">声明式与手动</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%AF%92%E4%B8%B8%E4%B8%8E%E6%AD%BB%E4%BF%A1"><span class="toc-text">毒丸与死信</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B6%88%E8%B4%B9%E5%B9%82%E7%AD%89%E9%98%B2%E9%87%8D"><span class="toc-text">消费幂等防重</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%91%E5%8E%9F%E7%94%9F%E4%B8%8E%E6%A8%A1%E5%BC%8F"><span class="toc-text">云原生与模式</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E7%AE%97%E5%88%86%E7%A6%BB%E6%9E%B6%E6%9E%84"><span class="toc-text">存算分离架构</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BB%E6%B5%81%E9%98%9F%E5%88%97%E5%AF%B9%E6%AF%94"><span class="toc-text">主流队列对比</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8B%E4%BB%B6%E9%A9%B1%E5%8A%A8%E6%8B%93%E6%89%91"><span class="toc-text">事件驱动拓扑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E5%86%99%E5%88%86%E7%A6%BB%E6%9E%B6%E6%9E%84"><span class="toc-text">读写分离架构</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8B%E4%BB%B6%E6%BA%AF%E6%BA%90%E6%A8%A1%E5%BC%8F"><span class="toc-text">事件溯源模式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%91%E4%BB%B6%E7%AE%B1%E4%B8%8E%E6%97%A5%E5%BF%97"><span class="toc-text">发件箱与日志</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E5%B8%83%E5%BC%8F%E9%95%BF%E4%BA%8B%E5%8A%A1"><span class="toc-text">分布式长事务</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E6%97%B6%E6%B5%81%E5%BC%8F%E8%AE%A1%E7%AE%97"><span class="toc-text">实时流式计算</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%80%89%E5%9E%8B%E4%B8%8E%E6%9D%83%E8%A1%A1"><span class="toc-text">选型与权衡</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%9B%E7%BB%B4%E6%9E%B6%E6%9E%84%E6%9D%83%E8%A1%A1"><span class="toc-text">四维架构权衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%89%E5%9E%8B%E4%B8%8E%E9%87%91%E5%BE%8B"><span class="toc-text">选型与金律</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

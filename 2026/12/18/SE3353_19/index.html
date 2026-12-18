@@ -1,0 +1,1191 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-19：InnoDB 性能调优 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="深入剖析 MySQL 8.0 与 InnoDB 存储引擎的物理层调优机制，涵盖 B+Tree 索引页布局与 8.0 新特性、数据类型与 DYNAMIC 行溢出、Buffer Pool 内存管理与防全表扫描 LRU、以及事务边界、海量导入与 Disk I&#x2F;O 优化。 调优总览 调优金字塔 数据库性能调优遵循投入产出比（ROI）逐级递减的 4 层金字塔规律，85% 以上的慢查询问题源于顶层设计与索引缺">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-19：InnoDB 性能调优">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_19/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="深入剖析 MySQL 8.0 与 InnoDB 存储引擎的物理层调优机制，涵盖 B+Tree 索引页布局与 8.0 新特性、数据类型与 DYNAMIC 行溢出、Buffer Pool 内存管理与防全表扫描 LRU、以及事务边界、海量导入与 Disk I&#x2F;O 优化。 调优总览 调优金字塔 数据库性能调优遵循投入产出比（ROI）逐级递减的 4 层金字塔规律，85% 以上的慢查询问题源于顶层设计与索引缺">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:19:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T01:26:51.494Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-19：InnoDB 性能调优",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_19/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:19:00.000Z",
+  "dateModified": "2026-12-18T01:26:51.494Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_19/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-19：InnoDB 性能调优',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-19：InnoDB 性能调优&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-19：InnoDB 性能调优</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:19:00.000Z" title="发表于 2026-12-18 08:19:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T01:26:51.494Z" title="更新于 2026-12-18 09:26:51">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>深入剖析 MySQL 8.0 与 InnoDB 存储引擎的物理层调优机制，涵盖 B+Tree 索引页布局与 8.0 新特性、数据类型与 DYNAMIC 行溢出、Buffer Pool 内存管理与防全表扫描 LRU、以及事务边界、海量导入与 Disk I/O 优化。</p>
+<h2 id="调优总览">调优总览</h2>
+<h3 id="调优金字塔">调优金字塔</h3>
+<p>数据库性能调优遵循投入产出比（ROI）逐级递减的 4 层金字塔规律，85% 以上的慢查询问题源于顶层设计与索引缺陷，无法仅靠硬件堆砌解决：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">层级</th>
+<th style="text-align:left">调优对象</th>
+<th style="text-align:left">影响度</th>
+<th style="text-align:left">核心关注点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">层级 1</td>
+<td style="text-align:left">业务架构与数据建模</td>
+<td style="text-align:left">~60%</td>
+<td style="text-align:left">表结构设计、字段紧凑化、范式/反范式权衡、分库分表</td>
+</tr>
+<tr>
+<td style="text-align:left">层级 2</td>
+<td style="text-align:left">SQL 语句与索引设计</td>
+<td style="text-align:left">~25%</td>
+<td style="text-align:left">B+Tree 精准命中、最左前缀、覆盖索引、避免全表扫描与低效 Join</td>
+</tr>
+<tr>
+<td style="text-align:left">层级 3</td>
+<td style="text-align:left">内存与引擎参数</td>
+<td style="text-align:left">~10%</td>
+<td style="text-align:left">Buffer Pool 尺寸、Page Cleaner 多线程刷脏、<code>innodb_flush_method</code></td>
+</tr>
+<tr>
+<td style="text-align:left">层级 4</td>
+<td style="text-align:left">物理硬件与系统</td>
+<td style="text-align:left">~5%</td>
+<td style="text-align:left">NVMe SSD、NUMA 绑核、内存通道带宽、OS 文件描述符上限</td>
+</tr>
+</tbody>
+</table>
+<h3 id="四类硬件瓶颈">四类硬件瓶颈</h3>
+<p>结合 Linux <code>top</code>、<code>iostat</code> 等工具可定位系统属于 CPU Bound 还是 I/O Bound：</p>
+<ul>
+<li><strong>磁盘寻道</strong>：机械硬盘单次随机寻道耗时约 10ms，无索引查询引发的随机读是响应变慢的主因。</li>
+<li><strong>CPU 周期</strong>：CPU 使用率低于 70% 时瓶颈通常在 I/O；超过 90% 则多由复杂 Hash Join、排序（<code>filesort</code>）或全表扫描导致。</li>
+<li><strong>内存带宽</strong>：Buffer Pool 页面频繁换入换出（Eviction），命中率下降使 CPU 陷入内存等待。</li>
+<li><strong>网络吞吐</strong>：缺少 <code>LIMIT</code> 的超大结果集跨网传输，打满网卡并引发连接池排队。</li>
+</ul>
+<p>在编写跨库兼容 SQL 时，可使用 MySQL 专有注释定界符 <code>/*! ... */</code>（如 <code>SELECT /*! STRAIGHT_JOIN */ * FROM t1, t2 WHERE t1.id = t2.id;</code>），其他标准数据库将其视为普通注释，保障可移植性。</p>
+<h2 id="索引物理设计">索引物理设计</h2>
+<h3 id="页结构与扇出">页结构与扇出</h3>
+<p>InnoDB 数据页固定为 16KB（16,384 字节）。B+Tree 树高由单页扇出率（Fan-out）与叶子页容量决定：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>h</mi><mo>=</mo><mrow><mo fence="true">⌈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mtext>Fan-out</mtext></msub><mrow><mo fence="true">(</mo><mfrac><mtext>Total Rows</mtext><mtext>Leaf Page Capacity</mtext></mfrac><mo fence="true">)</mo></mrow><mo fence="true">⌉</mo></mrow><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">h = \left\lceil \log_{\text{Fan-out}} \left( \frac{\text{Total Rows}}{\text{Leaf Page Capacity}} \right) \right\rceil + 1
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">⌈</span></span><span class="mop"><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2342em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Fan-out</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Leaf Page Capacity</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Total Rows</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.8804em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">⌉</span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span></span></p>
+<p>假设主键为 <code>BIGINT</code>（8 字节）、页指针占 6 字节，则单条非叶子索引项仅 14 字节，16KB 非叶子页扇出率约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16384</mn><mi mathvariant="normal">/</mi><mn>14</mn><mo>≈</mo><mn>1170</mn></mrow><annotation encoding="application/x-tex">16384 / 14 \approx 1170</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">16384/14</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1170</span></span></span></span>（按 1,024 估算，叶子页存 100 行，高度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">h=3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">h</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span> 即可支撑千万级至 2,000 万行数据）。由于根节点常驻 Buffer Pool 内存，主键点查通常稳定在 2~3 次磁盘 I/O 内。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">结构特性</th>
+<th style="text-align:left">B+Tree（InnoDB）</th>
+<th style="text-align:left">传统 B-Tree</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">非叶子节点内容</td>
+<td style="text-align:left">仅存索引键 + 页指针（扇出率极高）</td>
+<td style="text-align:left">存完整行数据（扇出率低、树更高）</td>
+</tr>
+<tr>
+<td style="text-align:left">叶子节点关联</td>
+<td style="text-align:left">双向链表相连，范围扫描极快</td>
+<td style="text-align:left">无页间链表，范围查询需反复树遍历</td>
+</tr>
+<tr>
+<td style="text-align:left">查询稳定性</td>
+<td style="text-align:left">极高，所有点查路径等长</td>
+<td style="text-align:left">波动较大，非叶子节点可能提前命中</td>
+</tr>
+</tbody>
+</table>
+<p>16KB 页内包含 <strong>File Header（38B）</strong>、<strong>Page Header（56B）</strong>、<strong>User Records</strong>、<strong>Page Directory</strong> 与 <strong>File Trailer（8B）</strong>。其中 Page Directory 将页内记录分组为槽（Slots），支持页内微秒级二分查找。</p>
+<h3 id="索引结构映射">索引结构映射</h3>
+<p>MySQL 不同索引类型对应四类底层数据结构：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">索引类型</th>
+<th style="text-align:left">底层数据结构</th>
+<th style="text-align:left">支持引擎</th>
+<th style="text-align:left">特性与适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>PRIMARY</code> / <code>UNIQUE</code> / <code>INDEX</code></td>
+<td style="text-align:left">B+Tree</td>
+<td style="text-align:left">InnoDB, MyISAM, MEMORY</td>
+<td style="text-align:left">支持等值、范围（<code>&gt;</code>, <code>&lt;</code>, <code>BETWEEN</code>）、<code>LIKE 'Pat%'</code>、最左前缀及排序消除 <code>filesort</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>HASH</code></td>
+<td style="text-align:left">Hash Table</td>
+<td style="text-align:left">MEMORY（InnoDB 内部含 AHI）</td>
+<td style="text-align:left">仅支持 <code>=</code>, <code>&lt;=&gt;</code>, <code>IN</code> 的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 点查；不支持范围、模糊匹配、排序及最左前缀</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>SPATIAL</code></td>
+<td style="text-align:left">R-Tree</td>
+<td style="text-align:left">InnoDB, MyISAM</td>
+<td style="text-align:left">面向空间几何类型（GIS/SRID），基于最小包围盒（MBR）支持空间交集与包含判定</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>FULLTEXT</code></td>
+<td style="text-align:left">倒排表</td>
+<td style="text-align:left">InnoDB, MyISAM</td>
+<td style="text-align:left">分词维护词项到文档 ID 的映射，支持 <code>MATCH...AGAINST</code> 全文检索与相关性打分</td>
+</tr>
+</tbody>
+</table>
+<p>InnoDB 内置<strong>自适应哈希索引（AHI）</strong>：引擎自动监控高频等值点查的热点 B+Tree 页，并在 Buffer Pool 内存中自动构建 Hash 索引将检索加速至 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>。</p>
+<h3 id="聚簇与回表">聚簇与回表</h3>
+<p>InnoDB 表必须且仅有一个<strong>聚簇索引</strong>，完整数据行按主键顺序直接存放在主键 B+Tree 的叶子页中（数据即索引）。主键选取优先级为：显式声明的 <code>PRIMARY KEY</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 首个 <code>UNIQUE NOT NULL</code> 列 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> InnoDB 隐式生成的 6 字节 <code>ROW_ID</code>。</p>
+<p><strong>二级索引</strong>（如 <code>idx_age</code>）的叶子节点仅存储<strong>索引列值 + 主键 ID</strong>。通过二级索引查询非索引列时，需先在二级索引树查得主键 ID，再持主键 ID 下钻聚簇索引树获取完整行，该二次随机 I/O 寻道过程称为<strong>回表（Back-to-Table）</strong>。当二级索引匹配行数占比过高（如 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&gt;</mo><mn>20</mn><mi mathvariant="normal">%</mi><mo>∼</mo><mn>30</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">&gt;20\%\sim 30\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">20%</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">30%</span></span></span></span>）时，优化器会判定回表成本高于顺序读，从而放弃二级索引改走全表扫描。</p>
+<h3 id="主键与页分裂">主键与页分裂</h3>
+<p>聚簇索引强制维护主键物理有序性，不同主键策略的写入表现截然不同：</p>
+<ul>
+<li><strong>顺序自增主键</strong>（<code>BIGINT AUTO_INCREMENT</code> 或雪花算法）：新记录始终追加在最右叶子页尾部，满页后顺次开辟新页，页面填充率接近 100%，零页分裂，顺序追加 I/O 效率最高。</li>
+<li><strong>随机主键</strong>（如 <code>VARCHAR(36)</code> UUID）：新记录需强行插入中间已满页，触发<strong>物理页分裂（Page Split）</strong>，将满页切半移动生成两个各留 50% 空洞的半满页。</li>
+</ul>
+<p>页分裂与长主键带来三大危害：存储与 Buffer Pool 空间利用率直降 50%；页拆分与指针重挂引发频繁刷脏与随机 I/O 抖动；二级索引叶子节点均携带主键 ID，长主键会导致所有二级索引体积成倍膨胀。因此主键应遵循<strong>短小、单调递增的数值型</strong>黄金原则。</p>
+<h3 id="最左前缀原则">最左前缀原则</h3>
+<p>联合索引 <code>INDEX(a, b, c)</code> 在叶子节点按多维级联排序：先按 <code>a</code> 排，<code>a</code> 相同按 <code>b</code> 排，<code>a, b</code> 相同按 <code>c</code> 排。缺少最左列 <code>a</code> 时，<code>b</code> 和 <code>c</code> 在全局范围内无序，无法通过 B+Tree 二分定位。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left"><code>WHERE</code> 条件模式</th>
+<th style="text-align:left">命中情况</th>
+<th style="text-align:left">物理索引效果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>WHERE a = 1 AND b = 2 AND c = 3</code></td>
+<td style="text-align:left"><code>(a, b, c)</code> 全命中</td>
+<td style="text-align:left">三级等值点查，效率最佳</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>WHERE a = 1 AND b = 2</code></td>
+<td style="text-align:left"><code>(a, b)</code> 前缀命中</td>
+<td style="text-align:left">高效命中前缀，未使用 <code>c</code></td>
+</tr>
+<tr>
+<td style="text-align:left"><code>WHERE a = 1 AND b &gt; 2 AND c = 3</code></td>
+<td style="text-align:left"><code>(a, b)</code> 命中，<code>c</code> 截断</td>
+<td style="text-align:left"><code>b</code> 范围查询打断后续有序性，<code>c</code> 无法点查</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>WHERE b = 2 AND c = 3</code></td>
+<td style="text-align:left">零命中</td>
+<td style="text-align:left">违背最左前缀，点查失效</td>
+</tr>
+</tbody>
+</table>
+<p>设计联合索引时，应将等值查询频次高、区分度大的字段置于左侧，范围查询字段（<code>&gt;</code>, <code>&lt;</code>, <code>BETWEEN</code>, <code>LIKE 'Pat%'</code>）置于末尾。</p>
+<h3 id="前缀索引优化">前缀索引优化</h3>
+<p>对 <code>VARCHAR(255)</code>、<code>TEXT</code>、<code>BLOB</code> 等长字符串建完整索引会大幅降低 16KB 页扇出率。可通过 <code>col_name(N)</code> 截取前 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 个字符建前缀索引（<code>BLOB</code>/<code>TEXT</code> 强制要求指定前缀长度）：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> logs (</span><br><span class="line">  id <span class="type">BIGINT</span> <span class="keyword">PRIMARY KEY</span>,</span><br><span class="line">  message TEXT <span class="keyword">NOT NULL</span>,</span><br><span class="line">  INDEX idx_msg_prefix (message(<span class="number">10</span>))</span><br><span class="line">);</span><br><span class="line"><span class="keyword">ALTER TABLE</span> users <span class="keyword">ADD</span> INDEX idx_email (email(<span class="number">12</span>));</span><br></pre></td></tr></table></figure>
+<p>不同行格式的前缀字节上限如下（<code>utf8mb4</code> 单字符最多占 4 字节，需防超限）：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">行格式 / 引擎</th>
+<th style="text-align:left">最大前缀字节上限</th>
+<th style="text-align:left"><code>utf8mb4</code> 最大字符数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>REDUNDANT</code> / <code>COMPACT</code></td>
+<td style="text-align:left">767 Bytes</td>
+<td style="text-align:left">191 字符</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>DYNAMIC</code> / <code>COMPRESSED</code>（8.0 默认）</td>
+<td style="text-align:left">3072 Bytes</td>
+<td style="text-align:left">768 字符</td>
+</tr>
+<tr>
+<td style="text-align:left">MyISAM</td>
+<td style="text-align:left">1000 Bytes</td>
+<td style="text-align:left">250 字符</td>
+</tr>
+</tbody>
+</table>
+<p>最佳前缀长度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 应通过区分度公式探测，取区分度趋近全列（理想值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>0.99</mn></mrow><annotation encoding="application/x-tex">\approx 0.99</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.99</span></span></span></span>）的最小 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span>：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Selectivity</mtext><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mtext>COUNT(DISTINCT LEFT(col_name, N))</mtext><mtext>COUNT(*)</mtext></mfrac></mrow><annotation encoding="application/x-tex">\text{Selectivity}(N) = \frac{\text{COUNT(DISTINCT LEFT(col\_name, N))}}{\text{COUNT(*)}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Selectivity</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.386em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.45em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">COUNT(*)</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.7em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">COUNT(DISTINCT LEFT(col_name, N))</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">  <span class="built_in">COUNT</span>(<span class="keyword">DISTINCT</span> <span class="keyword">LEFT</span>(email, <span class="number">5</span>)) <span class="operator">/</span> <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> sel5,</span><br><span class="line">  <span class="built_in">COUNT</span>(<span class="keyword">DISTINCT</span> <span class="keyword">LEFT</span>(email, <span class="number">8</span>)) <span class="operator">/</span> <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> sel8,</span><br><span class="line">  <span class="built_in">COUNT</span>(<span class="keyword">DISTINCT</span> <span class="keyword">LEFT</span>(email, <span class="number">12</span>)) <span class="operator">/</span> <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> sel12,</span><br><span class="line">  <span class="built_in">COUNT</span>(<span class="keyword">DISTINCT</span> email) <span class="operator">/</span> <span class="built_in">COUNT</span>(<span class="operator">*</span>) <span class="keyword">AS</span> full_sel</span><br><span class="line"><span class="keyword">FROM</span> users;</span><br></pre></td></tr></table></figure>
+<p>前缀索引存在两大硬伤：树中仅存截断文本，<strong>无法触发覆盖索引</strong>（必须回表校验完整值）；且<strong>无法用于 <code>ORDER BY</code> 与 <code>GROUP BY</code> 排序优化</strong>。</p>
+<h3 id="降序索引优化">降序索引优化</h3>
+<p>MySQL 5.7 及以前 DDL 中的 <code>DESC</code> 会被静默忽略，索引始终升序存储，遇到 <code>ORDER BY c1 ASC, c2 DESC</code> 混合排序时只能回退 <code>filesort</code> 或低效的 <code>Backward index scan</code>。由于页内 Page Directory 槽指针单向正向链接且 CPU 预读偏好正向遍历，反向扫描存在 15%~25% 的性能损耗。</p>
+<p>MySQL 8.0 实现了真正的物理降序存储。对于 <code>INDEX idx_mix (c1 ASC, c2 DESC)</code>：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left"><code>ORDER BY</code> 子句</th>
+<th style="text-align:left">优化器扫描模式</th>
+<th style="text-align:left">性能评价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>ORDER BY c1 ASC, c2 DESC</code></td>
+<td style="text-align:left"><code>Forward index scan</code></td>
+<td style="text-align:left">完美正向命中，CPU 缓存效率最高</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>ORDER BY c1 DESC, c2 ASC</code></td>
+<td style="text-align:left"><code>Backward index scan</code></td>
+<td style="text-align:left">方向完全相反，可走反向扫描</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>ORDER BY c1 ASC, c2 ASC</code></td>
+<td style="text-align:left"><code>Using filesort</code></td>
+<td style="text-align:left">方向混杂，索引排序失效</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>ORDER BY c1 DESC, c2 DESC</code></td>
+<td style="text-align:left"><code>Using filesort</code></td>
+<td style="text-align:left">方向混杂，索引排序失效</td>
+</tr>
+</tbody>
+</table>
+<p>可通过 <code>EXPLAIN</code> 的 <code>Extra</code> 列确认是否出现 <code>Backward index scan</code> 或 <code>Using filesort</code>。</p>
+<h3 id="隐藏索引灰度">隐藏索引灰度</h3>
+<p>MySQL 8.0 支持将索引设为 <code>INVISIBLE</code>：对优化器不可见，但 InnoDB 仍正常维护其写入。这使大表删索引解耦为“软隐藏 + 物理硬删”，避免直接 <code>DROP INDEX</code> 误删后重建耗时数小时的风险：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">ALTER TABLE</span> t_users <span class="keyword">ALTER</span> INDEX idx_age INVISIBLE; <span class="comment">-- 秒级软隐藏</span></span><br><span class="line"><span class="keyword">ALTER TABLE</span> t_users <span class="keyword">ALTER</span> INDEX idx_age VISIBLE;   <span class="comment">-- 毫秒级切回救命</span></span><br><span class="line"><span class="keyword">SET</span> optimizer_switch<span class="operator">=</span><span class="string">&#x27;use_invisible_indexes=on&#x27;</span>;   <span class="comment">-- 会话级测试验证</span></span><br></pre></td></tr></table></figure>
+<p>生产灰度四步法：① 设为 <code>INVISIBLE</code>；② 观察慢日志、QPS 与 APM 监控 24~48 小时；③ 若 CPU 飙高立即切回 <code>VISIBLE</code>；④ 平稳运行数日后安全 <code>DROP INDEX</code>。注意主键绝对禁止隐藏，否则报 <code>ERROR 3522 (HY000): A primary key cannot be invisible.</code>。</p>
+<h3 id="覆盖跳跃扫描">覆盖跳跃扫描</h3>
+<ul>
+<li><strong>覆盖索引</strong>：若二级索引包含查询涉及的全部列（<code>SELECT</code>、<code>WHERE</code>、<code>ORDER BY</code>），优化器直接从二级索引叶子页返回结果，回表 I/O 为 0，<code>EXPLAIN</code> 的 <code>Extra</code> 列显示 <code>Using index</code>。因此业务查询应杜绝盲目 <code>SELECT *</code>。</li>
+<li><strong>索引跳跃扫描（Index Skip Scan）</strong>：MySQL 8.0 针对缺少联合索引最左前缀的查询（如 <code>INDEX(gender, age)</code> 上执行 <code>WHERE age = 30</code>），当缺失前缀列区分度极低时，优化器自动将其逻辑改写为 <code>(gender = 'F' AND age = 30) UNION ALL (gender = 'M' AND age = 30)</code> 范围跳跃扫描，<code>EXPLAIN</code> 显示 <code>Using index for skip scan</code>。其触发需同时满足三条件：缺失前缀为低基数列、单表查询（不支持 JOIN）、被跳过列不含范围查询。</li>
+</ul>
+<h2 id="存储与行格式">存储与行格式</h2>
+<h3 id="数据类型紧凑">数据类型紧凑</h3>
+<p>存储密度黄金法则是选择满足业务范围的最小物理类型，以提高单个 16KB 页的元组密度与 Buffer Pool 命中率：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">数据类型</th>
+<th style="text-align:left">字节数</th>
+<th style="text-align:left">有符号范围</th>
+<th style="text-align:left">1,000 万行单列体积</th>
+<th style="text-align:left">选型建议</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>TINYINT</code></td>
+<td style="text-align:left">1B</td>
+<td style="text-align:left">-128 ~ 127</td>
+<td style="text-align:left">10 MB</td>
+<td style="text-align:left">状态/类型枚举（较 <code>INT</code> 省 75%）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>SMALLINT</code></td>
+<td style="text-align:left">2B</td>
+<td style="text-align:left">-32,768 ~ 32,767</td>
+<td style="text-align:left">20 MB</td>
+<td style="text-align:left">中小型分类、年份</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>MEDIUMINT</code></td>
+<td style="text-align:left">3B</td>
+<td style="text-align:left">-8,388,608 ~ 8,388,607</td>
+<td style="text-align:left">30 MB</td>
+<td style="text-align:left">千万级数据较 <code>INT</code> 省 25%</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>INT</code></td>
+<td style="text-align:left">4B</td>
+<td style="text-align:left">约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>±</mo><mn>21.4</mn></mrow><annotation encoding="application/x-tex">\pm 21.4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">±</span><span class="mord">21.4</span></span></span></span> 亿</td>
+<td style="text-align:left">40 MB</td>
+<td style="text-align:left">20 亿以内常规自增 ID</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>BIGINT</code></td>
+<td style="text-align:left">8B</td>
+<td style="text-align:left">约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>±</mo><mn>922</mn></mrow><annotation encoding="application/x-tex">\pm 922</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">±</span><span class="mord">922</span></span></span></span> 亿亿</td>
+<td style="text-align:left">80 MB</td>
+<td style="text-align:left">订单 ID、雪花 ID 等海量主键</td>
+</tr>
+</tbody>
+</table>
+<p>显式声明 <code>NOT NULL</code>（如 <code>status TINYINT NOT NULL DEFAULT 0</code>）具有三重优势：省去 InnoDB 行头 <strong>Null Bitmap</strong>（每可空列 1 bit）占用；避免 B+Tree 维护 <code>NULL</code> 导致基数统计倾斜；消除 SQL 三值逻辑（<code>TRUE/FALSE/UNKNOWN</code>）引发的 <code>!=</code> 漏数据与 <code>COUNT(col)</code> 静默忽略 Bug。</p>
+<h3 id="数值替代字符">数值替代字符</h3>
+<p>数值类型相比字符串在底层优势明显：CPU ALU 单条指令即可完成整数比较（字符串需逐字节查 Collation 权重表）；缩减网络 Packet 载荷与内存带宽；缩小索引键提升 B+Tree 扇出率。</p>
+<p>以 IPv4 存储为例，使用 <code>INT UNSIGNED</code> 配合内置函数 <code>INET_ATON()</code> / <code>INET_NTOA()</code> 可直接节省 75% 空间：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">存储方案</th>
+<th style="text-align:left">单行字节</th>
+<th style="text-align:left">1,000 万行体积</th>
+<th style="text-align:left">CPU 比较效率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>VARCHAR(15)</code></td>
+<td style="text-align:left">16B（15B + 1B 长度）</td>
+<td style="text-align:left">160 MB</td>
+<td style="text-align:left">低（逐字节比对）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>INT UNSIGNED</code></td>
+<td style="text-align:left">4B</td>
+<td style="text-align:left">40 MB（省 75%）</td>
+<td style="text-align:left">极高（单条整数指令）</td>
+</tr>
+</tbody>
+</table>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> INET_ATON(<span class="string">&#x27;255.255.255.255&#x27;</span>); <span class="comment">-- 4294967295</span></span><br><span class="line"><span class="keyword">SELECT</span> INET_NTOA(<span class="number">4294967295</span>);        <span class="comment">-- &#x27;255.255.255.255&#x27;</span></span><br></pre></td></tr></table></figure>
+<h3 id="字符集与排序">字符集与排序</h3>
+<p>历史伪 UTF-8 字符集 <code>utf8mb3</code> 最多 3 字节，无法存储 Emoji 与生僻字，MySQL 8.0 已将其废弃，全面转向 1~4 字节按需分配的标准 <code>utf8mb4</code>。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">排序规则</th>
+<th style="text-align:left">大小写敏感</th>
+<th style="text-align:left">重音敏感</th>
+<th style="text-align:left">CPU 比较性能</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>utf8mb4_0900_ai_ci</code>（8.0 默认）</td>
+<td style="text-align:left">不敏感</td>
+<td style="text-align:left">不敏感</td>
+<td style="text-align:left">中等（需查 Unicode 权重表）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>utf8mb4_general_ci</code>（旧版）</td>
+<td style="text-align:left">不敏感</td>
+<td style="text-align:left">部分敏感</td>
+<td style="text-align:left">较快（简化比对，精度低）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>utf8mb4_bin</code></td>
+<td style="text-align:left">严格敏感</td>
+<td style="text-align:left">严格敏感</td>
+<td style="text-align:left">极致（直接二进制码点逐字节比对）</td>
+</tr>
+</tbody>
+</table>
+<p>对于代码、Token、哈希值等区分大小写的高频字段，选用 <code>utf8mb4_bin</code> 可获得最高比对效率。整库必须保持字符集与 Collation 统一，否则多表 <code>JOIN</code> 关联列不一致时，MySQL 会隐式注入 <code>CONVERT()</code> 函数，导致 B+Tree 索引失效退化为全表扫描。</p>
+<h3 id="行格式与溢出">行格式与溢出</h3>
+<p>InnoDB 四大行格式演进核心在于提升 16KB 节点页的存储密度：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">行格式</th>
+<th style="text-align:left">默认版本</th>
+<th style="text-align:left">变长 <code>CHAR(N)</code></th>
+<th style="text-align:left">行溢出处理</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>REDUNDANT</code></td>
+<td style="text-align:left">5.0 以前</td>
+<td style="text-align:left">固定 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>×</mo><mtext>MaxByte</mtext></mrow><annotation encoding="application/x-tex">N \times \text{MaxByte}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">MaxByte</span></span></span></span></span></td>
+<td style="text-align:left">页内留前 768B + 指针</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>COMPACT</code></td>
+<td style="text-align:left">5.1 – 5.6</td>
+<td style="text-align:left">去除尾空格紧凑存储</td>
+<td style="text-align:left">页内留前 768B + 指针</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>DYNAMIC</code></td>
+<td style="text-align:left">5.7 / 8.0 默认</td>
+<td style="text-align:left">去除尾空格紧凑存储</td>
+<td style="text-align:left">页内仅留 20B 指针，全入溢出页</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>COMPRESSED</code></td>
+<td style="text-align:left">需指定 <code>KEY_BLOCK_SIZE</code></td>
+<td style="text-align:left">紧凑存储</td>
+<td style="text-align:left">仅留 20B 指针，zlib 页面压缩</td>
+</tr>
+</tbody>
+</table>
+<p>InnoDB 要求每个 16KB 页<strong>至少容纳 2 行数据</strong>以维持树结构，由此导出单行页内驻留的半页约束：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Max Record Inline Size</mtext><mo>≤</mo><mfrac><mtext>Page Size</mtext><mn>2</mn></mfrac><mo>−</mo><mtext>Header Overhead</mtext><mo>≈</mo><mn>8126</mn><mtext> Bytes</mtext></mrow><annotation encoding="application/x-tex">\text{Max Record Inline Size} \le \frac{\text{Page Size}}{2} - \text{Header Overhead} \approx 8126 \text{ Bytes}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord text"><span class="mord">Max Record Inline Size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0463em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">2</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Page Size</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">Header Overhead</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord">8126</span><span class="mord text"><span class="mord"> Bytes</span></span></span></span></span></span></p>
+<p>当单行总字节超过约 8126 字节时触发<strong>行溢出（Off-Page Overflow）</strong>。<code>DYNAMIC</code> 格式将最长变长列整块移至外部链表连接的溢出页，在叶子页内仅保留 <strong>20 字节溢出指针</strong>（4B Space ID + 4B Page No + 4B Offset + 8B Data Length），避免像 <code>COMPACT</code> 那样保留 768 字节前缀挤爆数据页。但若查询盲目 <code>SELECT *</code> 读取溢出列，仍需沿指针额外发起跨页 I/O。</p>
+<h3 id="压缩表权衡">压缩表权衡</h3>
+<p>通过 <code>ROW_FORMAT=COMPRESSED KEY_BLOCK_SIZE=8</code>（或 4）可启用 zlib 页压缩，将 16KB 页压缩为 8KB 落盘。Buffer Pool 同时维护 16KB 解压页（供读写）与 8KB 压缩页（含 Modification Log 供刷盘），内存紧张时优先淘汰解压页。</p>
+<p>压缩表可节省 50%~70% 磁盘空间并降低 I/O 吞吐，但高频写会带来严重 CPU 开销：修改填满 Modification Log 后需重新解压再压缩，若压缩后体积超出块上限，将触发<strong>二次页分裂</strong>。因此压缩表<strong>严禁用于高频写 OLTP 核心库</strong>，仅适用于只读或少写的历史归档与日志表。</p>
+<h3 id="大字段与行限">大字段与行限</h3>
+<p>优化宽表与大字段的两大实战手段：</p>
+<ul>
+<li><strong>垂直拆表</strong>：将低频 <code>TEXT</code>/<code>BLOB</code> 剥离至副表（如 <code>user_main</code> + <code>user_profile</code>），既提升主表 16KB 页缓存密度，又避免 <code>GROUP BY</code>/<code>ORDER BY</code> 包含 <code>TEXT</code> 时内存临时表存不下而被迫转为磁盘临时表。</li>
+<li><strong>CRC32 哈希代理索引</strong>：针对超长 URL/文本等值查询，新增 4 字节 <code>INT UNSIGNED</code> 哈希列并建索引，查询时必须追加完整字符串条件防哈希碰撞：</li>
+</ul>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">ALTER TABLE</span> urls <span class="keyword">ADD</span> <span class="keyword">COLUMN</span> url_crc32 <span class="type">INT</span> UNSIGNED <span class="keyword">NOT NULL</span>, <span class="keyword">ADD</span> INDEX idx_crc32 (url_crc32);</span><br><span class="line"><span class="keyword">SELECT</span> <span class="operator">*</span> <span class="keyword">FROM</span> urls <span class="keyword">WHERE</span> url_crc32 <span class="operator">=</span> CRC32(<span class="string">&#x27;https://example.com/a/b/c&#x27;</span>) <span class="keyword">AND</span> url <span class="operator">=</span> <span class="string">&#x27;https://example.com/a/b/c&#x27;</span>;</span><br></pre></td></tr></table></figure>
+<p>MySQL 单表存在两项物理硬上限：列数上限为 Server 层 <strong>4,096 列</strong>、InnoDB 内部 <strong>1,017 列</strong>（含虚拟生成列）；单行总字节上限为 <strong>65,535 字节</strong>（<code>TEXT</code>/<code>BLOB</code> 仅计 9~12 字节前缀指针）。多个宽 <code>VARCHAR</code> 累加超限会直接抛出 <code>ERROR 1118 (42000): Row size too large (&gt; 65535)</code>，需将部分宽列改为 <code>TEXT</code>/<code>BLOB</code> 或垂直拆表解决。</p>
+<h2 id="内存架构调优">内存架构调优</h2>
+<h3 id="内存全景拓扑">内存全景拓扑</h3>
+<p>InnoDB 内存池由四大核心组件协同构成，专用数据库服务器建议将 50%~80% 物理内存分配给 Buffer Pool：</p>
+<ul>
+<li><strong>Buffer Pool</strong>（<code>innodb_buffer_pool_size</code>）：占比最大（~80%），缓存数据页、索引页、Undo 页与锁信息，将随机磁盘读写转为内存操作 + 后台异步刷脏。</li>
+<li><strong>Change Buffer</strong>（<code>innodb_change_buffer_max_size</code>）：缓存不在内存中的非唯一二级索引写操作，避免随机读盘。</li>
+<li><strong>Adaptive Hash Index（AHI）</strong>（<code>innodb_adaptive_hash_index</code>）：自动为高频等值点查的 B+Tree 热点页构建内存 Hash 索引。</li>
+<li><strong>Log Buffer</strong>（<code>innodb_log_buffer_size</code>）：暂存待刷盘的 Redo Log，刷盘策略由 <code>innodb_flush_log_at_trx_commit</code> 控制。</li>
+</ul>
+<h3 id="Chunk-动态扩容">Chunk 动态扩容</h3>
+<p>MySQL 5.7+ 将 Buffer Pool 按 <strong>Chunk</strong>（默认 128MB，包含约占页大小 5% 的控制块 Control Block 与 16KB 数据页）组织，支持在线动态调整容量而不阻塞 SQL：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Size</mtext><mo>=</mo><mi>N</mi><mo>×</mo><mo stretchy="false">(</mo><mtext>innodb_buffer_pool_chunk_size</mtext><mo>×</mo><mtext>innodb_buffer_pool_instances</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Size} = N \times (\text{innodb\_buffer\_pool\_chunk\_size} \times \text{innodb\_buffer\_pool\_instances})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">Size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mopen">(</span><span class="mord text"><span class="mord">innodb_buffer_pool_chunk_size</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">innodb_buffer_pool_instances</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p><code>innodb_buffer_pool_size</code> 必须为 <code>chunk_size * instances</code> 的整数倍，否则自动向上对齐（例如 <code>chunk=128M, instances=16</code> 时步长 2GB，设置 9GB 会自动对齐为 10GB）。通过 <code>SET GLOBAL innodb_buffer_pool_size = 8589934592;</code> 可在线扩容，但 <code>chunk_size</code> 仅支持启动时配置。</p>
+<h3 id="多实例降锁">多实例降锁</h3>
+<p>高并发多核环境下，单 Buffer Pool 的全局 Mutex 锁会成为严重瓶颈。配置多实例（<code>innodb_buffer_pool_instances</code>）后，数据页按哈希离散路由至独立子实例，每个实例拥有独立的 Mutex、LRU 与 Flush 链表，锁竞争降至 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mi mathvariant="normal">/</mi><mi>M</mi></mrow><annotation encoding="application/x-tex">1/M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1/</span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span>：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Instance ID</mtext><mo>=</mo><mo stretchy="false">(</mo><mtext>space_id</mtext><mo>×</mo><mi>M</mi><mo>+</mo><mtext>page_no</mtext><mo stretchy="false">)</mo><mspace></mspace><mspace width="1em"/><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow><mspace width="0.3333em"/><mtext>instances</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Instance ID} = (\text{space\_id} \times M + \text{page\_no}) \pmod{\text{instances}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">Instance ID</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mopen">(</span><span class="mord text"><span class="mord">space_id</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">page_no</span></span><span class="mclose">)</span><span class="mspace allowbreak"></span><span class="mspace" style="margin-right:1em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.3333em;"></span><span class="mord text"><span class="mord">instances</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>注意多实例仅在 <code>innodb_buffer_pool_size &gt;= 1GB</code> 时生效（低于 1GB 强制退化为 1），且建议每个实例至少分配 <strong>1GB</strong> 内存（如 16GB 配 16 个实例），避免碎片化。</p>
+<h3 id="变种防扫描-LRU">变种防扫描 LRU</h3>
+<p>传统朴素 LRU 将新读入页直接插至链表头部，一次全表扫描即可将积累数天的热点数据全部冲出缓存。InnoDB 将 LRU 链表在 3/8 处中点分割为 <strong>Young 区（5/8，63%）</strong> 与 <strong>Old 区（3/8，37%，<code>innodb_old_blocks_pct = 37</code>）</strong>：</p>
+<ul>
+<li>新载入的页统一插入 <strong>Midpoint（Old 区头部）</strong>，避免直接污染 Young 热区。</li>
+<li>Old 区页面晋升至 Young 区头部必须满足双重条件：再次被访问，且两次访问间隔超过时间窗口（默认 1,000ms）：</li>
+</ul>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Promotion Eligibility</mtext><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mi mathvariant="normal">Δ</mi><msub><mi>t</mi><mtext>Old Access</mtext></msub><mo>&gt;</mo><mtext>innodb_old_blocks_time</mtext><mspace width="1em"/><mo stretchy="false">(</mo><mn>1000</mn><mtext> ms</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Promotion Eligibility} \implies \Delta t_{\text{Old Access}} &gt; \text{innodb\_old\_blocks\_time} \quad (1000\text{ ms})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Promotion Eligibility</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord">Δ</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Old Access</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">innodb_old_blocks_time</span></span><span class="mspace" style="margin-right:1em;"></span><span class="mopen">(</span><span class="mord">1000</span><span class="mord text"><span class="mord"> ms</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>全表扫描在单页内连续读取数百行的时间间隔仅几微秒（远小于 1,000ms），因此被彻底阻隔在 Old 区并迅速从尾部淘汰，捍卫了 63% 热数据区的安全。</p>
+<h3 id="预读机制调优">预读机制调优</h3>
+<p>预读（Read-Ahead）以 <strong>Extent（区，64 个 16KB 页 = 1MB）</strong> 为单位，通过后台异步 I/O 提前加载即将访问的数据：</p>
+<ul>
+<li><strong>线性预读（默认开启）</strong>：当同一 Extent 内<strong>顺序访问</strong>的页数达到 <code>innodb_read_ahead_threshold</code>（默认 56，范围 0~64）时，异步预读下一个 Extent。</li>
+<li><strong>随机预读（默认关闭）</strong>：当同一 Extent 内已有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>13</mn></mrow><annotation encoding="application/x-tex">\ge 13</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">13</span></span></span></span> 个页缓存在 Buffer Pool 时（不限顺序），预读该 Extent 剩余页，通过 <code>innodb_random_read_ahead = ON</code> 开启。</li>
+</ul>
+<p>可通过 <code>SHOW ENGINE INNODB STATUS</code> 观察 <code>Pages read ahead</code> 与 <code>evicted without access</code>。在 NVMe SSD 环境下随机读延迟极低，若未访问即被淘汰的预读页偏高，应调大 <code>innodb_read_ahead_threshold</code>（如 60）收紧预读，防止缓冲池污染。</p>
+<h3 id="多线程刷脏">多线程刷脏</h3>
+<p>MySQL 8.0 通过 <strong>Page Cleaner 线程池</strong>（<code>innodb_page_cleaners</code>）实现后台多线程异步刷脏，自动向下对齐至与 Buffer Pool 实例数 1:1 绑定以消除跨实例锁竞争：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Actual Cleaners</mtext><mo>=</mo><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>innodb_page_cleaners</mtext><mo separator="true">,</mo><mtext>innodb_buffer_pool_instances</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Actual Cleaners} = \min(\text{innodb\_page\_cleaners}, \text{innodb\_buffer\_pool\_instances})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">Actual Cleaners</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord text"><span class="mord">innodb_page_cleaners</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">innodb_buffer_pool_instances</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>刷脏分两条管线：<strong>LRU Flushing</strong> 刷脏 Old 区尾部冷页以补充空闲干净页；<strong>Flush List Flushing</strong> 按最早变脏 LSN（<code>oldest_modification</code>）顺序刷盘以推进 Redo Log Checkpoint。若后台刷脏落后导致脏页超限或 Redo Log 写满，前台 SQL 线程将被迫同步刷脏，引发严重的 <strong>Sync IO Stall</strong> 挂起。</p>
+<h3 id="水位容量调优">水位容量调优</h3>
+<p>InnoDB 依据低水位线（<code>innodb_max_dirty_pages_pct_lwm = 10</code>）与目标上限（<code>innodb_max_dirty_pages_pct = 75</code>）执行平滑自适应刷脏，综合脏页比例与 Redo Log 产生速率动态计算刷盘速度：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Flushing Rate</mtext><mo>=</mo><mtext>io_capacity</mtext><mo>×</mo><mi>max</mi><mo>⁡</mo><mrow><mo fence="true">(</mo><mfrac><mtext>Dirty%</mtext><mtext>max_dirty%</mtext></mfrac><mo separator="true">,</mo><mfrac><mrow><mi mathvariant="normal">Δ</mi><msub><mtext>LSN</mtext><mtext>Redo</mtext></msub></mrow><mtext>Redo_Capacity</mtext></mfrac><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\text{Flushing Rate} = \text{io\_capacity} \times \max\left( \frac{\text{Dirty\%}}{\text{max\_dirty\%}}, \frac{\Delta \text{LSN}_{\text{Redo}}}{\text{Redo\_Capacity}} \right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Flushing Rate</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9779em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">io_capacity</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.446em;vertical-align:-0.996em;"></span><span class="mop">max</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">max_dirty%</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Dirty%</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.996em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Redo_Capacity</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">Δ</span><span class="mord"><span class="mord text"><span class="mord">LSN</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Redo</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.996em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span></span></span></span></span></p>
+<p><code>innodb_io_capacity</code> 默认值 200 是面向老旧机械盘的保守设定；在 NVMe SSD 环境下务必调大以释放磁盘吞吐并避免脏页积压：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">innodb_io_capacity</span> = <span class="number">10000</span>       <span class="comment"># 常态基准 IOPS</span></span><br><span class="line"><span class="attr">innodb_io_capacity_max</span> = <span class="number">20000</span>   <span class="comment"># 急刷脏极限爆发 IOPS</span></span><br><span class="line"><span class="attr">innodb_flushing_avg_loops</span> = <span class="number">30</span>   <span class="comment"># 刷脏速率采样滑动窗口</span></span><br></pre></td></tr></table></figure>
+<h3 id="转储与预热">转储与预热</h3>
+<p>数据库重启后空白的 Buffer Pool 会引发长达数十秒的冷启动抖动。InnoDB 支持在关机时仅将热页的位置二元组（<code>Space_ID</code> 4B + <code>Page_ID</code> 4B）导出至 <code>ib_buffer_pool</code> 文件（数十 GB 内存仅需几 MB 文件），开机后后台异步预热加载：</p>
+<figure class="highlight ini"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">innodb_buffer_pool_dump_at_shutdown</span> = <span class="literal">ON</span></span><br><span class="line"><span class="attr">innodb_buffer_pool_load_at_startup</span> = <span class="literal">ON</span></span><br><span class="line"><span class="attr">innodb_buffer_pool_dump_pct</span> = <span class="number">25</span>  <span class="comment"># 大内存专用库可调至 50~100</span></span><br></pre></td></tr></table></figure>
+<p>在线运行时可通过 <code>SET GLOBAL innodb_buffer_pool_dump_now = ON;</code> / <code>load_now = ON;</code> 手动触发，并通过 <code>SHOW STATUS LIKE 'Innodb_buffer_pool_load_status';</code> 查看预热进度。</p>
+<h3 id="写变更缓冲区">写变更缓冲区</h3>
+<p>对<strong>非唯一二级索引</strong>执行 DML 时，若目标索引页不在 Buffer Pool 中，InnoDB 将变更暂存入 <strong>Change Buffer</strong> 而无需立即随机读盘。唯一索引和主键因必须读盘校验 <code>Duplicate entry</code> 唯一性约束，<strong>无法使用 Change Buffer</strong>。</p>
+<p>Change Buffer 的合并（Merge）在三种时机触发：SQL 读取该页时按需合并、后台线程周期性合并、正常关机时整体合并。生产配置 <code>innodb_change_buffering = all</code>，<code>innodb_change_buffer_max_size</code> 默认 25（占 Buffer Pool 25%）；写多读少的日志流水场景可调至 50，写完即查场景保持默认即可。</p>
+<h2 id="事务磁盘调优">事务磁盘调优</h2>
+<h3 id="长事务危害">长事务危害</h3>
+<p>默认 <code>AUTOCOMMIT=1</code> 下高频单条 DML 每次均触发 <code>fsync</code> 刷盘，吞吐低下；但若将耗时 RPC、HTTP 请求或大文件 I/O 塞入 <code>@Transactional</code> 事务块形成长事务，则会触发四大系统级灾难：</p>
+<ol>
+<li><strong>Undo 表空间膨胀</strong>：长事务持有的 ReadView 阻塞 Purge 线程回收旧 Undo 页，导致 <code>ibdata1</code> 或 Undo 表空间暴涨数百 GB。</li>
+<li><strong>MVCC 版本链拉长</strong>：读 SQL 需沿 <code>DB_ROLL_PTR</code> 回溯数万旧版本，引发 CPU 100% 飙升。</li>
+<li><strong>MDL 元数据锁挂起</strong>：长事务持有 MDL 读锁阻塞在线 DDL 的 MDL 写锁，导致后续所有普通查询全线排队，几秒内打爆连接池。</li>
+<li><strong>行锁/间隙锁超时</strong>：锁持有时间成倍拉长，引发并发写大量报 <code>Lock wait timeout exceeded</code>。</li>
+</ol>
+<p>线上应通过监控 <code>information_schema.innodb_trx</code>（如筛选运行超 30 秒事务）并配合 <code>pt-kill</code> 主动治理长事务。</p>
+<h3 id="只读事务优化">只读事务优化</h3>
+<p>普通读写事务开启时需争抢全局 <code>trx_sys-&gt;mutex</code> 分配递增 <code>TRX_ID</code> 并挂入活跃事务链表。使用只读事务（<code>START TRANSACTION READ ONLY;</code> 或 Spring <code>@Transactional(readOnly = true)</code>）可彻底绕过全局 <code>TRX_ID</code> 分配与锁竞争、零 Undo Log 生成并简化 ReadView 构建，在只读从库与高并发报表场景可提升 30%~50% QPS。</p>
+<p>InnoDB 自动识别只读事务的三种场景：显式声明 <code>READ ONLY</code>；<code>AUTOCOMMIT=1</code> 下的单条非加锁 <code>SELECT</code>；普通事务在执行首条写/加锁语句前的纯读阶段。</p>
+<h3 id="导入五步法">导入五步法</h3>
+<p>千万级初始化数据导入可通过五步法将吞吐提升 10~20 倍：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SET</span> autocommit <span class="operator">=</span> <span class="number">0</span>;          <span class="comment">-- 1. 避免逐行 fsync</span></span><br><span class="line"><span class="keyword">SET</span> unique_checks <span class="operator">=</span> <span class="number">0</span>;       <span class="comment">-- 2. 关闭二级索引唯一性读盘校验</span></span><br><span class="line"><span class="keyword">SET</span> foreign_key_checks <span class="operator">=</span> <span class="number">0</span>;  <span class="comment">-- 3. 关闭外键参照校验</span></span><br><span class="line"><span class="keyword">INSERT INTO</span> target_table <span class="keyword">VALUES</span> (<span class="number">1</span>, <span class="string">&#x27;A&#x27;</span>), (<span class="number">2</span>, <span class="string">&#x27;B&#x27;</span>), (<span class="number">3</span>, <span class="string">&#x27;C&#x27;</span>); <span class="comment">-- 4. 多行批量打包减 RTT</span></span><br><span class="line"><span class="keyword">COMMIT</span>;                      <span class="comment">-- 5. 显式提交并恢复约束</span></span><br><span class="line"><span class="keyword">SET</span> unique_checks <span class="operator">=</span> <span class="number">1</span>;</span><br><span class="line"><span class="keyword">SET</span> foreign_key_checks <span class="operator">=</span> <span class="number">1</span>;</span><br></pre></td></tr></table></figure>
+<p>并发导入还需配合自增锁模式 <code>innodb_autoinc_lock_mode = 2</code>（Interleaved 交叉模式，MySQL 8.0 默认值）。相比 Mode 1（对 <code>INSERT ... SELECT</code> 加表级 AUTO-INC 锁），Mode 2 取消表锁改用轻量级 Mutex 分配自增 ID，并发吞吐拉满，但必须搭配 <code>binlog_format = ROW</code> 保障主从一致。</p>
+<h3 id="直写硬件调优">直写硬件调优</h3>
+<p>默认 <code>fsync</code> 刷盘模式下，数据页在 Buffer Pool 与 OS PageCache 中各存一份，造成<strong>双重缓存（Double Buffering）</strong> 内存浪费与二次拷贝。Linux 生产环境首选 <code>innodb_flush_method = O_DIRECT</code>，令 <code>.ibd</code> 数据文件绕过内核 PageCache 直写磁盘（Redo Log 仍走 <code>fsync</code> 保障安全）：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">刷盘模式</th>
+<th style="text-align:left"><code>.ibd</code> 数据文件写入</th>
+<th style="text-align:left">Redo Log 写入</th>
+<th style="text-align:left">生产评价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>fsync</code>（默认）</td>
+<td style="text-align:left">经 OS PageCache + <code>fsync()</code></td>
+<td style="text-align:left">经 OS PageCache + <code>fsync()</code></td>
+<td style="text-align:left">存在双重缓存损耗</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>O_DIRECT</code></td>
+<td style="text-align:left">绕过 PageCache 直写磁盘</td>
+<td style="text-align:left">经 OS PageCache + <code>fsync()</code></td>
+<td style="text-align:left">Linux 生产首选</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>O_DSYNC</code></td>
+<td style="text-align:left">经 OS PageCache + <code>fsync()</code></td>
+<td style="text-align:left"><code>O_SYNC</code> 强同步标记</td>
+<td style="text-align:left">吞吐较低，不推荐</td>
+</tr>
+</tbody>
+</table>
+<p>按 I/O 特征，<code>.ibd</code> 与 Undo 属于<strong>随机 I/O 主导</strong>，Redo Log、Binlog 与 Doublewrite Buffer 属于<strong>顺序 I/O 主导</strong>，分开挂载物理盘可避免争抢。针对 NVMe SSD（微秒级随机延迟），除调大 <code>innodb_io_capacity</code>（10000 / 20000）外，必须关闭面向机械盘的 <code>innodb_random_read_ahead = OFF</code> 与 <code>innodb_flush_neighbors = 0</code>（禁用相邻脏页顺带刷盘，避免浪费 SSD 带宽与擦写寿命）。</p>
+<h3 id="缓存与临时表">缓存与临时表</h3>
+<ul>
+<li><strong>多线程表缓存</strong>：每个并发线程打开同一张表均独立占用一个表句柄，推荐下限为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>table_open_cache</mtext><mo>≥</mo><mtext>max_connections</mtext><mo>×</mo><msub><mi>N</mi><mtext>Max Joined Tables</mtext></msub></mrow><annotation encoding="application/x-tex">\text{table\_open\_cache} \ge \text{max\_connections} \times N_{\text{Max Joined Tables}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">table_open_cache</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9779em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">max_connections</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Max Joined Tables</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>（配套调大 <code>table_definition_cache</code> 与 OS <code>open_files_limit</code>）。通过 <code>SHOW GLOBAL STATUS LIKE 'Open%tables%';</code> 监控，若 <code>Opened_tables</code> 持续高速增长，说明表缓存频繁淘汰抖动，需及时调大。</li>
+<li><strong>内部临时表</strong>：当 <code>GROUP BY</code> 与 <code>ORDER BY</code> 列不匹配、<code>DISTINCT</code> 搭配不匹配排序、不带 <code>ALL</code> 的 <code>UNION</code> 或 <code>GROUP_CONCAT</code>/多列 <code>COUNT(DISTINCT)</code> 时，优化器创建内部临时表（<code>EXPLAIN</code> 显示 <code>Using temporary</code>）。MySQL 8.0 默认使用内存 TempTable 引擎，当体积超过 <code>temptable_max_ram</code>（默认 1GB；旧 MEMORY 引擎受 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>tmp_table_size</mtext><mo separator="true">,</mo><mtext>max_heap_table_size</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\min(\text{tmp\_table\_size}, \text{max\_heap\_table\_size})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord text"><span class="mord">tmp_table_size</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">max_heap_table_size</span></span><span class="mclose">)</span></span></span></span> 限制）或包含 <code>BLOB</code>/<code>TEXT</code> 时强制降级落盘为 InnoDB 磁盘临时表，导致 QPS 暴跌。最根本的解法是构建匹配分组与排序顺序的联合索引，直接消除 <code>Using temporary</code>。</li>
+</ul>
+<h3 id="碎片整理重建">碎片整理重建</h3>
+<p>高频 <code>DELETE</code>（仅打软删除标记留下空洞）、变长列 <code>UPDATE</code> 收缩及页分裂会导致 <code>.ibd</code> 文件只增不减，可通过 <code>information_schema.TABLES</code> 的 <code>DATA_FREE</code> 字段检测空洞大小。</p>
+<p>执行 <code>OPTIMIZE TABLE orders;</code>（InnoDB 下等价于 Online DDL <code>ALTER TABLE ... ENGINE=InnoDB</code>）会新建临时 <code>.ibd</code> 文件，按 <code>innodb_fill_factor</code>（默认 90%，预留 10% 防分裂）紧凑重打包 B+Tree 并原子替换，将膨胀空间归还操作系统。运维时须预留<strong>大于等于原表大小的双倍磁盘空间</strong>并在业务低峰期执行。</p>
+<h3 id="哈希连接优化">哈希连接优化</h3>
+<p>MySQL 8.0.20+ 彻底废弃了复杂度为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>M</mi><mo>×</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(M \times N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span> 的 Block Nested-Loop（BNL）算法，无索引等值关联全面改用 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>M</mi><mo>+</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(M + N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span> 的 <strong>Hash Join</strong>：</p>
+<ol>
+<li><strong>构建阶段（Build Phase）</strong>：将较小驱动表载入内存 Join Buffer 构建 Hash Table。</li>
+<li><strong>探测阶段（Probe Phase）</strong>：逐行扫描大表计算哈希值并在内存 Hash Table 中执行 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 匹配。</li>
+</ol>
+<p>通过 <code>EXPLAIN FORMAT=TREE</code> 可确认 <code>Inner hash join</code> 生效。Hash Table 内存受 <code>join_buffer_size</code>（默认 256KB）限制，超出后自动分块溢出至磁盘临时文件执行 <strong>On-disk Hash Join</strong>，性能虽有下降但仍远胜旧版 BNL。</p>
+<h2 id="总结与思考">总结与思考</h2>
+<p>高并发 InnoDB 物理调优可归纳为三条黄金法则：用短小自增主键、紧凑类型与 <code>DYNAMIC</code> 行格式最大化 16KB 页密度；用 3/8 防扫描 LRU 与多实例捍卫 Buffer Pool 命中率并消除 Mutex 争抢；用 <code>O_DIRECT</code>、短事务与 NVMe 匹配参数释放磁盘吞吐。</p>
+<h3 id="核心思考题">核心思考题</h3>
+<ol>
+<li><strong>变种 3/8 LRU 中若将 <code>innodb_old_blocks_time</code> 设为 <code>0</code> 会导致什么后果？</strong><br>
+设为 0 后，新页一旦被二次访问便立即晋升至 Young 区头部。全表扫描在单页内连续读取多行记录时会瞬间触发多次访问，导致冷页全部涌入 Young 区，将积累数天的热点缓存彻底清空淘汰，引发业务缓存雪崩。</li>
+<li><strong>UUID 作主键在 16KB 物理页层面会引发什么灾难？</strong><br>
+除使所有二级索引体积成倍膨胀外，UUID 的完全随机性会迫使新行不断插入中间已满的 B+Tree 叶子页，高频触发<strong>页分裂</strong>，将满页拆分为两个 50% 填充率的半满页，导致磁盘与 Buffer Pool 内存利用率直降 50%，并伴随剧烈随机 I/O 抖动。</li>
+<li><strong><code>DYNAMIC</code> 与 <code>COMPACT</code> 处理超长 <code>VARCHAR(10000)</code> 有何本质区别？</strong><br>
+发生行溢出时，<code>COMPACT</code> 在 B+Tree 叶子页内强制保留前 768 字节前缀 + 指针，宽列较多时极易挤爆 16KB 页并拉高树高；<code>DYNAMIC</code> 将溢出列完全移出，页内仅存 20 字节溢出指针，最大限度保护了节点页的元组密度与 B+Tree 扇出率。</li>
+</ol>
+<h3 id="参考资料">参考资料</h3>
+<ul>
+<li>MySQL 8.0 Reference Manual: <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/8.0/en/optimization.html">Optimization</a> &amp; <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/8.0/en/innodb-storage-engine.html">The InnoDB Storage Engine</a></li>
+<li>Baron Schwartz, Peter Zaitsev, Vadim Tkachenko. <em>High Performance MySQL (4th ed.)</em>. O’Reilly Media.</li>
+<li>MySQL Server Blog: <a target="_blank" rel="noopener" href="https://dev.mysql.com/blog-archive/hash-join-in-mysql-8-0/">Hash Join in MySQL 8.0</a></li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_19/">https://acannedfish.github.io/2026/12/18/SE3353_19/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_18/" title="应用系统体系架构-18：关系范式与设计"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-18：关系范式与设计</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_20/" title="应用系统体系架构-20：备份恢复与分区"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-20：备份恢复与分区</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_23/" title="应用系统体系架构-23：时序数据库"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-23：时序数据库</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_28/" title="应用系统体系架构-28：Apache Spark"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-28：Apache Spark</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_08/" title="应用系统体系架构-08：AI 系统与实战"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-08：AI 系统与实战</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_11/" title="应用系统体系架构-11：高性能通信协议"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-11：高性能通信协议</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_27/" title="应用系统体系架构-27：集群与数据湖"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-27：集群与数据湖</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_07/" title="应用系统体系架构-07：控制流与 Harness"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-07：控制流与 Harness</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B0%83%E4%BC%98%E6%80%BB%E8%A7%88"><span class="toc-text">调优总览</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B0%83%E4%BC%98%E9%87%91%E5%AD%97%E5%A1%94"><span class="toc-text">调优金字塔</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%9B%E7%B1%BB%E7%A1%AC%E4%BB%B6%E7%93%B6%E9%A2%88"><span class="toc-text">四类硬件瓶颈</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%B4%A2%E5%BC%95%E7%89%A9%E7%90%86%E8%AE%BE%E8%AE%A1"><span class="toc-text">索引物理设计</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%A1%B5%E7%BB%93%E6%9E%84%E4%B8%8E%E6%89%87%E5%87%BA"><span class="toc-text">页结构与扇出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%B4%A2%E5%BC%95%E7%BB%93%E6%9E%84%E6%98%A0%E5%B0%84"><span class="toc-text">索引结构映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%81%9A%E7%B0%87%E4%B8%8E%E5%9B%9E%E8%A1%A8"><span class="toc-text">聚簇与回表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BB%E9%94%AE%E4%B8%8E%E9%A1%B5%E5%88%86%E8%A3%82"><span class="toc-text">主键与页分裂</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E5%B7%A6%E5%89%8D%E7%BC%80%E5%8E%9F%E5%88%99"><span class="toc-text">最左前缀原则</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%89%8D%E7%BC%80%E7%B4%A2%E5%BC%95%E4%BC%98%E5%8C%96"><span class="toc-text">前缀索引优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%99%8D%E5%BA%8F%E7%B4%A2%E5%BC%95%E4%BC%98%E5%8C%96"><span class="toc-text">降序索引优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9A%90%E8%97%8F%E7%B4%A2%E5%BC%95%E7%81%B0%E5%BA%A6"><span class="toc-text">隐藏索引灰度</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A6%86%E7%9B%96%E8%B7%B3%E8%B7%83%E6%89%AB%E6%8F%8F"><span class="toc-text">覆盖跳跃扫描</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AD%98%E5%82%A8%E4%B8%8E%E8%A1%8C%E6%A0%BC%E5%BC%8F"><span class="toc-text">存储与行格式</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E7%B1%BB%E5%9E%8B%E7%B4%A7%E5%87%91"><span class="toc-text">数据类型紧凑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%95%B0%E5%80%BC%E6%9B%BF%E4%BB%A3%E5%AD%97%E7%AC%A6"><span class="toc-text">数值替代字符</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%97%E7%AC%A6%E9%9B%86%E4%B8%8E%E6%8E%92%E5%BA%8F"><span class="toc-text">字符集与排序</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A1%8C%E6%A0%BC%E5%BC%8F%E4%B8%8E%E6%BA%A2%E5%87%BA"><span class="toc-text">行格式与溢出</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%8B%E7%BC%A9%E8%A1%A8%E6%9D%83%E8%A1%A1"><span class="toc-text">压缩表权衡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E5%AD%97%E6%AE%B5%E4%B8%8E%E8%A1%8C%E9%99%90"><span class="toc-text">大字段与行限</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%86%85%E5%AD%98%E6%9E%B6%E6%9E%84%E8%B0%83%E4%BC%98"><span class="toc-text">内存架构调优</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%85%E5%AD%98%E5%85%A8%E6%99%AF%E6%8B%93%E6%89%91"><span class="toc-text">内存全景拓扑</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#Chunk-%E5%8A%A8%E6%80%81%E6%89%A9%E5%AE%B9"><span class="toc-text">Chunk 动态扩容</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%9A%E5%AE%9E%E4%BE%8B%E9%99%8D%E9%94%81"><span class="toc-text">多实例降锁</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%98%E7%A7%8D%E9%98%B2%E6%89%AB%E6%8F%8F-LRU"><span class="toc-text">变种防扫描 LRU</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%A2%84%E8%AF%BB%E6%9C%BA%E5%88%B6%E8%B0%83%E4%BC%98"><span class="toc-text">预读机制调优</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%9A%E7%BA%BF%E7%A8%8B%E5%88%B7%E8%84%8F"><span class="toc-text">多线程刷脏</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B0%B4%E4%BD%8D%E5%AE%B9%E9%87%8F%E8%B0%83%E4%BC%98"><span class="toc-text">水位容量调优</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AC%E5%82%A8%E4%B8%8E%E9%A2%84%E7%83%AD"><span class="toc-text">转储与预热</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%99%E5%8F%98%E6%9B%B4%E7%BC%93%E5%86%B2%E5%8C%BA"><span class="toc-text">写变更缓冲区</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8B%E5%8A%A1%E7%A3%81%E7%9B%98%E8%B0%83%E4%BC%98"><span class="toc-text">事务磁盘调优</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%95%BF%E4%BA%8B%E5%8A%A1%E5%8D%B1%E5%AE%B3"><span class="toc-text">长事务危害</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%AA%E8%AF%BB%E4%BA%8B%E5%8A%A1%E4%BC%98%E5%8C%96"><span class="toc-text">只读事务优化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%BC%E5%85%A5%E4%BA%94%E6%AD%A5%E6%B3%95"><span class="toc-text">导入五步法</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%9B%B4%E5%86%99%E7%A1%AC%E4%BB%B6%E8%B0%83%E4%BC%98"><span class="toc-text">直写硬件调优</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BC%93%E5%AD%98%E4%B8%8E%E4%B8%B4%E6%97%B6%E8%A1%A8"><span class="toc-text">缓存与临时表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A2%8E%E7%89%87%E6%95%B4%E7%90%86%E9%87%8D%E5%BB%BA"><span class="toc-text">碎片整理重建</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%93%88%E5%B8%8C%E8%BF%9E%E6%8E%A5%E4%BC%98%E5%8C%96"><span class="toc-text">哈希连接优化</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%80%BB%E7%BB%93%E4%B8%8E%E6%80%9D%E8%80%83"><span class="toc-text">总结与思考</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E6%80%9D%E8%80%83%E9%A2%98"><span class="toc-text">核心思考题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="toc-text">参考资料</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

@@ -1,0 +1,928 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-30：HDFS 与 HBase | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="HDFS 体系 诞生与哲学 面对 TB 乃至 PB 级海量业务日志，单机磁盘容量与读写带宽迅速触顶，且在大规模廉价商用硬件集群中硬件故障是常态（Commodity Hardware Failure）。传统 POSIX 文件系统支持多点并发写入与文件任意偏移量（Arbitrary Offset）原地覆写，但在分布式弱网下维持强一致性的分布式锁开销极其高昂。 HDFS 做出了关键的语义妥协——一次写入">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-30：HDFS 与 HBase">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_30/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="HDFS 体系 诞生与哲学 面对 TB 乃至 PB 级海量业务日志，单机磁盘容量与读写带宽迅速触顶，且在大规模廉价商用硬件集群中硬件故障是常态（Commodity Hardware Failure）。传统 POSIX 文件系统支持多点并发写入与文件任意偏移量（Arbitrary Offset）原地覆写，但在分布式弱网下维持强一致性的分布式锁开销极其高昂。 HDFS 做出了关键的语义妥协——一次写入">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:30:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T01:26:51.499Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-30：HDFS 与 HBase",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_30/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:30:00.000Z",
+  "dateModified": "2026-12-18T01:26:51.499Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_30/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-30：HDFS 与 HBase',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-30：HDFS 与 HBase&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-30：HDFS 与 HBase</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:30:00.000Z" title="发表于 2026-12-18 08:30:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T01:26:51.499Z" title="更新于 2026-12-18 09:26:51">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="HDFS-体系">HDFS 体系</h2>
+<h3 id="诞生与哲学">诞生与哲学</h3>
+<p>面对 TB 乃至 PB 级海量业务日志，单机磁盘容量与读写带宽迅速触顶，且在大规模廉价商用硬件集群中<strong>硬件故障是常态（Commodity Hardware Failure）</strong>。传统 POSIX 文件系统支持多点并发写入与文件任意偏移量（Arbitrary Offset）原地覆写，但在分布式弱网下维持强一致性的分布式锁开销极其高昂。</p>
+<p>HDFS 做出了关键的语义妥协——<strong>一次写入、多次读取（WORM, Write-Once, Read-Many）</strong>：仅允许文件尾部顺序追加（Append-only），禁止中间任意偏移覆写。这一简化彻底释放了磁盘连续顺序读写的极限带宽，成就了 PB 级海量流式持久化底座。</p>
+<h3 id="总体拓扑解耦">总体拓扑解耦</h3>
+<p>HDFS 采用 Master-Slave 架构，核心杀手锏是<strong>控制流与数据流彻底解耦（Control-Data Plane Decoupling）</strong>：</p>
+<ul>
+<li><strong>NameNode（控制平面 Master）</strong>：全内存驻留管理全局文件系统目录树（Namespace，含路径、时间、属主、POSIX 权限）与动态块映射关系（Block Map），毫秒级响应元数据仲裁，<strong>绝不触碰真实业务字节流</strong>。</li>
+<li><strong>DataNode（数据平面 Worker）</strong>：无视逻辑文件概念，将每个数据块作为普通本地文件（<code>blk_xxx</code>）存于 Linux 文件系统（Ext4/XFS）；周期性向 NameNode 发送心跳（Heartbeat，默认 3s）与全量块汇报（Blockreport，默认 6h）。</li>
+<li><strong>解耦通信流</strong>：客户端仅向 NameNode 发起轻量 RPC 获取元数据指针，随后直接通过底层 TCP Socket 网卡直连目标 DataNode 进行 128MB 流水线字节传输，主节点网络压力趋近于零，集群总吞吐随 DataNode 数量线性扩展。</li>
+</ul>
+<h3 id="大块切分力学">大块切分力学</h3>
+<p>HDFS 默认块大小为 <strong>128MB / 256MB</strong>（远超单机 OS 的 4KB），是磁盘寻道力学、NameNode 内存与计算并发度三方权衡的结果：</p>
+<ol>
+<li><strong>摊薄磁头寻道损耗</strong>：机械磁盘寻道时间 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mtext>seek</mtext></msub><mo>≈</mo><mn>10</mn><mtext> ms</mtext></mrow><annotation encoding="application/x-tex">T_{\text{seek}} \approx 10\text{ ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seek</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span><span class="mord text"><span class="mord"> ms</span></span></span></span></span>，顺序传输速率约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>100</mn><mtext> MB/s</mtext></mrow><annotation encoding="application/x-tex">100\text{ MB/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">100</span><span class="mord text"><span class="mord"> MB/s</span></span></span></span></span>。为使寻道开销占比低于 1%：<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Seek Overhead Ratio</mtext><mo>=</mo><mfrac><msub><mi>T</mi><mtext>seek</mtext></msub><mrow><msub><mi>T</mi><mtext>seek</mtext></msub><mo>+</mo><msub><mi>T</mi><mtext>transfer</mtext></msub></mrow></mfrac><mo>≤</mo><mn>1</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">\text{Seek Overhead Ratio} = \frac{T_{\text{seek}}}{T_{\text{seek}} + T_{\text{transfer}}} \le 1\%
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">Seek Overhead Ratio</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.1963em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seek</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">transfer</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">seek</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">1%</span></span></span></span></span></p>
+传输 128MB 耗时约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.28</mn><mtext> s</mtext></mrow><annotation encoding="application/x-tex">1.28\text{ s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.28</span><span class="mord text"><span class="mord"> s</span></span></span></span></span>，此时寻道占比 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>0.8</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">&lt; 0.8\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">0.8%</span></span></span></span>，硬盘接近 100% 理论顺序带宽。</li>
+<li><strong>拯救 NameNode 内存</strong>：NameNode 内存中每个 Block 元数据约占 <strong>150 字节</strong>。存储 1PB 数据时，4KB 切块会产生 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.5</mn><mo>×</mo><msup><mn>10</mn><mn>11</mn></msup></mrow><annotation encoding="application/x-tex">2.5 \times 10^{11}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2.5</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">11</span></span></span></span></span></span></span></span></span></span></span></span> 个块，需约 <strong>37.5 TB 内存</strong>（直接崩溃）；128MB 切块将块数量压缩 32,000 倍至 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.38</mn><mo>×</mo><msup><mn>10</mn><mn>6</mn></msup></mrow><annotation encoding="application/x-tex">8.38 \times 10^6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">8.38</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span></span></span></span> 个，仅占约 <strong>1.25 GB 内存</strong>。</li>
+<li><strong>上限约束（为何不设 10GB）</strong>：MapReduce/Spark 默认 1 个 Block 对应 1 个 Task，块过大会导致集群并行度骤降、单节点长尾（Stragglers）严重，且故障重传会引发网络风暴。</li>
+</ol>
+<h3 id="机架感知副本">机架感知副本</h3>
+<p>HDFS 将机房物理结构抽象为拓扑树（由 <code>net.topology.script.file.name</code> 脚本解析节点路径），两节点间的网络距离等于到达最近公共父祖先（LCA）的跳数之和：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Distance</mtext><mo stretchy="false">(</mo><msub><mi>n</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>n</mi><mn>2</mn></msub><mo stretchy="false">)</mo><mo>=</mo><mtext>Hop</mtext><mo stretchy="false">(</mo><msub><mi>n</mi><mn>1</mn></msub><mo separator="true">,</mo><mtext>LCA</mtext><mo stretchy="false">)</mo><mo>+</mo><mtext>Hop</mtext><mo stretchy="false">(</mo><msub><mi>n</mi><mn>2</mn></msub><mo separator="true">,</mo><mtext>LCA</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Distance}(n_1, n_2) = \text{Hop}(n_1, \text{LCA}) + \text{Hop}(n_2, \text{LCA})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Distance</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Hop</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">LCA</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Hop</span></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">n</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">LCA</span></span><span class="mclose">)</span></span></span></span></span></p>
+<ul>
+<li><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">d = 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>：同一物理节点内部；<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">d = 2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span>：同机架不同节点（经 ToR 交换机）；<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">d = 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span>：同机房跨机架（经汇聚交换机）；<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">d = 6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span>：跨数据中心。</li>
+</ul>
+<p><strong>经典两机架三副本放置策略</strong>：</p>
+<ol>
+<li><strong>第一副本</strong>：若客户端在集群节点内则就地写入（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">d=0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>），否则随机挑选同机架节点；</li>
+<li><strong>第二副本</strong>：放置在与第一副本<strong>不同机架</strong>的远端节点（抵御整机架断电或交换机故障）；</li>
+<li><strong>第三副本</strong>：放置在与第二副本<strong>同一远端机架的另一节点</strong>。</li>
+</ol>
+<p><strong>工程权衡</strong>：为何不放 3 个不同机架？两机架方案使写流水线仅穿透 <strong>1 次</strong>跨机架核心交换机（3 机架需穿透 2 次），在保留机架级容错的同时节省 50% 核心跨机架写带宽。读取时 NameNode 按距离 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>d</mi></mrow><annotation encoding="application/x-tex">d</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal">d</span></span></span></span> 升序返回副本列表，客户端优先本地读或同机架读以榨取数据本地性。</p>
+<h3 id="元数据持久化">元数据持久化</h3>
+<p>为兼顾内存微秒响应与断电不丢元数据，NameNode 采用 <strong>FSImage + EditLog</strong> 双写持久化模型：</p>
+<ul>
+<li><strong>FSImage</strong>：内存目录树在某时点的全量静态物理快照（不含实时 Block-DataNode 映射，后者由启动时块报告重建）。</li>
+<li><strong>EditLog</strong>：顺序追加的预写事务日志（WAL），元数据修改先刷盘 EditLog 再更新内存。</li>
+<li><strong>Checkpoint 归并四步流</strong>（由独立 Secondary NameNode 或 HA 中的 Standby NameNode 执行，避免主节点反序列化大镜像触发长时间 GC）：
+<ol>
+<li>NameNode 滚动生成新 <code>edits_inprogress</code>，封口旧 edits；</li>
+<li>SNN 通过 HTTP 拉取最新 <code>fsimage</code> 与未合并的 <code>edits</code>；</li>
+<li>SNN 在内存中载入镜像并逐条回放 edits，生成 <code>fsimage.ckpt</code>；</li>
+<li>SNN 将新镜像推回 NameNode 替换旧镜像并截断旧日志。</li>
+</ol>
+</li>
+<li><strong>触发阈值</strong>（任一达标即触发）：<code>dfs.namenode.checkpoint.period = 3600</code>（1 小时）或 <code>dfs.namenode.checkpoint.txns = 1000000</code>（100 万事务）。</li>
+<li><strong>关键辨析</strong>：Secondary NameNode 仅是 Checkpoint 归并辅助进程，<strong>绝非热备高可用节点</strong>，NameNode 宕机时无法瞬时接管服务。</li>
+</ul>
+<h3 id="写流水线自愈">写流水线自愈</h3>
+<p>HDFS 数据平面写入采用三级切片粒度：<strong>Chunk（512B + 4B CRC-32 校验和）</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <strong>Packet（64KB 网络传输单元）</strong> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <strong>Block（128MB，含 2048 个 Packet）</strong>。客户端内部维护 <strong><code>dataQueue</code></strong>（待发队列）与 <strong><code>ackQueue</code></strong>（已发待全链路确认队列）。</p>
+<p>客户端不采用会打爆单网卡上行带宽的星形并发写，而是采用<strong>链式写流水线（Write Pipeline）</strong>：<code>Client -&gt; DN1 -&gt; DN2 -&gt; DN3</code> 推流转发重叠并行（Overlapped I/O），末端落盘后反向传回 Ack（<code>DN3 -&gt; DN2 -&gt; DN1 -&gt; Client</code>）。</p>
+<p><strong>中途节点宕机自愈四步走（Pipeline Recovery）</strong>：</p>
+<ol>
+<li>关闭损坏管道，将 <code>ackQueue</code> 中未确认的 Packet 全部倒灌回 <code>dataQueue</code> 头部；</li>
+<li>向 NameNode 申请新的 <code>Generation Stamp</code>（时间戳版本），作废死节点上的残缺块；</li>
+<li>剔除故障节点，在剩余健康节点间重建短管道继续推送；</li>
+<li>文件关闭后，NameNode 发现副本不足 3 份，后台静默调度第三方节点异步复制补齐，业务零感知。</li>
+</ol>
+<h3 id="高可用防脑裂">高可用防脑裂</h3>
+<p>生产集群通过 <strong>QJM（Quorum Journal Manager）+ ZKFC</strong> 实现 NameNode 零停机高可用：</p>
+<ul>
+<li><strong>QJM 多数派日志共享</strong>：部署 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>N</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">2N+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> 台轻量级 JournalNode（JN）取代传统存在单点隐患的 NFS。Active NN 写入 EditLog 只要过半数（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mo stretchy="false">⌊</mo><mo stretchy="false">(</mo><mn>2</mn><mi>N</mi><mo>+</mo><mn>1</mn><mo stretchy="false">)</mo><mi mathvariant="normal">/</mi><mn>2</mn><mo stretchy="false">⌋</mo><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\ge \lfloor (2N+1)/2 \rfloor + 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">⌊(</span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mord">/2</span><span class="mclose">⌋</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>）JN 响应即持久化成功；Standby NN 实时拉取回放 EditLog，且全部 DataNode 向双主备双向汇报块状态，保持内存实时镜像。</li>
+<li><strong>ZKFC 自动故障转移</strong>：每台 NN 旁驻留 <code>ZKFailoverController</code>（ZKFC），持续探测本地 NN 健康度并争抢 ZooKeeper 临时锁节点（<code>ActiveBreadCrumb</code>）。Active 宕机后临时锁失效，Standby 端 ZKFC 监听到 Watcher 事件立即触发秒级接管。</li>
+<li><strong>脑裂防范（Fencing 隔离铁律）</strong>：为防止网络分区导致双 Active 并发破坏元数据，实施多级隔离——QJM 凭 <strong>Epoch 纪元代数</strong>拒绝低代数旧主写入；切换前经 <strong>SSH Fencing</strong> 远程 <code>kill -9</code> 杀死旧主；极端断网时可调用智能 PDU 执行物理断电（<strong>STONITH</strong>）。</li>
+</ul>
+<h2 id="编程与云存储">编程与云存储</h2>
+<h3 id="客户端连接池">客户端连接池</h3>
+<p>Hadoop 3.3+ 生产项目统一引入遮蔽后的 <code>org.apache.hadoop:hadoop-client</code>（如 <code>3.3.6</code>）规避依赖冲突。<code>FileSystem.get(uri, conf, user)</code> 内部维护以 <code>(schema, authority, ugi)</code> 为键的静态 <code>CACHE</code> 连接池，严禁在单次操作后随意调用 <code>fs.close()</code>（否则会中断同进程其他线程的共享 Socket）。高可用集群必须使用逻辑 NameService（如 <code>&lt;HDFS_HA_URI&gt;</code>）配合 <code>ConfiguredFailoverProxyProvider</code> 实现 <code>StandbyException</code> 自动重连；容器跨网访问须开启 <code>dfs.client.use.datanode.hostname = true</code>。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">HdfsClientManager</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">volatile</span> FileSystem sharedFs;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">static</span> FileSystem <span class="title function_">getFileSystem</span><span class="params">()</span> <span class="keyword">throws</span> Exception &#123;</span><br><span class="line">        <span class="keyword">if</span> (sharedFs == <span class="literal">null</span>) &#123;</span><br><span class="line">            <span class="keyword">synchronized</span> (HdfsClientManager.class) &#123;</span><br><span class="line">                <span class="keyword">if</span> (sharedFs == <span class="literal">null</span>) &#123;</span><br><span class="line">                    <span class="type">Configuration</span> <span class="variable">conf</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">Configuration</span>();</span><br><span class="line">                    conf.set(<span class="string">&quot;dfs.nameservices&quot;</span>, <span class="string">&quot;mycluster&quot;</span>);</span><br><span class="line">                    conf.set(<span class="string">&quot;dfs.client.failover.proxy.provider.mycluster&quot;</span>,</span><br><span class="line">                        <span class="string">&quot;org.apache.hadoop.hdfs.server.namenode.ha.ConfiguredFailoverProxyProvider&quot;</span>);</span><br><span class="line">                    conf.set(<span class="string">&quot;dfs.client.use.datanode.hostname&quot;</span>, <span class="string">&quot;true&quot;</span>);</span><br><span class="line">                    sharedFs = FileSystem.get(URI.create(<span class="string">&quot;&lt;HDFS_HA_URI&gt;&quot;</span>), conf, <span class="string">&quot;hdfs&quot;</span>);</span><br><span class="line">                &#125;</span><br><span class="line">            &#125;</span><br><span class="line">        &#125;</span><br><span class="line">        <span class="keyword">return</span> sharedFs;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="流式上传刷盘">流式上传刷盘</h3>
+<p>通过 <code>FSDataOutputStream</code> 创建文件时可注入 <code>Progressable</code> 回调：每成功向流水线推送并确认一个 64KB Packet 即触发一次，既可监控上传进度，也是向 YARN/MapReduce 汇报任务存活的保活心跳。</p>
+<ul>
+<li><strong><code>hflush()</code></strong>：将客户端缓冲区未发 Packet 强刷至各 DataNode 操作系统的 PageCache，其他读客户端<strong>立即可见</strong>，但节点瞬间断电仍有丢尾风险。</li>
+<li><strong><code>hsync()</code></strong>：强制管道内所有 DataNode 执行底层 OS <code>fsync()</code> 物理落盘，实现<strong>掉电绝对不丢</strong>（HBase WAL 核心依赖），代价是吞吐受磁道寻道制约。</li>
+<li><strong>写租约（Lease）</strong>：HDFS 遵循单写者独占租约模型（软超时 1 分钟允许抢占，硬超时 1 小时由 NameNode 强制截断收回），支持 <code>fs.append(path)</code> 尾部追加。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">try</span> (<span class="type">InputStream</span> <span class="variable">in</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">BufferedInputStream</span>(<span class="keyword">new</span> <span class="title class_">FileInputStream</span>(localFile));</span><br><span class="line">     <span class="type">FSDataOutputStream</span> <span class="variable">out</span> <span class="operator">=</span> fs.create(destPath, <span class="literal">true</span>, <span class="number">65536</span>, (<span class="type">short</span>) <span class="number">3</span>, <span class="number">134217728L</span>,</span><br><span class="line">         () -&gt; System.out.printf(<span class="string">&quot;\r[HDFS Upload] %.2f%%&quot;</span>, (uploaded.get() * <span class="number">100.0</span>) / total))) &#123;</span><br><span class="line">    <span class="type">byte</span>[] buf = <span class="keyword">new</span> <span class="title class_">byte</span>[<span class="number">65536</span>];</span><br><span class="line">    <span class="type">int</span> len;</span><br><span class="line">    <span class="keyword">while</span> ((len = in.read(buf)) != -<span class="number">1</span>) &#123;</span><br><span class="line">        out.write(buf, <span class="number">0</span>, len);</span><br><span class="line">        <span class="keyword">if</span> (uploaded.addAndGet(len) % (<span class="number">10L</span> * <span class="number">1024</span> * <span class="number">1024</span>) == <span class="number">0</span>) out.hflush();</span><br><span class="line">    &#125;</span><br><span class="line">    out.hsync();</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="随机与短路读">随机与短路读</h3>
+<p><code>FSDataInputStream</code> 同时实现 <code>Seekable</code> 与 <code>PositionedReadable</code> 接口：</p>
+<ul>
+<li><strong>有状态 <code>seek(pos)</code></strong>：改变全局游标，跨 128MB Block 时自动切连新 DataNode，<strong>严禁跨线程共享并发调用</strong>。</li>
+<li><strong>无状态 <code>readFully(pos, buf, off, len)</code></strong>：绝对线程安全、不改变内部游标，是 Spark/MapReduce/Presto 并发分片（InputSplit）扫描的底层核心。</li>
+<li><strong>CRC-32 坏块自愈</strong>：每 512B Chunk 伴生 4B CRC-32 存于 <code>.meta</code> 文件；读时若检测到静默比特反转（Bit Rot），客户端捕获 <code>ChecksumException</code> 并调用 <code>reportBadBlocks()</code> 上报 NameNode，透明切换至健康副本，业务零感知。</li>
+<li><strong>短路本地读（Short-Circuit Local Read）</strong>：开启 <code>dfs.client.read.shortcircuit = true</code> 并配置 <code>dfs.domain.socket.path</code>，同机客户端经 Unix Domain Socket 直接获取文件描述符并用 <code>mmap</code> 直读本地磁盘，绕开 DataNode 守护进程与 Loopback TCP 栈，本地读吞吐提升 2~3 倍。</li>
+</ul>
+<h3 id="元数据遍历">元数据遍历</h3>
+<p>超大目录下<strong>严禁调用 <code>fs.listStatus()</code></strong>（一次性将数百万元数据组装进巨型 <code>FileStatus[]</code> 数组易引发 Client 与 NameNode 双双 OOM），生产标准是使用 <strong><code>fs.listFiles(rootDir, true)</code></strong> 返回 <code>RemoteIterator&lt;LocatedFileStatus&gt;</code>，按批（默认 1000 项）流式拉取，保持 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 内存开销。通过 <code>status.getBlockLocations()</code> 可提取物理宿主主机与机架拓扑，驱动计算引擎的数据本地性调度。权限层面遵循标准九位 POSIX 掩码（目录必须具备 <code>x</code> 权限才可进入访问子项），开启 <code>dfs.namenode.acls.enabled</code> 后支持 <code>fs.setAcl()</code> 精细授权。</p>
+<h3 id="存算一体困境">存算一体困境</h3>
+<p>云原生浪潮下，传统 HDFS 存算一体架构面临四重无法调和的物理瓶颈：</p>
+<ol>
+<li><strong>硬件耦合与资本浪费</strong>：数据年增 60%~100% 而算力仅增 15%~20%，扩磁盘被迫绑购高配 CPU 与内存，导致集群 CPU 长期闲置率 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&gt;</mo><mn>70</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">&gt; 70\%</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">70%</span></span></span></span>。</li>
+<li><strong>NameNode 元数据内存墙</strong>：单机即便配备 1TB 堆内存也仅能承载 5~8 亿对象，流批作业产生的海量 KB 级小文件迅速撑爆内存并引发分钟级 STW Full GC 与脑裂。</li>
+<li><strong>坏盘泥潭与重平衡风暴</strong>：机械盘年均失效率（AFR）2%~5%，节点换盘触发跨机架海量 Block 自动 Rebalance，瞬间挤满骨干网。</li>
+<li><strong>云原生弹性冲突</strong>：K8s 容器强调无状态秒级扩缩，而 DataNode 强绑定本地磁道；同时 100Gbps RoCE/RDMA 高速网络普及使跨网直读快于机械硬盘，数据本地性优势被抹平。</li>
+</ol>
+<h3 id="对象存储崛起">对象存储崛起</h3>
+<p>以 AWS S3、阿里云 OSS 与私有云 MinIO 为代表的对象存储重塑了数据湖底座：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">传统 HDFS</th>
+<th style="text-align:left">云原生对象存储（S3 / OSS / MinIO）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">存储范式</td>
+<td style="text-align:left">分层目录树（Tree / Inode）</td>
+<td style="text-align:left">扁平命名空间（Bucket + Key，斜杠仅为前缀）</td>
+</tr>
+<tr>
+<td style="text-align:left">容量上限</td>
+<td style="text-align:left">5~8 亿对象（受制 NN 单机堆）</td>
+<td style="text-align:left">近乎无限水平扩展（元数据分布式 KV 切分）</td>
+</tr>
+<tr>
+<td style="text-align:left">容灾冗余</td>
+<td style="text-align:left">3 副本物理镜像（300% 开销）</td>
+<td style="text-align:left">Reed-Solomon 纠删码（133%~150% 开销）</td>
+</tr>
+<tr>
+<td style="text-align:left">目录重命名</td>
+<td style="text-align:left">原子修改内存指针 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></td>
+<td style="text-align:left">伪目录逐个 Copy + Delete <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span>（性能陷阱）</td>
+</tr>
+<tr>
+<td style="text-align:left">持久可用性</td>
+<td style="text-align:left">99.9%（依赖人工换盘）</td>
+<td style="text-align:left">99.999999999%（11 个 9 全托管）</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Reed-Solomon 纠删码（EC）降本模型</strong>：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Storage Overhead</mtext><mo>=</mo><mfrac><mrow><mi>K</mi><mo>+</mo><mi>M</mi></mrow><mi>K</mi></mfrac><mo separator="true">,</mo><mspace width="1em"/><mtext>Tolerance</mtext><mo>=</mo><mtext>Any </mtext><mi>M</mi><mtext> Faults</mtext></mrow><annotation encoding="application/x-tex">\text{Storage Overhead} = \frac{K + M}{K}, \quad \text{Tolerance} = \text{Any } M \text{ Faults}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Storage Overhead</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.0463em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.07153em;">K</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">Tolerance</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Any </span></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="mord text"><span class="mord"> Faults</span></span></span></span></span></span></p>
+<p>以 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>R</mi><mi>S</mi><mo stretchy="false">(</mo><mn>8</mn><mo separator="true">,</mo><mn>4</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">RS(8, 4)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.05764em;">RS</span><span class="mopen">(</span><span class="mord">8</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">4</span><span class="mclose">)</span></span></span></span> 为例，数据切为 8 个数据分片并生成 4 个校验分片，存储放大率从 3 副本的 300% 降至 <strong>150%</strong>（成本腰斩 50%），且可容忍任意 4 块硬盘同时物理损坏。大文件上传生产必须采用<strong>分块并发上传（Multipart Upload）</strong>：初始化获取 <code>uploadId</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 多线程按 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≥</mo><mn>5</mn><mtext>MB</mtext></mrow><annotation encoding="application/x-tex">\ge 5\text{MB}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">5</span><span class="mord text"><span class="mord">MB</span></span></span></span></span> 分片上传收集 <code>ETag</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 调用 <code>completeMultipartUpload</code> 原子合并（失败须 <code>abortMultipartUpload</code> 清理残片防账单暴涨）。</p>
+<h3 id="分布式缓存层">分布式缓存层</h3>
+<p>存算分离使跨网/跨区拉取对象存储的延迟从本地内存级（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>100</mn><mtext>ns</mtext></mrow><annotation encoding="application/x-tex">\approx 100\text{ns}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">100</span><span class="mord text"><span class="mord">ns</span></span></span></span></span>）扩大至 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn><mo>∼</mo><mn>50</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">20\sim 50\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">50</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>（慢 10~100 倍），且多任务重复扫表会打满出网带宽与流量账单。<strong>Alluxio</strong> 提供两大破局机制：</p>
+<ul>
+<li><strong>分层存储（Tiered Storage）</strong>：在计算节点旁部署 Worker，将本地 RAM、NVMe SSD、HDD 组织为三级缓存，热数据常驻内存直读，冷数据按 LRU/LFU 逐级驱逐，二次读取延迟从 40ms 降至 0.2ms。</li>
+<li><strong>统一命名空间（Unified Namespace）</strong>：通过 <code>alluxio fs mount</code> 将异构 HDFS、S3、OSS、Ceph 挂载至同一虚拟目录树，上层 Spark/Presto/Java 仅替换 URI 协议头（配置 <code>fs.alluxio.impl = alluxio.hadoop.FileSystem</code>）即可零代码改造获得内存级加速，写入支持 <code>CACHE_THROUGH</code> 与 <code>ASYNC_THROUGH</code> 异步写穿。</li>
+</ul>
+<h3 id="双模协议适配">双模协议适配</h3>
+<p>依托 Hadoop <code>FileSystem</code> SPI 统一门面，业务代码仅凭 URI 前缀即可在物理 HDFS（<code>DistributedFileSystem</code>）、云端对象存储（<code>S3AFileSystem</code>）与 Alluxio 间零代码平滑切换。S3A 生产调优三要素：</p>
+<ul>
+<li><strong>开启堆外直传</strong>：设置 <code>fs.s3a.fast.upload = true</code>、<code>fs.s3a.fast.upload.buffer = bytebuffer</code> 与 <code>fs.s3a.multipart.size = 67108864</code>（64MB），避免本地磁盘中转堆积。</li>
+<li><strong>Magic Committer 破除 Rename 陷阱</strong>：配置 <code>fs.s3a.committer.name = magic</code> 与 <code>fs.s3a.committer.magic.enabled = true</code>，任务执行期直接向目标路径发起未完成合并的 Multipart Upload，最后由 Driver 微秒级原子发布，彻底消灭传统 <code>FileOutputCommitter</code> 将 <code>_temporary</code> 目录做 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span> Copy+Delete 的提交灾难。</li>
+<li><strong>连接池与鉴权安全</strong>：调大 <code>fs.s3a.connection.maximum = 500</code> 防 HTTP 池饥饿；生产严禁硬编码明文 AccessKey，统一改用 IAM Role / STS / RAM 角色无密钥轮转挂载。</li>
+</ul>
+<h2 id="HBase-架构">HBase 架构</h2>
+<h3 id="宽列存储定位">宽列存储定位</h3>
+<p>HDFS 与对象存储面向大文件顺序追加，无法原地改写单行，点查单条记录需全表扫描耗时数秒至数分钟；传统 RDBMS（MySQL/Oracle）在单表跨入百亿行时 B+ 树深度激增、随机寻道与锁竞争严重，且面对上万稀疏特征列时预分配空间与 <code>ALTER TABLE</code> 锁表代价不可承受。</p>
+<p><strong>Apache HBase</strong> 作为 Google Bigtable 的开源实现，将持久化与副本容灾委托给底层 HDFS/对象存储，上层专精于<strong>百亿行 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span> 百万列稀疏宽表的 1~5 毫秒级高并发随机点查与追加写入</strong>。</p>
+<h3 id="四维稀疏模型">四维稀疏模型</h3>
+<p>HBase 逻辑上是一张多维有序稀疏映射表，通过四维坐标系精确定位每个单元格（Cell）：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Cell</mtext><mo>=</mo><mi>f</mi><mo stretchy="false">(</mo><mtext>RowKey</mtext><mo separator="true">,</mo><mtext>ColumnFamily</mtext><mo separator="true">,</mo><mtext>ColumnQualifier</mtext><mo separator="true">,</mo><mtext>Timestamp</mtext><mo stretchy="false">)</mo><mo>→</mo><mtext>byte[]</mtext></mrow><annotation encoding="application/x-tex">\text{Cell} = f(\text{RowKey}, \text{ColumnFamily}, \text{ColumnQualifier}, \text{Timestamp}) \to \text{byte[]}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">Cell</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mopen">(</span><span class="mord text"><span class="mord">RowKey</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ColumnFamily</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">ColumnQualifier</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">Timestamp</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">byte[]</span></span></span></span></span></span></p>
+<ul>
+<li><strong>RowKey（行键）</strong>：全局按二进制字典序（Lexicographical Order）物理排序，是范围检索唯一入口。</li>
+<li><strong>Column Family（列族 CF）</strong>：物理存储隔离单元，建表时静态预定义，生产建议 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≤</mo><mn>2</mn><mo>∼</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">\le 2\sim 3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7719em;vertical-align:-0.136em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∼</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span> 个。</li>
+<li><strong>Column Qualifier（列限定符 CQ）</strong>：具体列名，完全动态免声明，随写随增无需 <code>ALTER TABLE</code>。</li>
+<li><strong>Timestamp（时间戳）</strong>：64 位长整型版本，默认降序排列，最新写入排在最前。</li>
+<li><strong>稀疏性与纯字节流</strong>：空单元格物理上<strong>完全不存在（零空间损耗）</strong>；内部无数据类型概念，所有坐标与值均为原始 <code>byte[]</code>。</li>
+<li><strong>墓碑删除（Tombstone）</strong>：<code>DELETE</code> 操作不原地擦除磁盘，而是追加写入一条带 <code>Type=Delete</code> 标记的特殊 Cell，直到后台 Major Compaction 合并时才真正物理清除。</li>
+</ul>
+<h3 id="物理存储层级">物理存储层级</h3>
+<ol>
+<li><strong>Region（水平切分）</strong>：大表按 RowKey 字典序水平切分为若干连续范围分片（如 <code>[row_0001, row_1000)</code>），是分布式负载均衡与横向扩展的基本单元。</li>
+<li><strong>Store（列族垂直隔离）</strong>：每个 Region 内<strong>一个列族对应一个独立 Store</strong>，拥有独立的缓存、压缩与刷盘策略；列族过多会在刷盘时诱发大量小文件雪崩。</li>
+<li><strong>MemStore 与 HFile</strong>：每个 Store 包含一个基于并发跳表（<code>ConcurrentSkipListMap</code>）的内存写缓冲 <strong>MemStore</strong>（实时按字典序排序，满 128MB 异步 Flush 刷盘）与多个落盘于 HDFS 的只读不可变有序文件 <strong>HFile</strong>。</li>
+</ol>
+<h3 id="集群三权分立">集群三权分立</h3>
+<ul>
+<li><strong>RegionServer（服务工蜂）</strong>：托管数十至上百个 Region，直接承载客户端 Put/Get/Scan RPC 流量，内部维护 WAL 写管道、MemStore 写缓存与 BlockCache 读缓存。</li>
+<li><strong>HMaster（管理大脑）</strong>：负责建表/删表/改列族等 DDL 运维，以及 Region 分裂与节点宕机后的迁移平衡。<strong>HMaster 绝不参与客户端日常数据读写流</strong>，其短暂宕机不影响已建立连接的在线读写。</li>
+<li><strong>ZooKeeper（协调中枢）</strong>：存储系统根元数据表 <code>hbase:meta</code> 所在的 RegionServer 地址，负责 HMaster 主备选举与 RegionServer 心跳保活，节点宕机时第一时间通知 HMaster 触发故障转移（Failover）。</li>
+</ul>
+<h3 id="读写链路原理">读写链路原理</h3>
+<p><strong>LSM-Tree 写入流水线</strong><br>
+传统 B+ 树原地修改叶子页会引发严重随机寻道与页分裂；LSM-Tree 将随机写转化为顺序追加：客户端发起 Put 时，数据先顺序追加至 HDFS 上的 <strong>WAL（预写日志 / HLog）</strong> 并调用 <code>hsync()</code> 保断电不丢，随后写入对应列族的 <strong>MemStore 跳表</strong>即刻返回成功。MemStore 满阈值后异步 Flush 为只读 HFile。</p>
+<p><strong>毫秒级读取链路</strong><br>
+读取面临数据分散在 MemStore 与多个 HFile 的读放大挑战，HBase 通过三重机制化解：</p>
+<ol>
+<li><strong>BlockCache 读缓存</strong>：读盘最小单位为 64KB Data Block，热点块常驻内存拦截 90%+ 磁盘 I/O；生产常用 <strong>BucketCache</strong>（堆外内存或 NVMe SSD）规避大堆 GC 停顿。</li>
+<li><strong>Bloom Filter（布隆过滤器）剪枝</strong>：支持 RowKey 或 RowCol 级位图；判定“不存在”100% 准确，瞬间跳过不含目标 Key 的 HFile，极大减少无效磁盘寻道。</li>
+<li><strong>多路归并扫描（Multi-file Merge-Scan）</strong>：以小顶堆（Priority Queue）合并 MemStore 与候选 HFile 的有序流，挑出时间戳最大的最新版本，同时自动过滤 <code>Delete</code> 墓碑与按 <code>MaxVersions</code> 裁剪旧版。</li>
+</ol>
+<h3 id="格式与路由">格式与路由</h3>
+<p><strong>HFile v3 二进制布局</strong><br>
+文件从头到尾依次包含：<code>Data Block 01..N</code>（默认 64KB，支持公共 RowKey 前缀编码压缩） <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>Leaf Index Blocks</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>Root Index Block</code>（常驻 BlockCache 加速寻址） <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>Meta Blocks / Bloom Filters</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>FileInfo</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <strong><code>Fixed Trailer</code></strong>（文件末尾定长预告，记录各索引与元数据段绝对偏移）。读取 HFile 时先读 Trailer 获取索引入口，结合布隆过滤器剪枝与内存多级索引直接 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> Seek 目标 Data Block。</p>
+<p><strong>客户端寻址与零跳缓存</strong><br>
+首次访问触发经典三级寻址：<code>ZooKeeper</code>（查 <code>hbase:meta</code> 地址） <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>hbase:meta</code>（按 RowKey 范围查目标用户 Region 地址） <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 直连目标 <code>RegionServer</code>。客户端将路由结果缓存在本地内存，常态实现 <strong>0-hop 直连</strong>；当 Region 发生 Split 或迁移时，旧缓存触发 <code>NotServingRegionException</code>，客户端自动刷新 <code>hbase:meta</code> 缓存无缝自愈。</p>
+<h2 id="编程与调优">编程与调优</h2>
+<h3 id="连接池与建表">连接池与建表</h3>
+<p>HBase 2.x 废弃旧版 <code>HConnection</code> 与 <code>HTableDescriptor</code>，统一采用线程安全单例 <code>ConnectionFactory.createConnection(conf)</code>（内部自带 ZK 会话、元数据缓存与 RS 异步 RPC 连接池，全局复用严禁每次读写新建）与构建器模式 DDL：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">try</span> (<span class="type">Admin</span> <span class="variable">admin</span> <span class="operator">=</span> conn.getAdmin()) &#123;</span><br><span class="line">    <span class="type">TableName</span> <span class="variable">tName</span> <span class="operator">=</span> TableName.valueOf(<span class="string">&quot;user_profile&quot;</span>);</span><br><span class="line">    <span class="keyword">if</span> (!admin.tableExists(tName)) &#123;</span><br><span class="line">        <span class="type">ColumnFamilyDescriptor</span> <span class="variable">cf</span> <span class="operator">=</span> ColumnFamilyDescriptorBuilder</span><br><span class="line">            .newBuilder(Bytes.toBytes(<span class="string">&quot;profile&quot;</span>))</span><br><span class="line">            .setMaxVersions(<span class="number">3</span>)</span><br><span class="line">            .setCompressionType(Compression.Algorithm.SNAPPY)</span><br><span class="line">            .build();</span><br><span class="line">        <span class="type">TableDescriptor</span> <span class="variable">td</span> <span class="operator">=</span> TableDescriptorBuilder.newBuilder(tName)</span><br><span class="line">            .setColumnFamily(cf).build();</span><br><span class="line">        admin.createTable(td);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="读写扫描过滤">读写扫描过滤</h3>
+<ul>
+<li><strong>单行原子 Put 与 <code>BufferedMutator</code></strong>：HBase 保证且仅保证<strong>单行内多列写入的原子性</strong>（无原生跨行 ACID 事务）。高并发持续写入严禁在循环中逐条调用 <code>table.put(put)</code>，必须使用 <code>BufferedMutator</code>（如设置 5MB 本地写缓冲 <code>writeBufferSize</code>）异步批量提交 RPC，末尾调用 <code>flush()</code>。</li>
+<li><strong>精准点查 Get</strong>：指定 RowKey 与目标列，优先命中 MemStore / BlockCache 实现亚毫秒级响应。</li>
+<li><strong>Scan 范围扫描与服务端下推</strong>：利用 RowKey 字典序设定左闭右开 <code>setStartRow</code> / <code>setStopRow</code> 杜绝全表扫描；配置 <code>setCaching(500)</code> 控制单次 RPC 拉取行数与 <code>setBatch(100)</code> 控制单行最大列数，防范客户端 OOM 与 <code>LeaseExpiredException</code>。通过 <code>FilterList</code>（<code>MUST_PASS_ALL</code> / <code>MUST_PASS_ONE</code>）组合 <code>SingleColumnValueFilter</code>、<code>ColumnPrefixFilter</code> 等下推至 RegionServer 服务端执行，大幅削减网络传输。</li>
+</ul>
+<h3 id="原子条件更新">原子条件更新</h3>
+<p><code>CheckAndMutate</code> 在 RegionServer 行级锁保护下保证“读旧值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 校验条件 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 写入新值”的绝对原子性，且条件在服务端内存求值（不满足直接返回 <code>false</code>），既可用于电商秒杀乐观锁防超卖，也可通过 <code>ifNotExists()</code> 实现单行级轻量分布式排他锁（类似 Redis <code>SETNX</code>）：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 乐观锁库存扣减：仅当 count == &quot;10&quot; 时原子更新为 &quot;9&quot;</span></span><br><span class="line"><span class="type">boolean</span> <span class="variable">ok</span> <span class="operator">=</span> table.checkAndMutate(rowKey, family)</span><br><span class="line">    .qualifier(qualifier)</span><br><span class="line">    .ifEquals(Bytes.toBytes(<span class="string">&quot;10&quot;</span>))</span><br><span class="line">    .outer(put);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 单行分布式锁：仅当 lock:status 不存在时加锁成功</span></span><br><span class="line"><span class="type">boolean</span> <span class="variable">locked</span> <span class="operator">=</span> table.checkAndMutate(rowKey, lockCf)</span><br><span class="line">    .qualifier(lockCol)</span><br><span class="line">    .ifNotExists()</span><br><span class="line">    .outer(lockPut);</span><br></pre></td></tr></table></figure>
+<h3 id="压实裂变调优">压实裂变调优</h3>
+<ul>
+<li><strong>Minor Compaction</strong>：自动选取相邻的若干小 HFile 局部归并，收敛文件句柄数，<strong>不清理</strong>删除墓碑与过期版本。</li>
+<li><strong>Major Compaction</strong>：将 Store 下全部 HFile 归并为一个大文件，<strong>真正物理清除墓碑标记与过期历史版本</strong>。因磁盘 I/O 洪峰极大，生产必须<strong>关闭自动 Major Compaction</strong>，改由运维在深夜低峰期手动触发。</li>
+<li><strong>Region Split 零拷贝裂变</strong>：当 Region 体积达到阈值（默认 10GB，公式 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><msup><mtext>RCount</mtext><mn>3</mn></msup><mo>×</mo><mn>128</mn><mtext>MB</mtext><mo separator="true">,</mo><mtext>MaxFileSize</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\min(\text{RCount}^3 \times 128\text{MB}, \text{MaxFileSize})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.1373em;vertical-align:-0.25em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord"><span class="mord text"><span class="mord">RCount</span></span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8873em;"><span style="top:-3.1362em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">128</span><span class="mord text"><span class="mord">MB</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">MaxFileSize</span></span><span class="mclose">)</span></span></span></span>）时，寻址中间行键 MidKey 拆分为两个子 Region；分裂瞬间仅生成指向父 HFile 的轻量级 <strong>Reference Files</strong> 实现极速上线，后续借 Compaction 异步物理分离。生产推荐配置 <code>DisabledRegionSplitPolicy</code> 关闭高峰期自动裂变，消除路由抖动。</li>
+</ul>
+<h3 id="内存与预分区">内存与预分区</h3>
+<ul>
+<li><strong>堆内配比与 GC 防爆</strong>：默认 <code>BlockCache (0.4) + MemStore (0.4) + 预留 (0.2)</code>，按“读多写少”或“高并发写入”动态微调。单台 RegionServer JVM 堆内存<strong>严禁过大（控制在 30GB~48GB）</strong>，防止 Full GC 引发数十秒 STW 导致 ZK 心跳超时摘除；推荐启用 G1GC（如 <code>-XX:MaxGCPauseMillis=50</code>）并全面采用堆外或 SSD 模式的 <strong>BucketCache</strong> 消灭 <code>LRUBlockCache</code> 的堆碎片。</li>
+<li><strong>Region 预分区（Pre-splitting）</strong>：新表默认仅有 1 个 Region，高并发写入会瞬间打死单台 RegionServer。建表时必须通过 <code>admin.createTable(td, splitKeys)</code> 预先切分多 Region，或针对 MD5/UUID 十六进制前缀使用 <code>HexStringSplit</code> 算法（如 <code>admin.createTable(td, &quot;00&quot;, &quot;ff&quot;, 16)</code>）均匀拉起 16 个初始分区。</li>
+</ul>
+<h2 id="索引与选型">索引与选型</h2>
+<h3 id="行键设计战术">行键设计战术</h3>
+<p>HBase 原生无二级索引，RowKey 字典序直接决定物理分布，且每条 Cell 均完整存储 RowKey，因此长度建议控制在 <strong>10~100 字节</strong>以内以节省 BlockCache 内存，并兼顾复合前缀扫描与可逆反解。消灭写入热点的<strong>四大工业战术</strong>：</p>
+<ol>
+<li><strong>加盐法（Salting）</strong>：在 RowKey 前拼接随机或哈希取模前缀（如 <code>0~3</code>），强制打散单点写入；代价是点查或 Scan 需并发访问多个盐分区。</li>
+<li><strong>哈希打散（MD5 / MurmurHash）</strong>：截取关键字段哈希前几位作前缀，凭借雪崩效应 100% 均匀分布；代价是丧失原字段范围扫描能力。</li>
+<li><strong>反转高位（Reversing）</strong>：针对手机号、自增 ID 等低位变化频繁、高位连续的键值整体反转（如 <code>13812345678</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>87654321831</code>），自然离散写入并保留部分尾部模式查询。</li>
+<li><strong>时间戳倒置（Timestamp Inversion）</strong>：采用 <code>Long.MAX_VALUE - timestamp</code> 逆转时序，使最新数据排在字典序最前，避免尾部写热点并极速支持“查询最近 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 条记录”。</li>
+</ol>
+<p><strong>车联网百亿级遥测实战</strong>：组合 <code>SaltPrefix (abs(vin.hashCode()) % 4) + VIN + (Long.MAX_VALUE - timestamp)</code>，既将高频上报打散至多 Region，又支持秒级拉取某车最新遥测状态（范围扫描 <code>startRow</code> 对应 <code>endTime</code>，<code>stopRow</code> 对应 <code>startTime</code>）。</p>
+<h3 id="二级索引博弈">二级索引博弈</h3>
+<p><strong>Apache Phoenix</strong> 在 HBase 之上构建了标准 ANSI SQL 与 JDBC/ODBC 层，将 SQL 编译优化为原生 Get/Scan，并提供两类二级索引：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> IF <span class="keyword">NOT</span> <span class="keyword">EXISTS</span> vehicle_telemetry (</span><br><span class="line">    salt_vin <span class="type">VARCHAR</span> <span class="keyword">NOT NULL</span>, vin <span class="type">VARCHAR</span> <span class="keyword">NOT NULL</span>, inverted_ts <span class="type">BIGINT</span> <span class="keyword">NOT NULL</span>,</span><br><span class="line">    f.speed <span class="keyword">DOUBLE</span>, f.battery_temp <span class="keyword">DOUBLE</span>, f.motor_rpm <span class="type">BIGINT</span>,</span><br><span class="line">    <span class="keyword">CONSTRAINT</span> pk <span class="keyword">PRIMARY KEY</span> (salt_vin, vin, inverted_ts)</span><br><span class="line">) SALT_BUCKETS <span class="operator">=</span> <span class="number">4</span>;</span><br><span class="line"></span><br><span class="line"><span class="keyword">CREATE</span> INDEX idx_battery_temp <span class="keyword">ON</span> vehicle_telemetry (battery_temp) INCLUDE (speed, motor_rpm);</span><br><span class="line"><span class="keyword">CREATE</span> <span class="keyword">LOCAL</span> INDEX idx_local_rpm <span class="keyword">ON</span> vehicle_telemetry (motor_rpm);</span><br></pre></td></tr></table></figure>
+<ul>
+<li><strong>全局索引（Global Index）</strong>：独立创建一张 HBase 索引表（RowKey 为 <code>索引列 + 原 RowKey</code>）。<strong>读极快</strong>（单次精准 Get/Scan），但每次写主表须同步发起跨 RegionServer 远程 RPC 写索引表，<strong>写放大严重</strong>；适合读多写少核心点查。</li>
+<li><strong>本地索引（Local Index）</strong>：索引数据与主表数据存于<strong>同一 Region 的不同列族</strong>。彻底消除跨 Region 写 RPC，<strong>写放大近乎为零</strong>；但查询无法预知目标所在 Region，必须触发<strong>全 Region 扫描（Region-wide Scan）</strong>，Region 增多时<strong>读放大剧烈恶化</strong>；适合写多读少高频物联网入库。</li>
+</ul>
+<h3 id="存储分析选型">存储分析选型</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">架构维度</th>
+<th style="text-align:left">Apache HBase / Phoenix</th>
+<th style="text-align:left">ClickHouse / Apache Doris</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">核心定位</td>
+<td style="text-align:left">海量结构化/半结构化宽列 KV 存储与高并发点查（OLTP）</td>
+<td style="text-align:left">海量结构化数据实时列式分析与向量化聚合（OLAP）</td>
+</tr>
+<tr>
+<td style="text-align:left">单行点查（Point Get）</td>
+<td style="text-align:left">极快（1~5 毫秒级按 RowKey 直定位）</td>
+<td style="text-align:left">较弱（列存按块解压，点查效率远逊行存）</td>
+</tr>
+<tr>
+<td style="text-align:left">多维聚合（OLAP）</td>
+<td style="text-align:left">极差（全表 Scan，不适合多维 <code>SUM</code>/<code>GROUP BY</code>）</td>
+<td style="text-align:left">极致（SIMD 向量化秒级支撑数十亿行聚合与 JOIN）</td>
+</tr>
+<tr>
+<td style="text-align:left">实时单行更新</td>
+<td style="text-align:left">原生支持高并发随机 Put/Delete 与行级 CAS</td>
+<td style="text-align:left">支持批量写入与明细更新，但高并发单行点改代价高</td>
+</tr>
+<tr>
+<td style="text-align:left">典型场景</td>
+<td style="text-align:left">用户画像大宽表、车联网时序点查、风控实时状态</td>
+<td style="text-align:left">实时数仓报表、全链路流量分析、多维即席查询</td>
+</tr>
+</tbody>
+</table>
+<p><strong>现代大厂黄金组合</strong>：不强求单一引擎包打天下，而是用 <strong>HBase 承接低延迟高并发点查与单行更新</strong>，同时经 CDC 将增量流实时同步至 <strong>ClickHouse / Doris 承接海量多维报表与即席 OLAP 分析</strong>。</p>
+<h3 id="思考与实验">思考与实验</h3>
+<p><strong>深度思考：二级索引读写放大与架构分流</strong><br>
+结合百万级新能源车高频上报遥测场景，分析全局索引跨 RegionServer RPC 同步写对网络队列的开销、集群 Region 从 100 扩至 10,000 时本地索引全 Region 扫描延迟的非线性恶化规律，并论证“HBase 点查 + Doris/ClickHouse 多维分析”双剑合璧的必然性。</p>
+<p><strong>动手实验：车联网遥测压测</strong></p>
+<ol>
+<li>编写带加盐前缀与 <code>Long.MAX_VALUE - timestamp</code> 倒置时间戳的 Java RowKey 生成器，并用 Admin API 配合 <code>HexStringSplit</code> 预分区拉起 16 个初始 Region。</li>
+<li>在 Apache Phoenix 中建立映射表，分别创建全局索引与本地索引，对千万级高频并发写入与多维查询执行压测（参考 <code>mvn clean test -Dtest=TelemetryRowKeyBenchmarkTest</code>），对比记录两者的 P99 延迟与吞吐曲线。</li>
+</ol>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_30/">https://acannedfish.github.io/2026/12/18/SE3353_30/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_29/" title="应用系统体系架构-29：流式计算演进"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-29：流式计算演进</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_31/" title="应用系统体系架构-31：Apache Flink"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-31：Apache Flink</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_13/" title="应用系统体系架构-13：数据库事务"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-13：数据库事务</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_20/" title="应用系统体系架构-20：备份恢复与分区"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-20：备份恢复与分区</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_01/" title="应用系统体系架构-01：Prompt 工程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-01：Prompt 工程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_24/" title="应用系统体系架构-24：LSM-Tree 引擎"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-24：LSM-Tree 引擎</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_22/" title="应用系统体系架构-22：图数据库 Neo4j"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-22：图数据库 Neo4j</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_29/" title="应用系统体系架构-29：流式计算演进"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-29：流式计算演进</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#HDFS-%E4%BD%93%E7%B3%BB"><span class="toc-text">HDFS 体系</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%9E%E7%94%9F%E4%B8%8E%E5%93%B2%E5%AD%A6"><span class="toc-text">诞生与哲学</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%80%BB%E4%BD%93%E6%8B%93%E6%89%91%E8%A7%A3%E8%80%A6"><span class="toc-text">总体拓扑解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E5%9D%97%E5%88%87%E5%88%86%E5%8A%9B%E5%AD%A6"><span class="toc-text">大块切分力学</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%BA%E6%9E%B6%E6%84%9F%E7%9F%A5%E5%89%AF%E6%9C%AC"><span class="toc-text">机架感知副本</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%83%E6%95%B0%E6%8D%AE%E6%8C%81%E4%B9%85%E5%8C%96"><span class="toc-text">元数据持久化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%99%E6%B5%81%E6%B0%B4%E7%BA%BF%E8%87%AA%E6%84%88"><span class="toc-text">写流水线自愈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%AB%98%E5%8F%AF%E7%94%A8%E9%98%B2%E8%84%91%E8%A3%82"><span class="toc-text">高可用防脑裂</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BC%96%E7%A8%8B%E4%B8%8E%E4%BA%91%E5%AD%98%E5%82%A8"><span class="toc-text">编程与云存储</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%A2%E6%88%B7%E7%AB%AF%E8%BF%9E%E6%8E%A5%E6%B1%A0"><span class="toc-text">客户端连接池</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B5%81%E5%BC%8F%E4%B8%8A%E4%BC%A0%E5%88%B7%E7%9B%98"><span class="toc-text">流式上传刷盘</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9A%8F%E6%9C%BA%E4%B8%8E%E7%9F%AD%E8%B7%AF%E8%AF%BB"><span class="toc-text">随机与短路读</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%83%E6%95%B0%E6%8D%AE%E9%81%8D%E5%8E%86"><span class="toc-text">元数据遍历</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E7%AE%97%E4%B8%80%E4%BD%93%E5%9B%B0%E5%A2%83"><span class="toc-text">存算一体困境</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E5%AD%98%E5%82%A8%E5%B4%9B%E8%B5%B7"><span class="toc-text">对象存储崛起</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E5%B8%83%E5%BC%8F%E7%BC%93%E5%AD%98%E5%B1%82"><span class="toc-text">分布式缓存层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%8C%E6%A8%A1%E5%8D%8F%E8%AE%AE%E9%80%82%E9%85%8D"><span class="toc-text">双模协议适配</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#HBase-%E6%9E%B6%E6%9E%84"><span class="toc-text">HBase 架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%BD%E5%88%97%E5%AD%98%E5%82%A8%E5%AE%9A%E4%BD%8D"><span class="toc-text">宽列存储定位</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%9B%E7%BB%B4%E7%A8%80%E7%96%8F%E6%A8%A1%E5%9E%8B"><span class="toc-text">四维稀疏模型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%89%A9%E7%90%86%E5%AD%98%E5%82%A8%E5%B1%82%E7%BA%A7"><span class="toc-text">物理存储层级</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9B%86%E7%BE%A4%E4%B8%89%E6%9D%83%E5%88%86%E7%AB%8B"><span class="toc-text">集群三权分立</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E5%86%99%E9%93%BE%E8%B7%AF%E5%8E%9F%E7%90%86"><span class="toc-text">读写链路原理</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%BC%E5%BC%8F%E4%B8%8E%E8%B7%AF%E7%94%B1"><span class="toc-text">格式与路由</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BC%96%E7%A8%8B%E4%B8%8E%E8%B0%83%E4%BC%98"><span class="toc-text">编程与调优</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%9E%E6%8E%A5%E6%B1%A0%E4%B8%8E%E5%BB%BA%E8%A1%A8"><span class="toc-text">连接池与建表</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AF%BB%E5%86%99%E6%89%AB%E6%8F%8F%E8%BF%87%E6%BB%A4"><span class="toc-text">读写扫描过滤</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%9F%E5%AD%90%E6%9D%A1%E4%BB%B6%E6%9B%B4%E6%96%B0"><span class="toc-text">原子条件更新</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%8B%E5%AE%9E%E8%A3%82%E5%8F%98%E8%B0%83%E4%BC%98"><span class="toc-text">压实裂变调优</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%85%E5%AD%98%E4%B8%8E%E9%A2%84%E5%88%86%E5%8C%BA"><span class="toc-text">内存与预分区</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%B4%A2%E5%BC%95%E4%B8%8E%E9%80%89%E5%9E%8B"><span class="toc-text">索引与选型</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A1%8C%E9%94%AE%E8%AE%BE%E8%AE%A1%E6%88%98%E6%9C%AF"><span class="toc-text">行键设计战术</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8C%E7%BA%A7%E7%B4%A2%E5%BC%95%E5%8D%9A%E5%BC%88"><span class="toc-text">二级索引博弈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E5%82%A8%E5%88%86%E6%9E%90%E9%80%89%E5%9E%8B"><span class="toc-text">存储分析选型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%80%9D%E8%80%83%E4%B8%8E%E5%AE%9E%E9%AA%8C"><span class="toc-text">思考与实验</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

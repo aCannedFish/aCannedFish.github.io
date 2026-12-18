@@ -1,0 +1,901 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-07：控制流与 Harness | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="放任无约束的 Agent 自由漫游极易引发死循环震荡、目标漂移与巨额 API 账单。控制流工程并非限制 AI 的智能，而是通过状态图（Graph）、物理边界拦截器（Loop Guards &amp; Limits）与隔离沙箱测试套件（Harness），为非确定性推理建立确定性的安全轨道。 状态图工程 有向有环演进 传统数据管道（如 Airflow、Prefect 或早期线性 Chain）基于有向无">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-07：控制流与 Harness">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_07/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="放任无约束的 Agent 自由漫游极易引发死循环震荡、目标漂移与巨额 API 账单。控制流工程并非限制 AI 的智能，而是通过状态图（Graph）、物理边界拦截器（Loop Guards &amp; Limits）与隔离沙箱测试套件（Harness），为非确定性推理建立确定性的安全轨道。 状态图工程 有向有环演进 传统数据管道（如 Airflow、Prefect 或早期线性 Chain）基于有向无">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:07:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T01:26:51.486Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-07：控制流与 Harness",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_07/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:07:00.000Z",
+  "dateModified": "2026-12-18T01:26:51.486Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_07/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-07：控制流与 Harness',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-07：控制流与 Harness&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-07：控制流与 Harness</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:07:00.000Z" title="发表于 2026-12-18 08:07:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T01:26:51.486Z" title="更新于 2026-12-18 09:26:51">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>放任无约束的 Agent 自由漫游极易引发死循环震荡、目标漂移与巨额 API 账单。<strong>控制流工程</strong>并非限制 AI 的智能，而是通过<strong>状态图（Graph）</strong>、<strong>物理边界拦截器（Loop Guards &amp; Limits）<strong>与</strong>隔离沙箱测试套件（Harness）</strong>，为非确定性推理建立确定性的安全轨道。</p>
+<h2 id="状态图工程">状态图工程</h2>
+<h3 id="有向有环演进">有向有环演进</h3>
+<p>传统数据管道（如 Airflow、Prefect 或早期线性 Chain）基于<strong>有向无环图（DAG）</strong>，假定上游永远成功并单向传递数据。一旦模型生成的代码触发 <code>SyntaxError</code> 或单测报错，DAG 管道直接崩溃退出，无法支持“生成 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 测试失败 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 分析报错 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 重新生成”的闭环自愈。</p>
+<p>以 LangGraph 为代表的**有向有环图（DCG）**允许边指回历史节点，将测试失败包装为 <code>Observation</code> 写回状态字典，使错误转化为驱动自我纠偏（Reflexion）的反馈信号，这是实现 ReAct 循环与多 Agent 辩论的数学拓扑基础。</p>
+<h3 id="图核心三原语">图核心三原语</h3>
+<p>状态图由三大核心物理组件解耦构成：</p>
+<ul>
+<li><strong>共享状态（Shared State）</strong>：基于 <code>TypedDict</code> 或 Pydantic 定义的全局单源真理（SSOT），节点间不直接传参，仅读写 State。</li>
+<li><strong>离散节点（Nodes）</strong>：接收 State 并仅返回局部增量变更字典（Partial Mutation）的纯函数单元，框架负责自动合并。</li>
+<li><strong>有向边（Transitions / Edges）</strong>：分为无条件推进的普通边与读取 State 动态计算跳转目标的条件边（Conditional Edges）。</li>
+</ul>
+<p>遵循单一职责原则（SRP），应严格区分只读节点与副作用节点，拆分为四类离散节点：<strong>LLM 节点</strong>（纯推理与 JSON 输出，零副作用）、<strong>Data 节点</strong>（只读 RAG 检索与 AST 抽取，便于挂载缓存）、<strong>Guard 节点</strong>（PII 脱敏、RBAC 越权与限额校验防火墙）以及<strong>Action 节点</strong>（物理写数据库、发邮件或沙箱执行，集中监控审计）。</p>
+<h3 id="条件路由收敛">条件路由收敛</h3>
+<p>既不能用僵硬的命令式 <code>if-else</code> 处理多维语义状态，也绝不能让 LLM 直接自由预测下一个节点名称（容易幻觉出不存在的节点或跳过 Guard 节点）。**条件边（Conditional Edges）**将语义决策留给模型，将指针跳转交给无副作用的纯 Python 路由函数：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">def</span> <span class="title function_">route_eval_node</span>(<span class="params">state: AgentState</span>) -&gt; <span class="built_in">str</span>:</span><br><span class="line">    <span class="keyword">if</span> state[<span class="string">&quot;retry_count&quot;</span>] &gt;= <span class="number">3</span>:</span><br><span class="line">        <span class="keyword">return</span> <span class="string">&quot;human_approval&quot;</span></span><br><span class="line">    <span class="keyword">if</span> state[<span class="string">&quot;test_passed&quot;</span>]:</span><br><span class="line">        <span class="keyword">return</span> END</span><br><span class="line">    <span class="keyword">return</span> <span class="string">&quot;code_fix_node&quot;</span></span><br><span class="line"></span><br><span class="line">builder.add_conditional_edges(<span class="string">&quot;eval_node&quot;</span>, route_eval_node)</span><br></pre></td></tr></table></figure>
+<p>同时，控制流必须从逻辑上证明<strong>有限步收敛</strong>：显式挂载 <code>END</code> 终止汇节点（Terminal Sink）以触发最终快照归档与句柄回收，并在所有条件路由函数中编写防御性 <code>else</code> 兜底分支，防止悬空状态返回 <code>None</code> 导致引擎锁死。</p>
+<h3 id="死锁与归约器">死锁与归约器</h3>
+<p>允许图环存在的系统必须在最外层挂载<strong>双重死锁防线</strong>：</p>
+<ol>
+<li><strong>全局递归深度限制（<code>recursion_limit</code>）</strong>：在 <code>app.invoke(inputs, config=&#123;&quot;recursion_limit&quot;: 10&#125;)</code> 中设定硬性步数上限，超限抛出 <code>GraphRecursionError</code> 强杀止损。</li>
+<li><strong>动作指纹去重（Action Fingerprinting）</strong>：计算 <code>sha256(f&quot;&#123;node_name&#125;:&#123;json.dumps(args, sort_keys=True)&#125;&quot;)</code>，若滑动窗口内连续 3 次指纹完全一致，判定为无效震荡并优雅切入人工审批或降级节点。</li>
+</ol>
+<p>针对并行分支（Fan-out / Fan-in）写冲突问题，普通字典合并会触发 Last-Write-Wins 导致历史消息或并发节点产出被覆盖。通过**状态归约器（Reducers）**声明合并策略（如 <code>messages: Annotated[list[dict], operator.add]</code> 实现列表追加，或传入自定义 <code>merge_artifacts</code> 函数），让每个并发节点只需输出局部增量补丁，由归约引擎原子融合。</p>
+<h3 id="容错与选型">容错与选型</h3>
+<p>为消除网络闪断与工具异常引发的整图崩溃，构建双重容错拓扑：</p>
+<ul>
+<li><strong>节点级指数退避重试（<code>RetryPolicy</code>）</strong>：配置 <code>initial_interval</code>、<code>backoff_factor</code>、<code>max_interval</code>、<code>max_attempts</code> 与 <code>retry_on=[HTTPError, TimeoutError]</code>，静默吸收瞬时抖动且重试成功前不污染 State。</li>
+<li><strong>异常转状态补丁（Exception-to-State）</strong>：在节点内用 <code>try-except</code> 捕获逻辑崩溃，转译为 <code>&#123;&quot;status&quot;: &quot;FAILED&quot;, &quot;error_log&quot;: str(e)&#125;</code> 返回，驱动条件边平滑切入自愈修复分支。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>评估维度</th>
+<th>LangGraph</th>
+<th>LlamaIndex Workflows</th>
+<th>Temporal / Cadence</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>状态拓扑</td>
+<td>有向有环图（DCG）</td>
+<td>事件驱动步图（Event-Driven）</td>
+<td>分布式持久化工作流</td>
+</tr>
+<tr>
+<td>状态归约</td>
+<td>原生 <code>Annotated</code> / Reducer</td>
+<td>事件 Context 键值读写</td>
+<td>工作流私有变量持锁</td>
+</tr>
+<tr>
+<td>时光旅行</td>
+<td>原生 <code>checkpoint_id</code> 回溯/Fork</td>
+<td>需手动 Event 重放</td>
+<td>事件历史自动 Replay</td>
+</tr>
+<tr>
+<td>适用场景</td>
+<td>复杂自愈 Agent、多 Agent 蜂群</td>
+<td>RAG 密集型文档问答管道</td>
+<td>超大规模跨微服务长作业</td>
+</tr>
+</tbody>
+</table>
+<h2 id="持久化与回溯">持久化与回溯</h2>
+<p>纯内存图计算在面对数分钟长耗时推演或异步人工审批时极其脆弱，一旦 HTTP 超时或 Pod OOM 重启，全部历史上下文即刻清零。<strong>线程安全的 Checkpointing</strong> 在每个节点执行完毕后自动落盘状态快照，赋予 Agent 时间维度的治理能力。</p>
+<h3 id="存储引擎解耦">存储引擎解耦</h3>
+<p>通过统一抽象接口 <code>BaseCheckpointSaver</code>，业务图代码与底层存储介质彻底解耦，实现开发到生产的零代码切换：</p>
+<table>
+<thead>
+<tr>
+<th>存储引擎</th>
+<th>物理介质</th>
+<th>吞吐能力</th>
+<th>过期策略与定位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>SqliteSaver</strong></td>
+<td>单文件 SQLite</td>
+<td>中等（单文件 IO）</td>
+<td>手动清理；适合本地开发、单测与 POC</td>
+</tr>
+<tr>
+<td><strong>PostgresSaver</strong></td>
+<td>PostgreSQL（JSONB）</td>
+<td>高（连接池与分库）</td>
+<td>分区表/SQL 归档；适合企业高可用与合规审计</td>
+</tr>
+<tr>
+<td><strong>RedisSaver</strong></td>
+<td>Redis 内存 Hash</td>
+<td>极高（微秒级 QPS）</td>
+<td>原生 Key TTL 过期；适合高并发短期对话 Session</td>
+</tr>
+</tbody>
+</table>
+<h3 id="三级句柄隔离">三级句柄隔离</h3>
+<p>高并发多租户场景下，依靠运行时注入的 <code>RunnableConfig</code> 构造三级复合主键 <code>(thread_id, checkpoint_ns, checkpoint_id)</code>，杜绝跨租户状态穿透：</p>
+<ul>
+<li><strong><code>thread_id</code></strong>：长生命周期会话逻辑隔离键（可直连 HTTP Header <code>X-Thread-ID</code>）。</li>
+<li><strong><code>checkpoint_id</code></strong>：某一次节点执行完成后的不可变快照 UUID，用于精准回溯。</li>
+<li><strong><code>checkpoint_ns</code></strong>：嵌套子图命名空间，隔离父图与子图私有快照路径。</li>
+</ul>
+<h3 id="打断状态覆写">打断状态覆写</h3>
+<p>异步 <strong>Human-in-the-Loop（HITL）</strong> 支持两种打断方式：编译期静态声明 <code>interrupt_before</code> / <code>interrupt_after</code>，或在节点内部按业务阈值（如大额退款）动态调用 <code>interrupt(...)</code>。触发打断后快照存盘并立即释放线程与内存（零资源挂起）；人类在 Web/Slack 审批后，凭原 <code>thread_id</code> 调用 <code>app.invoke(None, config)</code> 即可原位唤醒。</p>
+<p>超越简单的“批准/拒绝”，**人类状态覆写（State Overriding）**允许审批人直接充当编辑，在恢复前修补大模型生成的草稿或 SQL 补丁：</p>
+<figure class="highlight python"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line">app.update_state(</span><br><span class="line">    config,</span><br><span class="line">    &#123;<span class="string">&quot;generated_sql&quot;</span>: fixed_sql&#125;,</span><br><span class="line">    as_node=<span class="string">&quot;human_review_node&quot;</span></span><br><span class="line">)</span><br><span class="line">app.invoke(<span class="literal">None</span>, config=config)</span><br></pre></td></tr></table></figure>
+<p><code>as_node</code> 用于告知图引擎该增量由指定节点产出，从而驱动后续条件边正确跳转，同时生成全新 <code>checkpoint_id</code> 留下完整审计记录。</p>
+<h3 id="时光旅行分叉">时光旅行分叉</h3>
+<p>依托 Checkpointer 的只追加（Append-only）不可变快照链，系统获得两项高阶能力：</p>
+<ul>
+<li><strong>时光旅行（Time Travel）</strong>：通过 <code>app.get_state_history(config)</code> 浏览完整快照树，选定任意历史步骤的 <code>checkpoint_id</code> 传入 <code>app.invoke(None, replay_config)</code> 原位重放，无需重跑前置高耗时检索与工具调用。</li>
+<li><strong>状态分支分叉（State Forking）</strong>：读取某历史快照并写入全新 <code>thread_id</code>（如 <code>fork_branch_a</code>、<code>fork_branch_b</code>），在完全不污染原主干的前提下注入不同策略参数开展平行 <strong>What-If 假设推演</strong>与 A/B 方案比对。</li>
+<li><strong>审计追溯（Lineage &amp; Auditability）</strong>：提取全量快照链、操作人标记与输入输出载荷，导出符合 SOC2 / OpenTelemetry 规范的白盒审计凭证包。</li>
+</ul>
+<h3 id="分布式融合">分布式融合</h3>
+<p>对于跨越数天乃至数月的超长生命周期企业流程，可将编译后的 LangGraph 微观 AI 思考图封装为 <strong>Temporal / Cadence</strong> 的无状态 <code>@activity.defn</code> 节点。由 Temporal 宏观引擎负责跨语言微服务编排、分布式锁、零资源跨月定时器（<code>workflow.sleep(timedelta(days=7))</code>）与失败后的 <strong>Saga 逆向补偿回滚</strong>，LangGraph 则专注内部图环思考与 RAG 推理。</p>
+<p>生产级持久化需恪守五大实践：配置 PostgreSQL 分区或 Redis TTL 防止快照暴表；快照写盘前前置脱敏 PII 与密钥；写库/扣费等副作用节点强制携带幂等 Token 防范重放二次触发；时光旅行重放尽量在沙箱或 Mock 环境中执行；演进 State Schema 时保持新增字段为 <code>Optional</code> 以兼容历史快照反序列化。</p>
+<h2 id="多智能体蜂群">多智能体蜂群</h2>
+<p>试图让单个“全能 Agent”同时挂载 50+ 工具并包揽设计、编码、测试与安全审计，必然遭遇三重崩塌：<strong>注意力稀释（Tool Bloat）</strong>、<strong>自确认偏见（Confirmation Bias，既当裁判又当运动员）<strong>以及</strong>上下文爆炸</strong>。行业因此转向“分而治之”的**多智能体蜂群（Multi-Agent Swarm）**架构，由各司其职的微型专家 Agent（单个 Agent 工具数控制在 5 个以内）协同作业。</p>
+<h3 id="蜂群拓扑选型">蜂群拓扑选型</h3>
+<table>
+<thead>
+<tr>
+<th>拓扑模式</th>
+<th>控制机制</th>
+<th>死锁风险</th>
+<th>适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Supervisor（中心主管）</strong></td>
+<td>中央主管统一调度与裁决，Worker 间不私自通信</td>
+<td>极低</td>
+<td>流程严肃、结果需强收敛的企业级工单流</td>
+</tr>
+<tr>
+<td><strong>Hierarchical（多级树状）</strong></td>
+<td>顶级主管调度领域子主管，分层隔离上下文</td>
+<td>低</td>
+<td>超大型跨领域软件重构与多部门研发流水线</td>
+</tr>
+<tr>
+<td><strong>Peer-to-Peer（对等网络）</strong></td>
+<td>无中心主管，Agent 通过 Handoff 直接转移</td>
+<td>较高</td>
+<td>轻量在线客服分诊与极简 POC（须配最大交接锁）</td>
+</tr>
+</tbody>
+</table>
+<p>OpenAI Swarm 将对等交接抽象为极其简洁的 <strong>Handoffs 协议</strong>：把目标 Agent 包装为普通工具函数（如 <code>transfer_to_billing_agent()</code> 直接返回 <code>billing_agent</code> 实例），宿主循环（Host Loop）检测到工具返回值为 <code>Agent</code> 类型时原位切换 <code>active_agent</code> 指针并无缝继承消息上下文。</p>
+<h3 id="状态树与子图">状态树与子图</h3>
+<p>多 Agent 协同必须划清**全局共享状态（Global State）<strong>与</strong>子 Agent 私有状态（Sub-State）**的边界：全局 State 仅保留工单 ID、目标与核准的 <code>final_patch</code>；Coder 的中间 AST 与草稿日志严格约束在 <code>CoderLocalState</code> 内，子图结束时通过归约映射器仅提取最终产物写回全局，销毁草稿箱防止上下文级联污染。</p>
+<p>通过<strong>子图嵌套编排（Sub-Graph Orchestration）</strong>，可将包含复杂内部重试图环的独立 Agent 编译为 <code>CompiledStateGraph</code> 实例，像普通节点一样通过 <code>master_builder.add_node(&quot;code_refactor_agent&quot;, refactor_subgraph)</code> 挂载至主控图，实现高内聚积木化复用。</p>
+<h3 id="辩论与熔断">辩论与熔断</h3>
+<p>为消除单 Agent 认知盲区，可组建 <strong>Coder（实现）+ Tester（找边界反例）+ Reviewer（OWASP 安全审查）</strong> 的**对抗性辩论（Adversarial Debate）**阵容，要求每次打回必须附带反例 TestCase 或 Traceback 物理证据，并由 <code>debate_consensus_gate</code> 判定共识（通过则指向 <code>END</code>，超过 3 轮未对齐则熔断转 <code>human_adjudicator</code> 人工仲裁）。</p>
+<p>在蜂群最外层必须挂载 <strong><code>swarm_loop_guard</code> 熔断器</strong>拦截隐蔽死锁与成本风暴：限制全局最大交接轮次（Max Swarm Turns）、监控全网累计 Token 硬预算（如达到 50,000 Tokens 强杀降级），并实施<strong>乒乓死锁检测（Ping-Pong Detection）</strong>——当交接历史出现连续交替震荡（如 <code>handoff_history[-6:] == [&quot;coder&quot;, &quot;reviewer&quot;] * 3</code>）时立即拦截并转人工裁决。</p>
+<h3 id="通信框架选型">通信框架选型</h3>
+<p>异构多语言蜂群（Python LangGraph、Java Spring AI、Node.js 网关）通过强类型 <strong><code>CrossAgentMessage</code></strong>（含全局 <code>trace_id</code>、<code>sender_agent</code>、<code>recipient_agent</code>、<code>payload</code>、<code>timestamp</code>）与 <strong>Redis Pub/Sub / RabbitMQ 事件总线</strong>实现发布/订阅解耦与高并发削峰。</p>
+<table>
+<thead>
+<tr>
+<th>对比维度</th>
+<th>LangGraph / Swarm</th>
+<th>Microsoft AutoGen</th>
+<th>CrewAI</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>控制范式</td>
+<td>显式状态图与条件边</td>
+<td>Actor 模型 / GroupChat 对话</td>
+<td>Role-Playing 任务流水线</td>
+</tr>
+<tr>
+<td>状态持久化</td>
+<td>原生 Checkpointer 与时光旅行</td>
+<td>需自行实现快照</td>
+<td>依赖内存或简单缓存文件</td>
+</tr>
+<tr>
+<td>死锁收敛保证</td>
+<td>极强（<code>recursion_limit</code> + 归约器）</td>
+<td>中等（依赖 Max Turns）</td>
+<td>强（固定任务列表到达终点）</td>
+</tr>
+<tr>
+<td>核心定位</td>
+<td>严肃企业生产、强审计与打断恢复</td>
+<td>多角色自由辩论与研究仿真</td>
+<td>快速业务原型 POC 与内容流</td>
+</tr>
+</tbody>
+</table>
+<h2 id="沙箱与评测">沙箱与评测</h2>
+<p>在 Coding Agent 场景中，直接于宿主机执行 <code>exec(code)</code> 属于绝对禁止的裸奔行为，极易引发磁盘清空、环境变量 AK/SK 泄漏或资源耗尽。生产系统必须构建<strong>隔离沙箱</strong>与<strong>确定性测试 Harness</strong> 双底座。</p>
+<h3 id="隔离沙箱选型">隔离沙箱选型</h3>
+<table>
+<thead>
+<tr>
+<th>沙箱方案</th>
+<th>启动延迟</th>
+<th>隔离安全级别</th>
+<th>典型特征与选型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Docker 容器</strong></td>
+<td>1–3 秒</td>
+<td>中（共享宿主 Kernel）</td>
+<td>生态成熟但存在内核逃逸风险</td>
+</tr>
+<tr>
+<td><strong>Firecracker MicroVM</strong></td>
+<td>&lt; 5 毫秒</td>
+<td>极高（KVM 硬件虚拟化）</td>
+<td>精简 Hypervisor，适合私有化 KVM 沙箱集群</td>
+</tr>
+<tr>
+<td><strong>E2B 云沙箱</strong></td>
+<td>100–300 毫秒</td>
+<td>极高（Firecracker 底座）</td>
+<td>原生 Python/JS SDK，<code>with Sandbox()</code> 用后即焚</td>
+</tr>
+<tr>
+<td><strong>Modal Serverless</strong></td>
+<td>500–1000 毫秒</td>
+<td>高（gVisor / Container）</td>
+<td>强于高并发 Python 与 GPU 算力挂载</td>
+</tr>
+</tbody>
+</table>
+<p>沙箱运行时必须落实<strong>三零安全硬化</strong>：根目录只读挂载（<code>read_only=True</code>，仅分配有限容量 <code>/tmp</code> tmpfs 内存盘）、物理切断出站网络外联（<code>network_mode=&quot;none&quot;</code>）、剥夺全部 Linux 内核特权（<code>cap_drop=[&quot;ALL&quot;]</code>）并前置清洗宿主机敏感环境变量，执行完毕基于 <strong>Copy-on-Write（CoW）</strong> 快照瞬间回滚至纯净基线。</p>
+<h3 id="确定测试套件">确定测试套件</h3>
+<p>为支持高频零成本 CI/CD 回归测试，<strong>Agent 测试 Harness</strong> 采用 AOP 切面拦截数据库写入、支付扣款与外部通知等<strong>物理副作用（Side-Effect Mocking）</strong>，将其替换为首次录制好的静态 Observation 快照（Fixtures），同时锁定采样参数 <code>temperature=0.0</code> 与固定随机种子（<code>seed=42</code>），实现毫秒级、100% 可复现的<strong>确定性回放（Deterministic Replay）</strong>。</p>
+<p>告别主观体验调优，建立四维端到端量化指标体系：<strong>Pass@k 概率正确率</strong>、<strong>轨迹步骤效率（Trajectory Steps）</strong>、<strong>Token 与美元成本</strong>以及 <strong>Tool 选型 F1 值</strong>。其中 Pass@k 采用 HumanEval / SWE-bench 标准的组合数无偏估计以消除采样方差偏置：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Pass</mtext><mi mathvariant="normal">@</mi><mi>k</mi><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mrow><mo fence="true">(</mo><mfrac linethickness="0px"><mrow><mi>n</mi><mo>−</mo><mi>c</mi></mrow><mi>k</mi></mfrac><mo fence="true">)</mo></mrow><mrow><mo fence="true">(</mo><mfrac linethickness="0px"><mi>n</mi><mi>k</mi></mfrac><mo fence="true">)</mo></mrow></mfrac></mrow><annotation encoding="application/x-tex">\text{Pass}@k = 1 - \frac{\binom{n-c}{k}}{\binom{n}{k}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">Pass</span></span><span class="mord">@</span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.6824em;vertical-align:-1.09em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.5923em;"><span style="top:-2.26em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.7454em;"><span style="top:-2.355em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span style="top:-3.144em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.74em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8523em;"><span style="top:-2.355em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span><span style="top:-3.144em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">n</span><span class="mbin mtight">−</span><span class="mord mathnormal mtight">c</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.09em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></p>
+<p>其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 为采样总次数，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi></mrow><annotation encoding="application/x-tex">c</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">c</span></span></span></span> 为通过沙箱单测的正确次数。</p>
+<h3 id="自主重构实战">自主重构实战</h3>
+<p><strong>自主代码重构与审查多 Agent 蜂群</strong>将全课技术闭环落地：</p>
+<ol>
+<li><strong>四类微智能体分工</strong>：<code>Triage Agent</code> 解析 GitHub Issue 与慢 SQL 告警初始化状态；<code>Coder Sub-Graph</code> 结合 <code>ast_parser</code> 生成 Unified Diff 补丁；<code>Tester Agent</code> 在 E2B 无网沙箱挂载补丁运行 <code>pytest</code> 并将 <code>stderr</code> 写回状态；<code>Reviewer Agent</code> 执行 OWASP 安全审计与共识卡扣。</li>
+<li><strong>时光旅行自愈</strong>：单测失败先循环回 Coder 自我修复；若连续失败达上限（<code>retries &gt;= 3</code>），触发 <code>time_travel_rollback_node</code> 通过 <code>app.get_state_history()</code> 定位早期安全 <code>checkpoint_id</code> 物理重置并重新规划路径。</li>
+<li><strong>Trace 与 CI/CD 门控</strong>：透传 <code>trace_id</code> 接入 OpenTelemetry / LangSmith，失败路径自动录制为本地 Fixture；GitHub Actions 校验 <code>Pass@1 &gt;= 0.95</code>、轨迹步数、Token 成本与 0 个 OWASP 漏洞全部达标后自动批准并合并 PR。</li>
+</ol>
+<h3 id="架构师法则">架构师法则</h3>
+<p>驯服非确定性推理、打造强可信控制流体系需恪守<strong>八大法则</strong>：<strong>有向有环</strong>（DCG 表达循环与自愈）、<strong>显式收敛</strong>（挂载 <code>END</code> 与 <code>recursion_limit</code>）、<strong>持久快照</strong>（Postgres/Redis 原子存盘）、<strong>时光旅行</strong>（凭 <code>checkpoint_id</code> 回溯与 Fork）、<strong>蜂群隔离</strong>（Supervisor 与私有 Sub-State 防污染）、<strong>死锁熔断</strong>（动作指纹去重、乒乓检测与 Token 配额）、<strong>物理隔离</strong>（不可信代码运行于断网无特权 MicroVM 沙箱）以及<strong>确定性 Harness</strong>（副作用 Mock 回放与 Pass@k 门控）。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_07/">https://acannedfish.github.io/2026/12/18/SE3353_07/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_06/" title="应用系统体系架构-06：Agent 智能体"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-06：Agent 智能体</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_08/" title="应用系统体系架构-08：AI 系统与实战"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-08：AI 系统与实战</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_23/" title="应用系统体系架构-23：时序数据库"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-23：时序数据库</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_08/" title="应用系统体系架构-08：AI 系统与实战"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-08：AI 系统与实战</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_24/" title="应用系统体系架构-24：LSM-Tree 引擎"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-24：LSM-Tree 引擎</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_10/" title="应用系统体系架构-10：Web API 与网关"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-10：Web API 与网关</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_28/" title="应用系统体系架构-28：Apache Spark"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-28：Apache Spark</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_20/" title="应用系统体系架构-20：备份恢复与分区"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-20：备份恢复与分区</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E5%9B%BE%E5%B7%A5%E7%A8%8B"><span class="toc-text">状态图工程</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%89%E5%90%91%E6%9C%89%E7%8E%AF%E6%BC%94%E8%BF%9B"><span class="toc-text">有向有环演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%BE%E6%A0%B8%E5%BF%83%E4%B8%89%E5%8E%9F%E8%AF%AD"><span class="toc-text">图核心三原语</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9D%A1%E4%BB%B6%E8%B7%AF%E7%94%B1%E6%94%B6%E6%95%9B"><span class="toc-text">条件路由收敛</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%AD%BB%E9%94%81%E4%B8%8E%E5%BD%92%E7%BA%A6%E5%99%A8"><span class="toc-text">死锁与归约器</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%B9%E9%94%99%E4%B8%8E%E9%80%89%E5%9E%8B"><span class="toc-text">容错与选型</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8C%81%E4%B9%85%E5%8C%96%E4%B8%8E%E5%9B%9E%E6%BA%AF"><span class="toc-text">持久化与回溯</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E5%82%A8%E5%BC%95%E6%93%8E%E8%A7%A3%E8%80%A6"><span class="toc-text">存储引擎解耦</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%89%E7%BA%A7%E5%8F%A5%E6%9F%84%E9%9A%94%E7%A6%BB"><span class="toc-text">三级句柄隔离</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%89%93%E6%96%AD%E7%8A%B6%E6%80%81%E8%A6%86%E5%86%99"><span class="toc-text">打断状态覆写</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%B6%E5%85%89%E6%97%85%E8%A1%8C%E5%88%86%E5%8F%89"><span class="toc-text">时光旅行分叉</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E5%B8%83%E5%BC%8F%E8%9E%8D%E5%90%88"><span class="toc-text">分布式融合</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%A4%9A%E6%99%BA%E8%83%BD%E4%BD%93%E8%9C%82%E7%BE%A4"><span class="toc-text">多智能体蜂群</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%9C%82%E7%BE%A4%E6%8B%93%E6%89%91%E9%80%89%E5%9E%8B"><span class="toc-text">蜂群拓扑选型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E6%A0%91%E4%B8%8E%E5%AD%90%E5%9B%BE"><span class="toc-text">状态树与子图</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%A9%E8%AE%BA%E4%B8%8E%E7%86%94%E6%96%AD"><span class="toc-text">辩论与熔断</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%9A%E4%BF%A1%E6%A1%86%E6%9E%B6%E9%80%89%E5%9E%8B"><span class="toc-text">通信框架选型</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B2%99%E7%AE%B1%E4%B8%8E%E8%AF%84%E6%B5%8B"><span class="toc-text">沙箱与评测</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9A%94%E7%A6%BB%E6%B2%99%E7%AE%B1%E9%80%89%E5%9E%8B"><span class="toc-text">隔离沙箱选型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A1%AE%E5%AE%9A%E6%B5%8B%E8%AF%95%E5%A5%97%E4%BB%B6"><span class="toc-text">确定测试套件</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E4%B8%BB%E9%87%8D%E6%9E%84%E5%AE%9E%E6%88%98"><span class="toc-text">自主重构实战</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E5%B8%88%E6%B3%95%E5%88%99"><span class="toc-text">架构师法则</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

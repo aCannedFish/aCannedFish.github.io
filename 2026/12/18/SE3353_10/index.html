@@ -1,0 +1,989 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-10：Web API 与网关 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="在分布式系统中，Web API 是连接异构服务、前端单页应用（SPA）、移动端与外部合作伙伴的核心桥梁。近二十年来，Web API 经历了从 2000 年代以 XML&#x2F;WSDL 为核心的重量级 SOAP 契约时代，到 2010 年代以 JSON 与 HTTP 语义为核心的 RESTful 资源时代，再到 2020 年代云原生背景下**“对外 REST，对内 gRPC”与 API 网关集中治理**的">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-10：Web API 与网关">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_10/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="在分布式系统中，Web API 是连接异构服务、前端单页应用（SPA）、移动端与外部合作伙伴的核心桥梁。近二十年来，Web API 经历了从 2000 年代以 XML&#x2F;WSDL 为核心的重量级 SOAP 契约时代，到 2010 年代以 JSON 与 HTTP 语义为核心的 RESTful 资源时代，再到 2020 年代云原生背景下**“对外 REST，对内 gRPC”与 API 网关集中治理**的">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:10:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T00:42:29.276Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-10：Web API 与网关",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_10/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:10:00.000Z",
+  "dateModified": "2026-12-18T00:42:29.276Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_10/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-10：Web API 与网关',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-10：Web API 与网关&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-10：Web API 与网关</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:10:00.000Z" title="发表于 2026-12-18 08:10:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T00:42:29.276Z" title="更新于 2026-12-18 08:42:29">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>在分布式系统中，Web API 是连接异构服务、前端单页应用（SPA）、移动端与外部合作伙伴的核心桥梁。近二十年来，Web API 经历了从 2000 年代以 XML/WSDL 为核心的重量级 <strong>SOAP 契约时代</strong>，到 2010 年代以 JSON 与 HTTP 语义为核心的 <strong>RESTful 资源时代</strong>，再到 2020 年代云原生背景下**“对外 REST，对内 gRPC”与 API 网关集中治理**的混合架构演进。</p>
+<h2 id="服务互操作">服务互操作</h2>
+<h3 id="跨平台通信">跨平台通信</h3>
+<p>在 Web Service 诞生之前，企业级分布式集成主要依赖 CORBA、DCOM、Java RMI 等技术，普遍存在绑定特定编程语言、耦合度高且难以穿越企业防火墙等痛点。<strong>Web Service</strong> 将应用功能封装为部署在 Web 上的模块化独立组件，打破硬件、操作系统与编程语言的壁垒，实现真正的<strong>异构跨平台互操作性（Real Interoperability）</strong>（例如 Java Spring 客户端无缝调用 .NET/C# 支付网关）。其三大支柱为：</p>
+<ul>
+<li><strong>Web 协议接入</strong>：基于开放标准的 HTTP/HTTPS 协议传输，天然复用 80/443 端口穿透防火墙；</li>
+<li><strong>实现独立性</strong>：彻底解耦服务提供方与消费方的技术栈（Java、C#、C++、Python 可自由互通）；</li>
+<li><strong>自描述契约</strong>：通过强类型的 Schema 文档精确约束入参、出参与数据类型，降低跨机构 B2B 协作耦合度。</li>
+</ul>
+<h3 id="消息信封结构">消息信封结构</h3>
+<p>**SOAP（Simple Object Access Protocol）**是一种基于 XML 的消息交换协议，高度依赖 XML Namespace 消除跨系统同名标签歧义，报文通常借由 HTTP POST 传输，具备与底层传输协议（HTTP、SMTP、JMS）无关的自包含性。其信封由三大核心节点构成：</p>
+<ul>
+<li><code>&lt;env:Envelope&gt;</code>（必需）：顶层根元素，声明 <code>xmlns:env</code> 命名空间与协议边界；</li>
+<li><code>&lt;env:Header&gt;</code>（可选）：承载上下文元数据，如 WS-Security 认证凭证、分布式事务 ID 或路由指令；</li>
+<li><code>&lt;env:Body&gt;</code> 与 <code>&lt;env:Fault&gt;</code>（必需）：封装远程调用的方法名、强类型入参与返回值；若发生异常，<code>&lt;env:Body&gt;</code> 内包含 <code>&lt;env:Fault&gt;</code> 输出错误码。</li>
+</ul>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">&lt;?xml version=&#x27;1.0&#x27; encoding=&#x27;UTF-8&#x27; ?&gt;</span></span><br><span class="line"><span class="tag">&lt;<span class="name">env:Envelope</span> <span class="attr">xmlns:env</span>=<span class="string">&quot;http://schemas.xmlsoap.org/soap/envelope/&quot;</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">env:Header</span> /&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">env:Body</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">reservation</span> <span class="attr">xmlns</span>=<span class="string">&quot;http://www.titan.com/Reservation&quot;</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">customer</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;<span class="name">id</span>&gt;</span>1001<span class="tag">&lt;/<span class="name">id</span>&gt;</span></span><br><span class="line">        <span class="tag">&lt;<span class="name">name</span>&gt;</span>John Doe<span class="tag">&lt;/<span class="name">name</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;/<span class="name">customer</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">reservation</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">env:Body</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">env:Envelope</span>&gt;</span></span><br></pre></td></tr></table></figure>
+<h3 id="契约抽象层">契约抽象层</h3>
+<p><strong>WSDL（Web Services Description Language）<strong>用于为 SOAP 服务提供强类型 XML 契约描述，其核心架构思想是将</strong>抽象接口声明</strong>与<strong>具体协议绑定</strong>分层解耦。抽象层仅描述服务“能做什么”，不涉及任何传输协议与物理 URL：</p>
+<ul>
+<li><code>&lt;message&gt;</code>：定义远程调用的输入与输出载荷，由若干关联 XSD 强类型（如 <code>xsd:int</code>、<code>xsd:double</code>、<code>xsd:string</code>）的 <code>&lt;part&gt;</code> 子节点组成；</li>
+<li><code>&lt;portType&gt;</code> 与 <code>&lt;operation&gt;</code>：等价于 Java <code>interface</code> 及其方法声明，通过 <code>&lt;input&gt;</code> 与 <code>&lt;output&gt;</code> 建立同步 Request-Response 映射关系。</li>
+</ul>
+<p>例如 Java 接口 <code>String makeReservation(int cruiseID, int cabinID, int customerId, double price)</code> 在 WSDL 抽象层中映射为：</p>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">definitions</span> <span class="attr">name</span>=<span class="string">&quot;TravelAgent&quot;</span></span></span><br><span class="line"><span class="tag">  <span class="attr">xmlns</span>=<span class="string">&quot;http://schemas.xmlsoap.org/wsdl/&quot;</span></span></span><br><span class="line"><span class="tag">  <span class="attr">xmlns:xsd</span>=<span class="string">&quot;http://www.w3.org/2001/XMLSchema&quot;</span></span></span><br><span class="line"><span class="tag">  <span class="attr">xmlns:titan</span>=<span class="string">&quot;http://www.titan.com/TravelAgent&quot;</span></span></span><br><span class="line"><span class="tag">  <span class="attr">targetNamespace</span>=<span class="string">&quot;http://www.titan.com/TravelAgent&quot;</span>&gt;</span></span><br><span class="line"></span><br><span class="line">  <span class="tag">&lt;<span class="name">message</span> <span class="attr">name</span>=<span class="string">&quot;RequestMessage&quot;</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">part</span> <span class="attr">name</span>=<span class="string">&quot;cruiseId&quot;</span> <span class="attr">type</span>=<span class="string">&quot;xsd:int&quot;</span>/&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">part</span> <span class="attr">name</span>=<span class="string">&quot;cabinId&quot;</span> <span class="attr">type</span>=<span class="string">&quot;xsd:int&quot;</span>/&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">part</span> <span class="attr">name</span>=<span class="string">&quot;customerId&quot;</span> <span class="attr">type</span>=<span class="string">&quot;xsd:int&quot;</span>/&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">part</span> <span class="attr">name</span>=<span class="string">&quot;price&quot;</span> <span class="attr">type</span>=<span class="string">&quot;xsd:double&quot;</span>/&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">message</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">message</span> <span class="attr">name</span>=<span class="string">&quot;ResponseMessage&quot;</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">part</span> <span class="attr">name</span>=<span class="string">&quot;reservationId&quot;</span> <span class="attr">type</span>=<span class="string">&quot;xsd:string&quot;</span>/&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">message</span>&gt;</span></span><br><span class="line"></span><br><span class="line">  <span class="tag">&lt;<span class="name">portType</span> <span class="attr">name</span>=<span class="string">&quot;TravelAgent&quot;</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">operation</span> <span class="attr">name</span>=<span class="string">&quot;makeReservation&quot;</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">input</span> <span class="attr">message</span>=<span class="string">&quot;titan:RequestMessage&quot;</span>/&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">output</span> <span class="attr">message</span>=<span class="string">&quot;titan:ResponseMessage&quot;</span>/&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">operation</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">portType</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">definitions</span>&gt;</span></span><br></pre></td></tr></table></figure>
+<h3 id="契约绑定层">契约绑定层</h3>
+<p>WSDL 具体实现层定义了服务“如何传输”以及“在何处访问”，使同一个 <code>&lt;portType&gt;</code> 抽象接口可灵活绑定到不同环境 URL 或多种传输协议（HTTP、JMS、SMTP）而无需修改业务逻辑：</p>
+<ul>
+<li><code>&lt;binding&gt;</code>：将 <code>&lt;portType&gt;</code> 绑定至具体传输协议（如 <code>http://schemas.xmlsoap.org/soap/http</code>），并规定编码样式（<code>style=&quot;rpc&quot;</code> 或 <code>document</code>，<code>use=&quot;literal&quot;</code> 承诺报文严格遵循 Schema）；</li>
+<li><code>&lt;service&gt;</code> 与 <code>&lt;port&gt;</code>：汇总网络访问端口，通过 <code>&lt;soap:address location=&quot;...&quot;/&gt;</code> 指定物理 Endpoint URL，供客户端工具自动生成 JAX-WS / JAX-RPC Stub 代理类。</li>
+</ul>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">binding</span> <span class="attr">name</span>=<span class="string">&quot;TravelAgentBinding&quot;</span> <span class="attr">type</span>=<span class="string">&quot;titan:TravelAgent&quot;</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">soap:binding</span> <span class="attr">style</span>=<span class="string">&quot;rpc&quot;</span> <span class="attr">transport</span>=<span class="string">&quot;http://schemas.xmlsoap.org/soap/http&quot;</span>/&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">operation</span> <span class="attr">name</span>=<span class="string">&quot;makeReservation&quot;</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">soap:operation</span> <span class="attr">soapAction</span>=<span class="string">&quot;&quot;</span>/&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">input</span>&gt;</span><span class="tag">&lt;<span class="name">soap:body</span> <span class="attr">use</span>=<span class="string">&quot;literal&quot;</span> <span class="attr">namespace</span>=<span class="string">&quot;http://www.titan.com/TravelAgent&quot;</span>/&gt;</span><span class="tag">&lt;/<span class="name">input</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">output</span>&gt;</span><span class="tag">&lt;<span class="name">soap:body</span> <span class="attr">use</span>=<span class="string">&quot;literal&quot;</span> <span class="attr">namespace</span>=<span class="string">&quot;http://www.titan.com/TravelAgent&quot;</span>/&gt;</span><span class="tag">&lt;/<span class="name">output</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">operation</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">binding</span>&gt;</span></span><br><span class="line"></span><br><span class="line"><span class="tag">&lt;<span class="name">service</span> <span class="attr">name</span>=<span class="string">&quot;TravelAgentService&quot;</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">port</span> <span class="attr">name</span>=<span class="string">&quot;TravelAgentPort&quot;</span> <span class="attr">binding</span>=<span class="string">&quot;titan:TravelAgentBinding&quot;</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">soap:address</span> <span class="attr">location</span>=<span class="string">&quot;http://www.titan.com/webservices/TravelAgent&quot;</span>/&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">port</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">service</span>&gt;</span></span><br></pre></td></tr></table></figure>
+<h3 id="模式优先开发">模式优先开发</h3>
+<p>Spring WS 强烈推荐**契约优先 / 模式优先（Contract-First / Schema-First）**开发哲学：先编写稳定的 XML Schema（<code>.xsd</code>）数据契约，再通过构建插件生成 Java DTO，而非由 Java 类反向推导 WSDL。这能彻底避免 Java 属性或包重构引发的异构客户端序列化兼容破坏，并充分利用 XSD 原生的枚举（<code>xs:enumeration</code>）、正则与数值范围校验在业务入口前拦截非法报文。该契约核心思想也是现代 OpenAPI 与 gRPC（Protobuf）的先驱。</p>
+<p>在 Spring Boot 中需引入 <code>spring-boot-starter-web-services</code> 与 <code>wsdl4j</code> 依赖，并配置 <code>jaxb2-maven-plugin</code> 的 <code>xjc</code> 目标，在 <code>mvn compile</code> 阶段自动将 <code>countries.xsd</code> 编译为带 JAXB 注解的 Java DTO 类：</p>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="tag">&lt;<span class="name">plugin</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">groupId</span>&gt;</span>org.codehaus.mojo<span class="tag">&lt;/<span class="name">groupId</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">artifactId</span>&gt;</span>jaxb2-maven-plugin<span class="tag">&lt;/<span class="name">artifactId</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">version</span>&gt;</span>3.1.0<span class="tag">&lt;/<span class="name">version</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">executions</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">execution</span>&gt;</span><span class="tag">&lt;<span class="name">id</span>&gt;</span>xjc<span class="tag">&lt;/<span class="name">id</span>&gt;</span><span class="tag">&lt;<span class="name">goals</span>&gt;</span><span class="tag">&lt;<span class="name">goal</span>&gt;</span>xjc<span class="tag">&lt;/<span class="name">goal</span>&gt;</span><span class="tag">&lt;/<span class="name">goals</span>&gt;</span><span class="tag">&lt;/<span class="name">execution</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">executions</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">configuration</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;<span class="name">sources</span>&gt;</span></span><br><span class="line">      <span class="tag">&lt;<span class="name">source</span>&gt;</span>$&#123;project.basedir&#125;/src/main/resources/countries.xsd<span class="tag">&lt;/<span class="name">source</span>&gt;</span></span><br><span class="line">    <span class="tag">&lt;/<span class="name">sources</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;/<span class="name">configuration</span>&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">plugin</span>&gt;</span></span><br></pre></td></tr></table></figure>
+<h3 id="端点与动态化">端点与动态化</h3>
+<p>在 <code>countries.xsd</code> 中定义 <code>&lt;xs:element name=&quot;getCountryRequest&quot;&gt;</code> 与 <code>&lt;xs:element name=&quot;getCountryResponse&quot;&gt;</code> 后，Spring WS 通过注解驱动的端点类处理请求，无需手写底层 SAAJ XML DOM 解析代码：</p>
+<ul>
+<li><code>@Endpoint</code>：将类注册为 SOAP 处理端点（类比 Spring MVC 的 <code>@Controller</code>）；</li>
+<li><code>@PayloadRoot(namespace, localPart)</code>：依据 SOAP Body 中 XML 元素的命名空间与局部名称路由到目标方法（区别于 MVC 基于 URI 路由）；</li>
+<li><code>@RequestPayload</code> 与 <code>@ResponsePayload</code>：借助 JAXB 自动完成 XML 载荷与 Java DTO 的双向编解码。</li>
+</ul>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Endpoint</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">CountryEndpoint</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">String</span> <span class="variable">NAMESPACE_URI</span> <span class="operator">=</span> <span class="string">&quot;http://spring.io/guides/gs-producing-web-service&quot;</span>;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> CountryRepository countryRepository;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@Autowired</span></span><br><span class="line">    <span class="keyword">public</span> <span class="title function_">CountryEndpoint</span><span class="params">(CountryRepository countryRepository)</span> &#123;</span><br><span class="line">        <span class="built_in">this</span>.countryRepository = countryRepository;</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@PayloadRoot(namespace = NAMESPACE_URI, localPart = &quot;getCountryRequest&quot;)</span></span><br><span class="line">    <span class="meta">@ResponsePayload</span></span><br><span class="line">    <span class="keyword">public</span> GetCountryResponse <span class="title function_">getCountry</span><span class="params">(<span class="meta">@RequestPayload</span> GetCountryRequest request)</span> &#123;</span><br><span class="line">        <span class="type">GetCountryResponse</span> <span class="variable">response</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">GetCountryResponse</span>();</span><br><span class="line">        response.setCountry(countryRepository.findCountry(request.getName()));</span><br><span class="line">        <span class="keyword">return</span> response;</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>配置层使用 <code>@EnableWs</code> 激活 Spring WS，注册独立于 Spring MVC <code>DispatcherServlet</code> 的核心控制器 <code>MessageDispatcherServlet</code> 拦截 <code>/ws/*</code> 路径（使同一应用可共存 REST 与 SOAP 端点），并通过 <code>DefaultWsdl11Definition</code> 在运行时根据 <code>SimpleXsdSchema</code> 动态生成 WSDL 1.1 文档，避免手工维护静态 <code>.wsdl</code> 文件。开启 <code>setTransformWsdlLocations(true)</code> 可自动根据当前主机域名与端口修正 <code>&lt;soap:address&gt;</code> 物理地址。配置 Bean 名称为 <code>countries</code> 时，SOAP 入口为 <code>POST /ws</code>，动态 WSDL 访问地址为 <code>GET /ws/countries.wsdl</code>。</p>
+<h3 id="架构痛点分析">架构痛点分析</h3>
+<p>尽管 SOAP 在传统金融支付与严苛 B2B 合规场景中曾占据主导，但在移动互联网与微服务浪潮下暴露出四大瓶颈：</p>
+<ol>
+<li><strong>重度契约耦合</strong>：客户端强依赖 WSDL 与生成的 Stub 代理代码，服务端微小变更极易引发编译破坏；</li>
+<li><strong>报文臃肿与 CPU 开销大</strong>：大量命名空间与闭合标签拉低有效载荷比，XML DOM/SAX 解析耗费显著算力；</li>
+<li><em><em>WS-</em> 规范繁杂</em>*：WS-Security、WS-Addressing、WS-ReliableMessaging、UDDI 等外围规范学习与维护门槛极高；</li>
+<li><strong>重度工具链依赖</strong>：离开专用 IDE 与编译插件难以直接构造和调试报文。</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">SOAP 传统架构</th>
+<th style="text-align:left">RESTful 现代架构</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">核心范式</td>
+<td style="text-align:left">面向 RPC 过程调用</td>
+<td style="text-align:left">面向 Resource 资源抽象</td>
+</tr>
+<tr>
+<td style="text-align:left">数据载体</td>
+<td style="text-align:left">仅限 XML（带 Envelope 包装）</td>
+<td style="text-align:left">JSON（主流）/ XML / Protobuf / HTML</td>
+</tr>
+<tr>
+<td style="text-align:left">契约定义</td>
+<td style="text-align:left">WSDL（静态且冗长）</td>
+<td style="text-align:left">OpenAPI 3.0 / Swagger（自描述）</td>
+</tr>
+<tr>
+<td style="text-align:left">协议层使用</td>
+<td style="text-align:left">仅将 HTTP 当传输隧道（全量 POST）</td>
+<td style="text-align:left">深度复用 HTTP 动词、状态码与标头语义</td>
+</tr>
+<tr>
+<td style="text-align:left">客户端耦合</td>
+<td style="text-align:left">强耦合（须生成 Stub 代理类）</td>
+<td style="text-align:left">松耦合（通用 HTTP/JSON 即可调用）</td>
+</tr>
+<tr>
+<td style="text-align:left">缓存与性能</td>
+<td style="text-align:left">难以利用标准 Web 缓存</td>
+<td style="text-align:left">借助 HTTP Cache Header 轻松缓存</td>
+</tr>
+</tbody>
+</table>
+<h2 id="面向资源架构">面向资源架构</h2>
+<h3 id="核心架构约束">核心架构约束</h3>
+<p><strong>REST（REpresentational State Transfer，表述性状态转移）<strong>由 HTTP 规范核心作者 Roy Fielding 于 2000 年博士论文提出。它</strong>不是强制技术标准或协议，而是一种架构风格</strong>，核心在于摒弃“调用远程方法（如 <code>POST /getOrders.do</code>）”的 RPC 惯性，转为深度复用标准 Web 基础设施来操作抽象资源（如 <code>GET /v1/orders</code>）。Fielding 提出了 6 大核心架构约束：</p>
+<ol>
+<li><strong>客户-服务器（Client-Server）</strong>：严格分离前端 UI 交互与后端数据存储，独立演进与扩展；</li>
+<li><strong>无状态（Stateless）</strong>：服务端不保存客户端 Session 状态，每次请求必须自包含处理所需的全部上下文；</li>
+<li><strong>可缓存（Cacheable）</strong>：响应须隐式或显式标明可缓存性，充分利用浏览器与 CDN 缓存；</li>
+<li><strong>统一接口（Uniform Interface）</strong>：核心基石，包含资源标识、通过表述操作资源、自描述消息与超媒体驱动（HATEOAS）；</li>
+<li><strong>分层系统（Layered System）</strong>：客户端无需感知直连的是目标服务器还是中间网关、反向代理或 CDN；</li>
+<li><strong>按需代码（Code on Demand，可选）</strong>：服务端可临时下发可执行脚本（如 JavaScript）扩展客户端能力。</li>
+</ol>
+<h3 id="资源与表述">资源与表述</h3>
+<p>REST 架构建立在四大核心要素之上：</p>
+<ul>
+<li><strong>资源（Resource）</strong>：网络上任何可被命名的客观抽象实体（如 <code>users</code>、<code>orders</code>），不局限于单一数据库表行；</li>
+<li><strong>唯一资源标识符（URI）</strong>：仅包含名词，用于唯一寻址资源，严禁混入动作动词；</li>
+<li><strong>表述（Representation）</strong>：资源在特定时刻的具体数据形态（JSON、XML、HTML 等），客户端通过请求头 <code>Accept</code> 声明期望格式，服务端通过响应头 <code>Content-Type</code> 返回匹配表述，实现<strong>内容协商（Content Negotiation）</strong>；</li>
+<li><strong>状态转移（State Transfer）</strong>：客户端通过传输资源表述，驱动服务端业务应用在不同状态间平滑流转。</li>
+</ul>
+<h3 id="动词与幂等性">动词与幂等性</h3>
+<p>REST 将 CRUD 原子操作直接映射到标准 HTTP 动词，并与**安全性（Safe）<strong>和</strong>幂等性（Idempotent）**契约强绑定：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">HTTP 动词</th>
+<th style="text-align:left">CRUD 映射</th>
+<th style="text-align:left">操作语义说明</th>
+<th style="text-align:left">安全性</th>
+<th style="text-align:left">幂等性</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>GET</code></td>
+<td style="text-align:left">Read</td>
+<td style="text-align:left">获取资源当前表述，不修改服务端状态</td>
+<td style="text-align:left">是</td>
+<td style="text-align:left">是</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>POST</code></td>
+<td style="text-align:left">Create</td>
+<td style="text-align:left">创建新资源（由服务端派生 URI），或提交非幂等处理</td>
+<td style="text-align:left">否</td>
+<td style="text-align:left">否</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>PUT</code></td>
+<td style="text-align:left">Update</td>
+<td style="text-align:left">整体替换/更新资源（若指定 URI 不存在则创建）</td>
+<td style="text-align:left">否</td>
+<td style="text-align:left">是</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>PATCH</code></td>
+<td style="text-align:left">Partial Update</td>
+<td style="text-align:left">局部增量修改资源的部分字段（非全量覆盖）</td>
+<td style="text-align:left">否</td>
+<td style="text-align:left">条件</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>DELETE</code></td>
+<td style="text-align:left">Delete</td>
+<td style="text-align:left">销毁/删除指定 URI 对应的资源实体</td>
+<td style="text-align:left">否</td>
+<td style="text-align:left">是</td>
+</tr>
+</tbody>
+</table>
+<p><code>PUT</code> 与 <code>PATCH</code> 的关键差异在于：<code>PUT /users/42</code> 要求提交完整字段（缺省字段会被清空），而 <code>PATCH /users/42</code> 仅提交待变更字段（如 <code>&#123;&quot;email&quot;: &quot;new@sjtu.edu.cn&quot;&#125;</code>）。形式化定义如下：</p>
+<ul>
+<li><strong>安全性</strong>：无副作用，绝不修改服务端资源状态，可被浏览器与 CDN 安全缓存或预加载；</li>
+<li><strong>幂等性</strong>：满足 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>f</mi><mo stretchy="false">(</mo><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo><mo stretchy="false">)</mo><mo>=</mo><mi>f</mi><mo stretchy="false">(</mo><mi>x</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">f(f(x)) = f(x)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">))</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mclose">)</span></span></span></span>，无论执行 1 次还是因网络超时重试 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 次，服务端最终资源状态完全一致。因此 <code>PUT</code>/<code>DELETE</code> 可在网络抖动时安全自动重试，而非幂等的 <code>POST</code> 必须结合防重令牌（Idempotency Key）避免重复创建或重复扣款。</li>
+</ul>
+<h3 id="状态码与错误">状态码与错误</h3>
+<p>RESTful API 必须准确运用 HTTP 原生状态码传达处理结果，严禁在所有接口中盲目返回 <code>200 OK</code> 并在 JSON 内部隐藏错误码（该反模式会导致网关熔断、CDN 缓存与监控告警完全失灵）：</p>
+<ul>
+<li><strong>2xx 成功</strong>：<code>200 OK</code>（成功并返回表述）、<code>201 Created</code>（资源创建成功，配合 <code>Location</code> 标头指向新 URI）、<code>204 No Content</code>（执行成功但无响应体，常用于 <code>DELETE</code>）；</li>
+<li><strong>3xx 重定向与缓存</strong>：<code>304 Not Modified</code>（资源未变更，指示客户端/CDN 复用本地缓存）；</li>
+<li><strong>4xx 客户端错误</strong>：<code>400 Bad Request</code>（参数格式或校验错误）、<code>401 Unauthorized</code>（未提供身份凭证）、<code>403 Forbidden</code>（已认证但无权限）、<code>404 Not Found</code>（资源不存在）、<code>409 Conflict</code>（业务状态冲突或并发修改冲突）；</li>
+<li><strong>5xx 服务端错误</strong>：<code>500 Internal Server Error</code>（服务端未捕获内部异常）。</li>
+</ul>
+<p>现代 REST 错误响应推荐遵循 <strong>RFC 7807（Problem Details for HTTP APIs）</strong> 规范，响应头使用 <code>Content-Type: application/problem+json</code>，统一包含 <code>type</code>、<code>title</code>、<code>status</code>、<code>detail</code> 与 <code>instance</code> 字段：</p>
+<figure class="highlight json"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="punctuation">&#123;</span></span><br><span class="line">  <span class="attr">&quot;type&quot;</span><span class="punctuation">:</span> <span class="string">&quot;https://example.com/errors/user-not-found&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;title&quot;</span><span class="punctuation">:</span> <span class="string">&quot;User Resource Not Found&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;status&quot;</span><span class="punctuation">:</span> <span class="number">404</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;detail&quot;</span><span class="punctuation">:</span> <span class="string">&quot;User with ID 42 does not exist.&quot;</span><span class="punctuation">,</span></span><br><span class="line">  <span class="attr">&quot;instance&quot;</span><span class="punctuation">:</span> <span class="string">&quot;/v1/users/42&quot;</span></span><br><span class="line"><span class="punctuation">&#125;</span></span><br></pre></td></tr></table></figure>
+<h3 id="路径命名规范">路径命名规范</h3>
+<p>设计自描述的 RESTful URI 须遵循 5 大准则：</p>
+<ol>
+<li><strong>使用复数名词表示资源集合</strong>：如 <code>/users</code>、<code>/orders</code>，定位单个实体附加唯一 ID（<code>/users/42</code>）；</li>
+<li><strong>层级嵌套表达从属关系</strong>：如 <code>GET /users/42/orders</code>，建议嵌套不超过 2–3 层；</li>
+<li><strong>全小写与连字符（kebab-case）</strong>：如 <code>/order-items</code>，避免下划线或驼峰命名；</li>
+<li><strong>严格排除动作动词</strong>：用 <code>POST /v1/users</code>、<code>DELETE /v1/users/42</code> 替代 <code>POST /api/createUser</code>、<code>POST /api/deleteUser?id=42</code>；</li>
+<li><strong>过滤、分页与排序统一置于 Query 参数</strong>：如 <code>GET /v1/orders?status=PAID&amp;page=2&amp;limit=20&amp;sort=-created_at</code>。</li>
+</ol>
+<p>API 版本控制主要有三种策略：<strong>URI 路径版本化</strong>（如 <code>GET /v1/users/42</code>，简单直观，对网关路由、缓存和浏览器调试最友好，工业界首选）、<strong>自定义请求头版本化</strong>（如 <code>X-API-Version: 2.0</code>，URI 纯净但不便浏览器直接分享）以及<strong>内容协商 Media Type 版本化</strong>（如 <code>Accept: application/vnd.company.v2+json</code>，最契合纯粹 REST 理论但客户端复杂度较高）。</p>
+<h2 id="状态机实战">状态机实战</h2>
+<h3 id="超媒体状态流">超媒体状态流</h3>
+<p>Jim Webber 提出的“星巴克购咖啡”案例是 REST 领域最具代表性的长事务建模范例：无需引入复杂的两阶段提交（2PC）分布式事务，仅借由标准 HTTP 动词、状态码校验与 <strong>HATEOAS（Hypermedia As The Engine Of Application State，超媒体作为应用状态引擎，Richardson 成熟度模型 Level 3）</strong>，即可将顾客与咖啡师两端的复杂交易解耦为自描述的状态机。</p>
+<p>其核心在于客户端无需硬编码后续所有路由，服务端在响应载荷中直接注入下一步允许触发的状态迁移超链接（如 <code>&lt;next rel=&quot;...&quot; uri=&quot;...&quot;/&gt;</code>），引导客户端像在网页中点击链接一样推进业务流转。</p>
+<h3 id="创建与修改">创建与修改</h3>
+<ol>
+<li><strong>下单创建（<code>POST /order</code>）</strong>：顾客提交饮品订单，服务端创建资源后返回 <code>201 Created</code>，在 <code>Location</code> 标头中给出新派生的订单 URI（<code>/order/1234</code>），并在响应体中通过 <code>&lt;next&gt;</code> 超链接告知下一步支付接口地址：</li>
+</ol>
+<figure class="highlight xml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">HTTP/1.1 201 Created</span><br><span class="line">Location: http://starbucks.example.org/order/1234</span><br><span class="line">Content-Type: application/xml</span><br><span class="line"></span><br><span class="line"><span class="tag">&lt;<span class="name">order</span> <span class="attr">xmlns</span>=<span class="string">&quot;http://starbucks.example.org/&quot;</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">drink</span>&gt;</span>latte<span class="tag">&lt;/<span class="name">drink</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">cost</span>&gt;</span>3.00<span class="tag">&lt;/<span class="name">cost</span>&gt;</span></span><br><span class="line">  <span class="tag">&lt;<span class="name">next</span> <span class="attr">rel</span>=<span class="string">&quot;http://starbucks.example.org/payment&quot;</span></span></span><br><span class="line"><span class="tag">        <span class="attr">uri</span>=<span class="string">&quot;http://starbucks.example.com/payment/order/1234&quot;</span> /&gt;</span></span><br><span class="line"><span class="tag">&lt;/<span class="name">order</span>&gt;</span></span><br></pre></td></tr></table></figure>
+<ol start="2">
+<li><strong>修改订单与状态守卫（<code>PUT /order/1234</code>）</strong>：若咖啡师尚未接单（状态为 <code>Placed</code>），顾客提交 <code>PUT</code> 增加浓缩配料，服务端返回 <code>200 OK</code> 并更新金额；若咖啡师已接单开始制作（状态转为 <code>PREPARING</code>），服务端状态机守卫拦截并发修改，回传 <strong><code>409 Conflict</code></strong> 告知冲突。此外，客户端可在操作前发起 <code>OPTIONS /order/1234</code> 嗅探当前状态允许的动作（服务端返回 <code>Allow: GET, PUT, DELETE</code>）。</li>
+</ol>
+<h3 id="支付与取餐">支付与取餐</h3>
+<ol start="3">
+<li><strong>支付锁定（<code>PUT /payment/order/1234</code>）</strong>：顾客沿用下单响应中的超链接提交支付请求，携带 <code>Authorization: Digest ...</code> 摘要认证防重放，服务端校验后返回 <code>201 Created</code> 并将状态更新为 <code>PAID</code>。此处采用 <code>PUT</code> 而非 <code>POST</code> 正是利用其<strong>幂等性</strong>，确保网络超时重试不会触发重复扣款。</li>
+<li><strong>咖啡师轮询与取餐结案</strong>：咖啡师终端通过 <code>GET /orders/feed</code> 轮询标准 <strong>Atom Feed</strong> 待制作订单列表，并借助 <code>Expires</code> / <code>Cache-Control</code> 标头最大化利用反向代理缓存节约带宽；接单时通过 <code>PUT /order/1234</code> 将状态标记为 <code>PREPARING</code>；最终顾客取餐后，客户端发起 <code>DELETE /order/1234</code> 销毁订单资源，服务端返回 <code>200 OK</code>，完成完整交易闭环。</li>
+</ol>
+<h2 id="服务端与跨域">服务端与跨域</h2>
+<h3 id="端点注解映射">端点注解映射</h3>
+<p>Spring Boot 通过 <code>@RestController</code>（等价于 <code>@Controller</code> + <code>@ResponseBody</code>，指示方法直接返回数据而非视图）与动词快捷路由注解（<code>@GetMapping</code>、<code>@PostMapping</code>、<code>@PutMapping</code>、<code>@DeleteMapping</code>）大幅简化了 RESTful 端点开发。搭配 <strong>Java 17+ <code>record</code></strong> 定义不可变 DTO，无需编写冗长的 Getter/Setter 模板代码，Jackson 会自动完成对象与 JSON 的双向序列化：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">public</span> <span class="keyword">record</span> <span class="title class_">Greeting</span><span class="params">(<span class="type">long</span> id, String content)</span> &#123;&#125;</span><br><span class="line"></span><br><span class="line"><span class="meta">@RestController</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">GreetingController</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">static</span> <span class="keyword">final</span> <span class="type">String</span> <span class="variable">template</span> <span class="operator">=</span> <span class="string">&quot;Hello, %s!&quot;</span>;</span><br><span class="line">    <span class="keyword">private</span> <span class="keyword">final</span> <span class="type">AtomicLong</span> <span class="variable">counter</span> <span class="operator">=</span> <span class="keyword">new</span> <span class="title class_">AtomicLong</span>();</span><br><span class="line"></span><br><span class="line">    <span class="meta">@GetMapping(&quot;/greeting&quot;)</span></span><br><span class="line">    <span class="keyword">public</span> Greeting <span class="title function_">greeting</span><span class="params">(<span class="meta">@RequestParam(value = &quot;name&quot;, defaultValue = &quot;World&quot;)</span> String name)</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="keyword">new</span> <span class="title class_">Greeting</span>(counter.incrementAndGet(), String.format(template, name));</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="内容协商机制">内容协商机制</h3>
+<p>Spring Web 内部维护 <code>HttpMessageConverter</code> 转换器链（默认包含 <code>MappingJackson2HttpMessageConverter</code>）。处理请求时，框架根据客户端 <code>Accept</code> 请求头自动匹配合适的编解码器并设置响应的 <code>Content-Type</code>。只需在项目中引入 <code>jackson-dataformat-xml</code> 依赖，同一 <code>/greeting</code> 端点即可在不改动任何 Controller 代码的前提下，按 <code>Accept: application/json</code> 或 <code>Accept: application/xml</code> 动态返回 JSON 或 XML 表述。开发者也可在 <code>WebMvcConfigurer.configureContentNegotiation</code> 中自定义默认格式，或在映射注解上使用 <code>produces</code>/<code>consumes</code> 强制约束输出与输入媒体类型。</p>
+<h3 id="统一异常处理">统一异常处理</h3>
+<p>生产级 REST 服务严禁将 Service 层未捕获异常直接暴露为包含数据库表名与代码行号的 500 堆栈页面。应通过 <code>@RestControllerAdvice</code>（<code>@ControllerAdvice</code> + <code>@ResponseBody</code> 全局切面）结合 <code>@ExceptionHandler</code> 与 <code>@ResponseStatus</code>，统一拦截特定业务异常并转换为符合 RFC 7807 风格的结构化 JSON 错误响应：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@RestControllerAdvice</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">GlobalExceptionHandler</span> &#123;</span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">record</span> <span class="title class_">ErrorResponse</span><span class="params">(<span class="type">int</span> status, String error, String message, LocalDateTime timestamp)</span> &#123;&#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@ExceptionHandler(ResourceNotFoundException.class)</span></span><br><span class="line">    <span class="meta">@ResponseStatus(HttpStatus.NOT_FOUND)</span></span><br><span class="line">    <span class="keyword">public</span> ErrorResponse <span class="title function_">handleNotFound</span><span class="params">(ResourceNotFoundException ex)</span> &#123;</span><br><span class="line">        <span class="keyword">return</span> <span class="keyword">new</span> <span class="title class_">ErrorResponse</span>(</span><br><span class="line">            HttpStatus.NOT_FOUND.value(), <span class="string">&quot;Resource Not Found&quot;</span>,</span><br><span class="line">            ex.getMessage(), LocalDateTime.now()</span><br><span class="line">        );</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h3 id="契约文档自动">契约文档自动</h3>
+<p>**OpenAPI 3.0 规范（OAS，前身为 Swagger）<strong>是 REST 时代替代 WSDL 的跨语言契约标准，以 JSON/YAML 格式自描述端点路径、数据模型、状态码与安全校验规则，践行</strong>代码即契约（Code as Contract）**理念。在 Spring Boot 3 中只需引入 <code>springdoc-openapi-starter-webmvc-ui</code> 依赖，并使用 <code>@Tag</code>、<code>@Operation</code>、<code>@ApiResponses</code>、<code>@Parameter</code> 注解补充语义元数据，框架便会在运行期自动生成 <code>/v3/api-docs</code> 契约文档与交互式 Swagger UI（<code>/swagger-ui.html</code>），彻底杜绝手写文档与代码脱节，并支持自动生成多端 SDK。</p>
+<h3 id="前端消费模式">前端消费模式</h3>
+<p>在前后端分离架构下，独立部署的 React 单页应用（SPA，如运行在端口 <code>3000</code>）通过 <code>fetch()</code> 异步消费 Spring Boot 后端（端口 <code>8080</code>）提供的 JSON 数据，通常使用 <code>useState</code> 管理 <code>data</code>/<code>loading</code>/<code>error</code> 三态，在 <code>useEffect</code> 中触发请求。工程中须特别注意：<strong>原生 <code>fetch()</code> 收到 404 或 500 响应时不会自动触发 Promise Reject</strong>，必须显式判断 <code>if (!res.ok) throw new Error(...)</code> 才能进入 <code>catch</code> 分支完成容错处理。</p>
+<h3 id="同源与预检">同源与预检</h3>
+<p>浏览器安全基石<strong>同源策略（Same-Origin Policy，SOP）<strong>规定：只要请求的</strong>协议（Scheme）、域名（Host）、端口（Port）<strong>三者中有任意一项不一致（如 <code>:3000</code> 请求 <code>:8080</code>），即构成跨域，浏览器将默认拦截脚本读取响应结果（注意：跨域拦截发生在</strong>浏览器端</strong>而非服务端，请求实际已送达服务端）。</p>
+<p>**CORS（跨域资源共享）**是前后端达成信任的 W3C 标准机制。当请求包含非简单 HTTP 动词（如 <code>PUT</code>/<code>DELETE</code>）、自定义请求头（如 <code>Authorization</code>）或 <code>Content-Type: application/json</code> 时，浏览器在发送真实业务请求前，必须自动发起一次 <strong><code>OPTIONS</code> 预检请求（Preflight Request）</strong>：</p>
+<ol>
+<li><strong>预检阶段</strong>：浏览器发送 <code>OPTIONS</code>，携带 <code>Origin</code>、<code>Access-Control-Request-Method</code> 与 <code>Access-Control-Request-Headers</code>；</li>
+<li><strong>批准放行</strong>：服务端返回 <code>200 OK</code>/<code>204</code>，附带 <code>Access-Control-Allow-Origin</code>、<code>Access-Control-Allow-Methods</code>、<code>Access-Control-Allow-Headers</code> 与 <code>Access-Control-Max-Age</code>（指示浏览器缓存预检结果的秒数，避免后续每次请求产生双倍 RTT 延迟）；</li>
+<li><strong>正式请求</strong>：校验通过后，浏览器才发送真正的业务请求与 Payload。</li>
+</ol>
+<h3 id="跨域配置治理">跨域配置治理</h3>
+<p>Spring Boot 提供三种粒度的 CORS 配置方式：</p>
+<ul>
+<li><strong><code>@CrossOrigin</code> 局部注解</strong>：标注于 Controller 或方法上，适合小范围快速测试，不利于大规模项目集中治理；</li>
+<li><strong><code>WebMvcConfigurer</code> 全局配置</strong>：重写 <code>addCorsMappings</code>，统一管理路径通配符、允许方法、暴露响应头与预检缓存；</li>
+<li><strong><code>CorsFilter</code> 过滤器级别</strong>：当项目集成 Spring Security 时，安全过滤器链生效早于 Spring MVC 拦截器，<code>WebMvcConfigurer</code> 可能导致 <code>OPTIONS</code> 预检被 401 拦截，此时必须注册最高优先级的 <code>CorsFilter</code> Bean 确保预检优先放行。</li>
+</ul>
+<p>安全红线：当开启 <code>allowCredentials(true)</code> 允许跨域携带 Cookie 凭证时，W3C 规范严禁将 <code>allowedOrigins</code> 配置为泛通配符 <code>*</code>（防范 CSRF 与数据泄露），必须改用支持模式匹配的 <code>allowedOriginPatterns</code>；若前端 JavaScript 需读取自定义响应头（如 <code>X-Total-Count</code>），须通过 <code>exposedHeaders</code> 显式暴露。</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Configuration</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">CorsConfig</span> <span class="keyword">implements</span> <span class="title class_">WebMvcConfigurer</span> &#123;</span><br><span class="line">    <span class="meta">@Override</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">void</span> <span class="title function_">addCorsMappings</span><span class="params">(CorsRegistry registry)</span> &#123;</span><br><span class="line">        registry.addMapping(<span class="string">&quot;/**&quot;</span>)</span><br><span class="line">            .allowedOriginPatterns(<span class="string">&quot;http://localhost:3000&quot;</span>, <span class="string">&quot;https://*.example.com&quot;</span>)</span><br><span class="line">            .allowedMethods(<span class="string">&quot;GET&quot;</span>, <span class="string">&quot;POST&quot;</span>, <span class="string">&quot;PUT&quot;</span>, <span class="string">&quot;DELETE&quot;</span>, <span class="string">&quot;OPTIONS&quot;</span>)</span><br><span class="line">            .allowedHeaders(<span class="string">&quot;*&quot;</span>)</span><br><span class="line">            .exposedHeaders(HttpHeaders.SET_COOKIE, <span class="string">&quot;X-Total-Count&quot;</span>)</span><br><span class="line">            .allowCredentials(<span class="literal">true</span>)</span><br><span class="line">            .maxAge(<span class="number">1800</span>); <span class="comment">// 浏览器缓存预检结果 30 分钟</span></span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h2 id="权衡与网关">权衡与网关</h2>
+<h3 id="架构权衡选型">架构权衡选型</h3>
+<p>架构设计没有银弹，只有权衡。Web API（RESTful JSON/HTTP）的核心优势在于极致的跨平台通用性、契约解耦与防火墙穿透能力，最适合跨企业 B2B 对接、多端异构客户端（iOS/Android/SPA/IoT）与开放平台生态；但其代价是文本序列化体积大、CPU 解析耗时高于二进制协议、默认仅提供点对点 TLS 传输安全，因此在<strong>数据中心内部局域网每秒数十万次的高频微服务 IPC</strong> 以及<strong>单机进程内调用</strong>中并非最优选择。</p>
+<p>由此形成现代云原生架构的黄金选型决策：</p>
+<ul>
+<li><strong>公网边界 / 多端 / 开放平台</strong>：首选 <strong>RESTful API（JSON + HTTP + OpenAPI）</strong>，追求通用性与低接入成本；</li>
+<li><strong>数据中心内网高频微服务 IPC</strong>：首选 <strong>Binary RPC（gRPC + Protobuf + HTTP/2 多路复用）</strong>，降低 60% 以上序列化 CPU 损耗；</li>
+<li><strong>传统金融/医疗强合规 B2B 遗留通道</strong>：沿用 <strong>SOAP / WSDL Web Service</strong>，满足强 XML Schema 与 WS-Security 消息级加密验签。</li>
+</ul>
+<p>工业界主流采用**“对外 REST，对内 gRPC”**混合模式：外部请求经由 API 网关统一接入 REST/JSON，网关完成 SSL 卸载与协议转码（Transcoding）后，在内网 VPC 中通过 gRPC 极速转发。</p>
+<h3 id="网关架构演进">网关架构演进</h3>
+<p>若客户端直接访问内部上百个微服务端口，将引发四大架构痛点：前端强耦合内部网络拓扑，服务拆分即被迫发版；CORS 跨域策略散落各服务、标准不一；JWT 鉴权、IP 黑白名单与防刷限流等非业务横切代码重复编写；缺乏全局入口审计日志与 DDoS 防护视角。</p>
+<p>**API 网关（API Gateway）**作为分布式系统的门面模式（Facade Pattern）落地，对外仅暴露单一统一域名（如 <code>api.example.com</code>），将内部微服务完全隐藏在私有 VPC 网络中，把路由、安全、限流、跨域与监控等横切关注点统一收拢至边缘层。</p>
+<h3 id="网关核心职责">网关核心职责</h3>
+<p>现代化 API 网关承担四大核心治理职责：</p>
+<ol>
+<li><strong>智能路由与负载均衡</strong>：依据路径、标头、查询参数等断言（Predicates），结合 Nacos/Eureka 服务发现动态分发流量，支持金丝雀灰度发布；</li>
+<li><strong>边界统一安全防护</strong>：集中执行 JWT 验签、OAuth2 鉴权、CORS 治理、IP 黑白名单与 WAF（防 SQL 注入、防重放攻击），将非法流量拦截于边缘；</li>
+<li><strong>流量限流与熔断降级</strong>：基于令牌桶/漏桶按 IP 或用户维度限流，后端异常时触发熔断并返回优雅降级响应，防止微服务级联雪崩；</li>
+<li><strong>协议转换与 SSL 卸载</strong>：在网关边缘统一解密 HTTPS 证书（SSL Offloading）释放内部微服务 CPU 算力，并将外网 REST/JSON 请求自动转码为内网 HTTP/2 + gRPC/Protobuf 二进制协议。</li>
+</ol>
+<h3 id="主流网关对比">主流网关对比</h3>
+<p>当前主流 API 网关分为两大技术路线：以 <strong>Spring Cloud Gateway（SCG）</strong> 为代表的 Java 响应式生态（基于 Netty + Project Reactor，取代阻塞式 Zuul 1.x），以及以 <strong>Apache APISIX / Kong</strong> 为代表的云原生高性能路线（基于 Nginx/OpenResty C 语言引擎 + Lua 脚本 + etcd 热更新）。</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">特性维度</th>
+<th style="text-align:left">Spring Cloud Gateway</th>
+<th style="text-align:left">Apache APISIX / Kong</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">底层引擎</td>
+<td style="text-align:left">Java、Netty、Project Reactor</td>
+<td style="text-align:left">C / Nginx / OpenResty、Lua</td>
+</tr>
+<tr>
+<td style="text-align:left">吞吐与延迟</td>
+<td style="text-align:left">高（毫秒级，受 JVM GC 影响）</td>
+<td style="text-align:left">极致（微秒/亚毫秒级，单核数万 QPS）</td>
+</tr>
+<tr>
+<td style="text-align:left">生态集成</td>
+<td style="text-align:left">与 Spring Boot/Cloud、Nacos 无缝融合</td>
+<td style="text-align:left">云原生 K8s Ingress Native，多语言支持</td>
+</tr>
+<tr>
+<td style="text-align:left">动态配置</td>
+<td style="text-align:left">依赖 Nacos / Actuator 刷新</td>
+<td style="text-align:left">基于 etcd 长轮询，毫秒级热更新无需重启</td>
+</tr>
+<tr>
+<td style="text-align:left">二次开发</td>
+<td style="text-align:left">Java 编写自定义 Filter，团队门槛低</td>
+<td style="text-align:left">支持 Lua / Go / Python / Wasm 插件</td>
+</tr>
+<tr>
+<td style="text-align:left">适用场景</td>
+<td style="text-align:left">纯 Java/Spring 微服务架构团队</td>
+<td style="text-align:left">异构多语言集群、超高并发流量入口</td>
+</tr>
+</tbody>
+</table>
+<p>大型互联网企业普遍演进为**双层网关（Two-Tier Gateway）**架构：最外层南北向入口部署 Apache APISIX/Kong 抗住超高并发、执行 SSL 卸载与全局 WAF；内网东西向或部门级再由 Spring Cloud Gateway 承担复杂业务鉴权与聚合。</p>
+<h3 id="分布式限流">分布式限流</h3>
+<p>为抵御秒杀突发流量与恶意刷接口，API 网关广泛采用<strong>令牌桶（Token Bucket）算法</strong>：系统以固定速率 <code>replenishRate</code> 向容量为 <code>burstCapacity</code> 的桶中放入令牌，请求到来时消耗 1 个令牌，桶空则拒绝并返回 <strong><code>HTTP 429 Too Many Requests</code></strong>。相比严格匀速的漏桶算法，令牌桶天然容忍短时突发流量。在集群部署下，Spring Cloud Gateway 的 <code>RequestRateLimiter</code> 借助 <strong>Redis + Lua 原子脚本</strong>实现跨网关节点的无锁分布式计数（延迟 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>&lt;</mo><mn>1</mn><mtext>ms</mtext></mrow><annotation encoding="application/x-tex">&lt; 1\text{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5782em;vertical-align:-0.0391em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mord text"><span class="mord">ms</span></span></span></span></span>）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">spring:</span></span><br><span class="line">  <span class="attr">cloud:</span></span><br><span class="line">    <span class="attr">gateway:</span></span><br><span class="line">      <span class="attr">routes:</span></span><br><span class="line">        <span class="bullet">-</span> <span class="attr">id:</span> <span class="string">order_service_route</span></span><br><span class="line">          <span class="attr">uri:</span> <span class="string">lb://order-service</span></span><br><span class="line">          <span class="attr">predicates:</span></span><br><span class="line">            <span class="bullet">-</span> <span class="string">Path=/api/v1/orders/**</span></span><br><span class="line">          <span class="attr">filters:</span></span><br><span class="line">            <span class="bullet">-</span> <span class="attr">name:</span> <span class="string">RequestRateLimiter</span></span><br><span class="line">              <span class="attr">args:</span></span><br><span class="line">                <span class="attr">redis-rate-limiter.replenishRate:</span> <span class="number">100</span>  <span class="comment"># 每秒生成令牌数</span></span><br><span class="line">                <span class="attr">redis-rate-limiter.burstCapacity:</span> <span class="number">200</span>  <span class="comment"># 令牌桶最大容量</span></span><br><span class="line">                <span class="attr">key-resolver:</span> <span class="string">&quot;#&#123;@userKeyResolver&#125;&quot;</span>    <span class="comment"># 限流维度解析器</span></span><br></pre></td></tr></table></figure>
+<p>配合自定义 <code>KeyResolver</code> Bean，可优先按请求头 <code>X-User-Id</code> 实施用户级隔离限流，未登录时降级按客户端 IP 地址限流，防止单户异常流量拖垮全局集群。</p>
+<h3 id="演进与决策">演进与决策</h3>
+<p>回顾 Web API 二十年的演进脉络，技术变迁并非简单的新旧替代，而是针对不同网络边界的精细化分层治理：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">演进维度</th>
+<th style="text-align:left">2000s：SOAP 时代</th>
+<th style="text-align:left">2010s：RESTful 时代</th>
+<th style="text-align:left">2020s+：云原生混合网关时代</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">数据载体</td>
+<td style="text-align:left">XML（带 Envelope 包装）</td>
+<td style="text-align:left">JSON 文本表述</td>
+<td style="text-align:left">外网 JSON + 内网 Protobuf 二进制</td>
+</tr>
+<tr>
+<td style="text-align:left">协议语义</td>
+<td style="text-align:left">全量 POST 当传输隧道</td>
+<td style="text-align:left">HTTP 动词 + 无状态资源</td>
+<td style="text-align:left">REST + HTTP/2 多路复用 + AI SSE 流式</td>
+</tr>
+<tr>
+<td style="text-align:left">契约标准</td>
+<td style="text-align:left">WSDL / XSD 强契约</td>
+<td style="text-align:left">OpenAPI 3.0 / Swagger</td>
+<td style="text-align:left">OpenAPI 3.0（对外）+ <code>.proto</code>（对内）</td>
+</tr>
+<tr>
+<td style="text-align:left">治理形态</td>
+<td style="text-align:left">点对点直连 / ESB</td>
+<td style="text-align:left">客户端直连或单体路由</td>
+<td style="text-align:left">API 网关（南北向）+ Service Mesh（东西向）</td>
+</tr>
+</tbody>
+</table>
+<p>工程落地中需重点把握四大原则：以不可变契约（WSDL/OpenAPI）隔离异构技术栈；以面向资源状态机与准确状态码取代伪 REST；用 <code>allowedOriginPatterns</code> 与 <code>maxAge</code> 兼顾跨域安全与性能；借助 API 网关收拢路由、鉴权、限流与协议转码。延伸学习可参阅 Roy Fielding 2000 年博士论文、Spring 官方 Web Services 指南、OpenAPI 3.0 规范、RFC 7807 与 W3C CORS 标准。</p>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_10/">https://acannedfish.github.io/2026/12/18/SE3353_10/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_09/" title="应用系统体系架构-09：Java 并发编程"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-09：Java 并发编程</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_11/" title="应用系统体系架构-11：高性能通信协议"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-11：高性能通信协议</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_05/" title="应用系统体系架构-05：Skill 设计模式"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-05：Skill 设计模式</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_17/" title="应用系统体系架构-17：微服务与云原生"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-17：微服务与云原生</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_03/" title="应用系统体系架构-03：RAG 检索增强"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-03：RAG 检索增强</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_08/" title="应用系统体系架构-08：AI 系统与实战"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-08：AI 系统与实战</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_30/" title="应用系统体系架构-30：HDFS 与 HBase"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-30：HDFS 与 HBase</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_28/" title="应用系统体系架构-28：Apache Spark"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-28：Apache Spark</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9C%8D%E5%8A%A1%E4%BA%92%E6%93%8D%E4%BD%9C"><span class="toc-text">服务互操作</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%A8%E5%B9%B3%E5%8F%B0%E9%80%9A%E4%BF%A1"><span class="toc-text">跨平台通信</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B6%88%E6%81%AF%E4%BF%A1%E5%B0%81%E7%BB%93%E6%9E%84"><span class="toc-text">消息信封结构</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A5%91%E7%BA%A6%E6%8A%BD%E8%B1%A1%E5%B1%82"><span class="toc-text">契约抽象层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A5%91%E7%BA%A6%E7%BB%91%E5%AE%9A%E5%B1%82"><span class="toc-text">契约绑定层</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A8%A1%E5%BC%8F%E4%BC%98%E5%85%88%E5%BC%80%E5%8F%91"><span class="toc-text">模式优先开发</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AB%AF%E7%82%B9%E4%B8%8E%E5%8A%A8%E6%80%81%E5%8C%96"><span class="toc-text">端点与动态化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E7%97%9B%E7%82%B9%E5%88%86%E6%9E%90"><span class="toc-text">架构痛点分析</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%9D%A2%E5%90%91%E8%B5%84%E6%BA%90%E6%9E%B6%E6%9E%84"><span class="toc-text">面向资源架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E6%9E%B6%E6%9E%84%E7%BA%A6%E6%9D%9F"><span class="toc-text">核心架构约束</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B5%84%E6%BA%90%E4%B8%8E%E8%A1%A8%E8%BF%B0"><span class="toc-text">资源与表述</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8A%A8%E8%AF%8D%E4%B8%8E%E5%B9%82%E7%AD%89%E6%80%A7"><span class="toc-text">动词与幂等性</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E7%A0%81%E4%B8%8E%E9%94%99%E8%AF%AF"><span class="toc-text">状态码与错误</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84%E5%91%BD%E5%90%8D%E8%A7%84%E8%8C%83"><span class="toc-text">路径命名规范</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E6%9C%BA%E5%AE%9E%E6%88%98"><span class="toc-text">状态机实战</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B6%85%E5%AA%92%E4%BD%93%E7%8A%B6%E6%80%81%E6%B5%81"><span class="toc-text">超媒体状态流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%9B%E5%BB%BA%E4%B8%8E%E4%BF%AE%E6%94%B9"><span class="toc-text">创建与修改</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%94%AF%E4%BB%98%E4%B8%8E%E5%8F%96%E9%A4%90"><span class="toc-text">支付与取餐</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9C%8D%E5%8A%A1%E7%AB%AF%E4%B8%8E%E8%B7%A8%E5%9F%9F"><span class="toc-text">服务端与跨域</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AB%AF%E7%82%B9%E6%B3%A8%E8%A7%A3%E6%98%A0%E5%B0%84"><span class="toc-text">端点注解映射</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%85%E5%AE%B9%E5%8D%8F%E5%95%86%E6%9C%BA%E5%88%B6"><span class="toc-text">内容协商机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%9F%E4%B8%80%E5%BC%82%E5%B8%B8%E5%A4%84%E7%90%86"><span class="toc-text">统一异常处理</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A5%91%E7%BA%A6%E6%96%87%E6%A1%A3%E8%87%AA%E5%8A%A8"><span class="toc-text">契约文档自动</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%89%8D%E7%AB%AF%E6%B6%88%E8%B4%B9%E6%A8%A1%E5%BC%8F"><span class="toc-text">前端消费模式</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%8C%E6%BA%90%E4%B8%8E%E9%A2%84%E6%A3%80"><span class="toc-text">同源与预检</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%A8%E5%9F%9F%E9%85%8D%E7%BD%AE%E6%B2%BB%E7%90%86"><span class="toc-text">跨域配置治理</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9D%83%E8%A1%A1%E4%B8%8E%E7%BD%91%E5%85%B3"><span class="toc-text">权衡与网关</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9E%B6%E6%9E%84%E6%9D%83%E8%A1%A1%E9%80%89%E5%9E%8B"><span class="toc-text">架构权衡选型</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BD%91%E5%85%B3%E6%9E%B6%E6%9E%84%E6%BC%94%E8%BF%9B"><span class="toc-text">网关架构演进</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BD%91%E5%85%B3%E6%A0%B8%E5%BF%83%E8%81%8C%E8%B4%A3"><span class="toc-text">网关核心职责</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%BB%E6%B5%81%E7%BD%91%E5%85%B3%E5%AF%B9%E6%AF%94"><span class="toc-text">主流网关对比</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E5%B8%83%E5%BC%8F%E9%99%90%E6%B5%81"><span class="toc-text">分布式限流</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%BC%94%E8%BF%9B%E4%B8%8E%E5%86%B3%E7%AD%96"><span class="toc-text">演进与决策</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

@@ -1,0 +1,1052 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-20：备份恢复与分区 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="深入剖析 MySQL 8.0 物理表分区治理与企业级高可用灾备恢复体系，涵盖 InnoDB 原生分区与剪枝、备份分类与 RTO&#x2F;RPO 指标、mysqldump&#x2F;MySQL Shell&#x2F;XtraBackup 实战，以及基于 Binary Log 与 GTID 的任意时间点增量恢复（PITR）。 表分区机制 原生分区架构 MySQL 8.0 由 InnoDB 存储引擎原生提供表分区：逻辑上对应用透明">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-20：备份恢复与分区">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_20/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="深入剖析 MySQL 8.0 物理表分区治理与企业级高可用灾备恢复体系，涵盖 InnoDB 原生分区与剪枝、备份分类与 RTO&#x2F;RPO 指标、mysqldump&#x2F;MySQL Shell&#x2F;XtraBackup 实战，以及基于 Binary Log 与 GTID 的任意时间点增量恢复（PITR）。 表分区机制 原生分区架构 MySQL 8.0 由 InnoDB 存储引擎原生提供表分区：逻辑上对应用透明">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:20:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T01:26:51.494Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-20：备份恢复与分区",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_20/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:20:00.000Z",
+  "dateModified": "2026-12-18T01:26:51.494Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_20/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-20：备份恢复与分区',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-20：备份恢复与分区&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-20：备份恢复与分区</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:20:00.000Z" title="发表于 2026-12-18 08:20:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T01:26:51.494Z" title="更新于 2026-12-18 09:26:51">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>深入剖析 MySQL 8.0 物理表分区治理与企业级高可用灾备恢复体系，涵盖 InnoDB 原生分区与剪枝、备份分类与 RTO/RPO 指标、<code>mysqldump</code>/MySQL Shell/XtraBackup 实战，以及基于 Binary Log 与 GTID 的任意时间点增量恢复（PITR）。</p>
+<h2 id="表分区机制">表分区机制</h2>
+<h3 id="原生分区架构">原生分区架构</h3>
+<p>MySQL 8.0 由 <strong>InnoDB 存储引擎原生提供表分区</strong>：逻辑上对应用透明仍表现为单表，物理层面按分区函数拆分为多个独立 <code>.ibd</code> 表空间文件（如 <code>orders#p#p0.ibd</code>、<code>orders#p#p1.ibd</code>）。MySQL 8.0 仅支持<strong>水平分区</strong>（按行拆分），不支持垂直分区（按列拆分）。</p>
+<p>表分区具备四大物理优势：</p>
+<ul>
+<li><strong>突破单盘容量上限</strong>：可将不同分区挂载至不同物理磁盘阵列。</li>
+<li><strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 毫秒级旧数据清理</strong>：<code>ALTER TABLE t DROP PARTITION p0</code> 直接解绑 OS 物理文件，消除 <code>DELETE</code> 带来的 Undo 暴胀与锁阻塞。</li>
+<li><strong>分区剪枝（Partition Pruning）</strong>：优化器依据 <code>WHERE</code> 中的分区键条件，在扫描前直接排除无关分区文件。</li>
+<li><strong>显式分区选择</strong>：支持在 <code>SELECT</code>、<code>INSERT</code>、<code>UPDATE</code>、<code>DELETE</code>、<code>REPLACE</code>、<code>LOAD DATA</code> 中通过 <code>PARTITION (p0, p1)</code> 显式限定操作范围。</li>
+</ul>
+<p>通过 <code>EXPLAIN</code> 查看 <code>partitions</code> 列可验证剪枝效果。需警惕<strong>剪枝失效陷阱</strong>：对分区键套用复杂非单调函数（如 <code>WHERE YEAR(created_at) = 2024</code>）或隐式类型转换会导致优化器无法推算边界，退化为全分区扫描。</p>
+<h3 id="范围列表分区">范围列表分区</h3>
+<p><strong>RANGE 与 RANGE COLUMNS</strong> 按连续不重叠的区间划分数据（<code>VALUES LESS THAN</code>，边界必须严格递增，可用 <code>MAXVALUE</code> 兜底防止 Error 1526）。标准 <code>RANGE</code> 要求表达式返回整数或 <code>NULL</code>；<code>RANGE COLUMNS</code> 直接引用原列（不接受表达式），原生支持整数、<code>DATE</code>/<code>DATETIME</code>、字符串及多列元组字典序比对，可避免套用 <code>YEAR()</code> 破坏剪枝：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> members (joined <span class="type">DATE</span> <span class="keyword">NOT NULL</span>)</span><br><span class="line"><span class="keyword">PARTITION</span> <span class="keyword">BY</span> <span class="keyword">RANGE</span> COLUMNS (joined) (</span><br><span class="line">  <span class="keyword">PARTITION</span> p0 <span class="keyword">VALUES</span> LESS THAN (<span class="string">&#x27;1960-01-01&#x27;</span>),</span><br><span class="line">  <span class="keyword">PARTITION</span> p1 <span class="keyword">VALUES</span> LESS THAN (<span class="string">&#x27;1980-01-01&#x27;</span>),</span><br><span class="line">  <span class="keyword">PARTITION</span> p2 <span class="keyword">VALUES</span> LESS THAN (MAXVALUE)</span><br><span class="line">);</span><br></pre></td></tr></table></figure>
+<p><strong>LIST 与 LIST COLUMNS</strong> 按离散值集合（<code>VALUES IN (...)</code>）划分数据，适合按区域、城市或状态码隔离。LIST 分区<strong>没有 <code>MAXVALUE</code> 兜底</strong>，插入未定义值会直接抛出 <code>Error 1526: Table has no partition for value</code>（使用 <code>INSERT IGNORE</code> 则静默丢弃）。<code>LIST COLUMNS</code> 同样支持直接匹配字符串与日期：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> customers (city <span class="type">VARCHAR</span>(<span class="number">15</span>) <span class="keyword">NOT NULL</span>)</span><br><span class="line"><span class="keyword">PARTITION</span> <span class="keyword">BY</span> LIST COLUMNS (city) (</span><br><span class="line">  <span class="keyword">PARTITION</span> pRegion_1 <span class="keyword">VALUES</span> <span class="keyword">IN</span> (<span class="string">&#x27;Shanghai&#x27;</span>, <span class="string">&#x27;Hangzhou&#x27;</span>, <span class="string">&#x27;Suzhou&#x27;</span>),</span><br><span class="line">  <span class="keyword">PARTITION</span> pRegion_2 <span class="keyword">VALUES</span> <span class="keyword">IN</span> (<span class="string">&#x27;Beijing&#x27;</span>, <span class="string">&#x27;Tianjin&#x27;</span>, <span class="string">&#x27;Shijiazhuang&#x27;</span>)</span><br><span class="line">);</span><br></pre></td></tr></table></figure>
+<h3 id="哈希与键分区">哈希与键分区</h3>
+<ul>
+<li><strong>常规 <code>HASH</code></strong>：基于用户表达式取模 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Partition ID</mtext><mo>=</mo><mi mathvariant="normal">∣</mi><mtext>expr</mtext><mi mathvariant="normal">∣</mi><mspace></mspace><mspace width="0.4444em"/><mo stretchy="false">(</mo><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">d</mi></mrow><mspace width="0.3333em"/><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Partition ID} = |\text{expr}| \pmod N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">Partition ID</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∣</span><span class="mord text"><span class="mord">expr</span></span><span class="mord">∣</span><span class="mspace allowbreak"></span><span class="mspace" style="margin-right:0.4444em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord"><span class="mord mathrm">mod</span></span></span><span class="mspace" style="margin-right:0.3333em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span>，数据分布均匀，但增减分区时几乎全表数据需重散列迁移。</li>
+<li><strong>线性 <code>LINEAR HASH</code></strong>：采用 2 的幂次方位运算——先取 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><msup><mn>2</mn><mrow><mo stretchy="false">⌈</mo><msub><mrow><mi>log</mi><mo>⁡</mo></mrow><mn>2</mn></msub><mo stretchy="false">(</mo><mtext>num</mtext><mo stretchy="false">)</mo><mo stretchy="false">⌉</mo></mrow></msup></mrow><annotation encoding="application/x-tex">V = 2^{\lceil \log_2(\text{num}) \rceil}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.888em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.888em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mopen mtight">⌈</span><span class="mop mtight"><span class="mop mtight"><span class="mtight">l</span><span class="mtight">o</span><span class="mtight" style="margin-right:0.01389em;">g</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1944em;"><span style="top:-2.2341em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2659em;"><span></span></span></span></span></span></span><span class="mopen mtight">(</span><span class="mord text mtight"><span class="mord mtight">num</span></span><span class="mclose mtight">)⌉</span></span></span></span></span></span></span></span></span></span></span></span>，算 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mi>F</mi><mo stretchy="false">(</mo><mtext>col</mtext><mo stretchy="false">)</mo><mtext> </mtext><mi mathvariant="normal">&amp;</mi><mtext> </mtext><mo stretchy="false">(</mo><mi>V</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">N = F(\text{col}) \ \&amp; \ (V - 1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">F</span><span class="mopen">(</span><span class="mord text"><span class="mord">col</span></span><span class="mclose">)</span><span class="mspace"> </span><span class="mord">&amp;</span><span class="mspace"> </span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span>，若 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>≥</mo><mtext>num</mtext></mrow><annotation encoding="application/x-tex">N \ge \text{num}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8193em;vertical-align:-0.136em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord text"><span class="mord">num</span></span></span></span></span> 则令 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mi>V</mi><mi mathvariant="normal">/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">V = V/2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mord">/2</span></span></span></span> 重算 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi><mo>=</mo><mi>N</mi><mtext> </mtext><mi mathvariant="normal">&amp;</mi><mtext> </mtext><mo stretchy="false">(</mo><mi>V</mi><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">N = N \ \&amp; \ (V - 1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mspace"> </span><span class="mord">&amp;</span><span class="mspace"> </span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span></span></span></span>。例如 <code>num = 6</code>（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi><mo>=</mo><mn>8</mn></mrow><annotation encoding="application/x-tex">V = 8</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span></span></span></span>）时，<code>2003 &amp; 7 = 3</code> 入 <code>#3</code>，<code>1998 &amp; 7 = 6 &gt;= 6</code> 重算 <code>6 &amp; 3 = 2</code> 入 <code>#2</code>。扩缩容时仅相邻分区需迁移，但分布均匀度略逊于取模。</li>
+<li><strong><code>KEY</code> 与 <code>LINEAR KEY</code></strong>：哈希函数由 MySQL 内核提供（基于内置 MD5），支持所有非 <code>TEXT</code>/<code>BLOB</code> 类型。省略列名 <code>PARTITION BY KEY()</code> 时默认取主键（无主键则取非空唯一键）；显式指定的列必须属于主键或唯一键的子集。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">哈希类型</th>
+<th style="text-align:left">哈希算法</th>
+<th style="text-align:left">支持列类型</th>
+<th style="text-align:left">扩缩容重排代价</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>HASH</code></td>
+<td style="text-align:left">用户表达式取模</td>
+<td style="text-align:left">仅整数/整数函数</td>
+<td style="text-align:left">高（全表重排）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>LINEAR HASH</code></td>
+<td style="text-align:left">用户表达式 + <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">2^n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6644em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span></span></span></span></span></span></span></span> 位运算</td>
+<td style="text-align:left">仅整数/整数函数</td>
+<td style="text-align:left">低（仅相邻分区迁移）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>KEY</code></td>
+<td style="text-align:left">内核 MD5 哈希</td>
+<td style="text-align:left">非 <code>TEXT</code>/<code>BLOB</code> 类型</td>
+<td style="text-align:left">高（全表重排）</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>LINEAR KEY</code></td>
+<td style="text-align:left">内核哈希 + <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mi>n</mi></msup></mrow><annotation encoding="application/x-tex">2^n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6644em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6644em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">n</span></span></span></span></span></span></span></span></span></span></span> 位运算</td>
+<td style="text-align:left">非 <code>TEXT</code>/<code>BLOB</code> 类型</td>
+<td style="text-align:left">低（仅相邻分区迁移）</td>
+</tr>
+</tbody>
+</table>
+<h3 id="复合子分区">复合子分区</h3>
+<p>子分区（Subpartitioning）对一级主分区进行二次物理拆分，物理表空间文件数为乘法关系：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Total Physical Tablespaces</mtext><mo>=</mo><msub><mi>N</mi><mtext>Primary Partitions</mtext></msub><mo>×</mo><msub><mi>M</mi><mtext>Subpartitions</mtext></msub></mrow><annotation encoding="application/x-tex">\text{Total Physical Tablespaces} = N_{\text{Primary Partitions}} \times M_{\text{Subpartitions}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Total Physical Tablespaces</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Primary Partitions</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10903em;">M</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Subpartitions</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span></span></p>
+<p>MySQL 8.0 规定一级主分区仅限 <code>RANGE</code>/<code>LIST</code>（含 <code>COLUMNS</code>），二级子分区仅限 <code>HASH</code>/<code>KEY</code>（含 <code>LINEAR</code>）。每个主分区下的子分区数量必须完全一致；若采用显式 <code>SUBPARTITION</code> 命名（如绑定不同磁盘路径），则必须为所有主分区显式定义。同时带主/子分区键查询可触发双重剪枝。</p>
+<h3 id="空值主键限制">空值主键限制</h3>
+<p>不同分区类型对 <code>NULL</code> 值的物理路由规则差异显著，生产设计应尽量将分区列声明为 <code>NOT NULL</code>：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">分区类型</th>
+<th style="text-align:left"><code>NULL</code> 求值与路由</th>
+<th style="text-align:left">容错机制</th>
+<th style="text-align:left">运维隐患</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>RANGE</code></td>
+<td style="text-align:left">视为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>−</mo><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">-\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">∞</span></span></span></span>，归入最低端分区 <code>p0</code></td>
+<td style="text-align:left">自动写入 <code>p0</code></td>
+<td style="text-align:left"><code>DROP PARTITION p0</code> 会静默抹除所有 <code>NULL</code> 行</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>LIST</code></td>
+<td style="text-align:left">严格匹配 <code>VALUES IN (..., NULL)</code></td>
+<td style="text-align:left">未列出直接抛 Error 1526</td>
+<td style="text-align:left">插入未定义 <code>NULL</code> 中断事务</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>HASH</code> / <code>KEY</code></td>
+<td style="text-align:left">表达式/哈希强制估值为 <code>0</code>，入 <code>p0</code></td>
+<td style="text-align:left">自动写入 <code>p0</code></td>
+<td style="text-align:left">大量 <code>NULL</code> 导致 <code>p0</code> 数据偏斜</td>
+</tr>
+</tbody>
+</table>
+<p>分区表存在一条内核级<strong>主键/唯一键子集铁律</strong>：表上每一个唯一键（含主键）都必须包含分区函数的全部列，否则建表直接报 <code>ERROR 1503</code>：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">∀</mi><mtext>Unique Key </mtext><mi>U</mi><mo separator="true">,</mo><mspace width="1em"/><mtext>Columns</mtext><mo stretchy="false">(</mo><mtext>Partitioning Key</mtext><mo stretchy="false">)</mo><mo>⊆</mo><mtext>Columns</mtext><mo stretchy="false">(</mo><mi>U</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\forall \text{Unique Key } U, \quad \text{Columns}(\text{Partitioning Key}) \subseteq \text{Columns}(U)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">∀</span><span class="mord text"><span class="mord">Unique Key </span></span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">Columns</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">Partitioning Key</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⊆</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Columns</span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mclose">)</span></span></span></span></span></p>
+<p>原因在于 InnoDB 分区仅有本地索引、无全局索引；若唯一键不含分区键，每次 <code>INSERT</code> 必须跨全部 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 个 <code>.ibd</code> 文件扫描查重，锁开销达 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span>。若业务要求按 <code>created_at</code> 分区同时保证 <code>order_sn</code> 全局唯一，需将主键改为复合主键 <code>PRIMARY KEY (id, created_at)</code>，并在应用层通过雪花 ID、Redis 分布式锁或全局二级映射表实现单列防重。</p>
+<h3 id="分区运维清理">分区运维清理</h3>
+<ul>
+<li><strong>结构调整</strong>：<code>RANGE</code>/<code>LIST</code> 使用 <code>REORGANIZE PARTITION</code> 无损拆分或合并相邻分区；<code>HASH</code>/<code>KEY</code> 不能 <code>DROP PARTITION</code>，需用 <code>COALESCE PARTITION N</code> 收缩或 <code>ADD PARTITION PARTITIONS M</code> 扩容。</li>
+<li><strong>零拷贝交换</strong>：<code>ALTER TABLE e EXCHANGE PARTITION p0 WITH TABLE e2 [WITHOUT VALIDATION];</code> 仅交换数据字典指针，毫秒级完成分区与普通非分区表对调。前提条件包括：目标表为非分区、非临时普通表；列、索引及 <code>ROW_FORMAT</code> 完全一致；目标表无外键；数据满足分区边界（或跳过校验）。</li>
+<li><strong>时序 TTL 治理</strong>：对海量日志表执行 <code>DELETE</code> 会产生 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span> 的 Undo/Redo 写放大与 <code>DATA_FREE</code> 物理空洞且磁盘不缩容。按天/月建立 <code>RANGE COLUMNS(created_at)</code> 分区后，结合存储过程与 <strong>Event Scheduler</strong> 每日定时 <code>ADD PARTITION</code> 预建明日分区并 <code>DROP PARTITION</code> 毫秒级解绑过期 <code>.ibd</code> 文件，实现零写放大的空间瞬时回收。</li>
+</ul>
+<h2 id="备份与策略">备份与策略</h2>
+<h3 id="物理逻辑备份">物理逻辑备份</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">评估维度</th>
+<th style="text-align:left">物理备份（Raw）</th>
+<th style="text-align:left">逻辑备份（SQL / Text）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">原理与代表工具</td>
+<td style="text-align:left">直接拷贝 <code>.ibd</code> 与日志（MEB、XtraBackup、LVM/ZFS）</td>
+<td style="text-align:left">导出 DDL/DML 或文本（<code>mysqldump</code>、MySQL Shell、<code>OUTFILE</code>）</td>
+</tr>
+<tr>
+<td style="text-align:left">备份与恢复速度</td>
+<td style="text-align:left">极快（受磁盘 I/O 限制，恢复免重建 B+Tree）</td>
+<td style="text-align:left">较慢（需序列化 SQL 与重建索引）</td>
+</tr>
+<tr>
+<td style="text-align:left">跨平台/版本兼容</td>
+<td style="text-align:left">差（依赖相同 OS 与 InnoDB 格式）</td>
+<td style="text-align:left">极佳（跨架构/大版本无缝迁移）</td>
+</tr>
+<tr>
+<td style="text-align:left">体积与可读性</td>
+<td style="text-align:left">较大（含页空洞），二进制不可读</td>
+<td style="text-align:left">较小，文本可读可编辑</td>
+</tr>
+<tr>
+<td style="text-align:left">控制粒度</td>
+<td style="text-align:left">实例或表空间级</td>
+<td style="text-align:left">单表、单列甚至指定条件行</td>
+</tr>
+</tbody>
+</table>
+<h3 id="热温冷备份">热温冷备份</h3>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">备份模式</th>
+<th style="text-align:left">读请求</th>
+<th style="text-align:left">写请求</th>
+<th style="text-align:left">可用性影响与机制</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">在线热备（Hot）</td>
+<td style="text-align:left">无阻断</td>
+<td style="text-align:left">无阻断</td>
+<td style="text-align:left">零影响，依赖 MVCC 快照或 Redo 日志追平</td>
+</tr>
+<tr>
+<td style="text-align:left">在线温备（Warm）</td>
+<td style="text-align:left">无阻断</td>
+<td style="text-align:left">阻塞</td>
+<td style="text-align:left">施加 <code>FLUSH TABLES WITH READ LOCK</code>，写服务暂停</td>
+</tr>
+<tr>
+<td style="text-align:left">离线冷备（Cold）</td>
+<td style="text-align:left">拒绝</td>
+<td style="text-align:left">拒绝</td>
+<td style="text-align:left">停止 <code>mysqld</code> 直接拷贝文件，常在 Replica 从库执行</td>
+</tr>
+</tbody>
+</table>
+<p>MySQL 8.0 引入轻量级备份锁 <code>LOCK INSTANCE FOR BACKUP;</code> / <code>UNLOCK INSTANCE;</code>，允许并发 DML 全速写入，仅阻断 <code>ALTER TABLE</code> 等破坏结构的 DDL。</p>
+<h3 id="全量增量策略">全量增量策略</h3>
+<p>全量备份捕获 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>T</mi><mn>0</mn></msub></mrow><annotation encoding="application/x-tex">T_0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 基线镜像，增量备份仅记录变更（逻辑增量依赖 Binlog + <code>FLUSH LOGS</code> 切割；物理增量依赖 InnoDB 页 LSN 对比）。灾难恢复总耗时为：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>Recovery</mtext></msub><mo>=</mo><msub><mi>T</mi><mtext>Restore</mtext></msub><mo stretchy="false">(</mo><mtext>Full</mtext><mo stretchy="false">)</mo><mo>+</mo><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover><msub><mi>T</mi><mtext>Apply</mtext></msub><mo stretchy="false">(</mo><mi mathvariant="normal">Δ</mi><msub><mtext>Inc</mtext><mi>i</mi></msub><mo stretchy="false">)</mo><mo>+</mo><msub><mi>T</mi><mtext>Replay</mtext></msub><mo stretchy="false">(</mo><mtext>Binlog</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">T_{\text{Recovery}} = T_{\text{Restore}}(\text{Full}) + \sum_{i=1}^{k} T_{\text{Apply}}(\Delta \text{Inc}_i) + T_{\text{Replay}}(\text{Binlog})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Recovery</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Restore</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord text"><span class="mord">Full</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:3.1138em;vertical-align:-1.2777em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8361em;"><span style="top:-1.8723em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2777em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Apply</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord">Δ</span><span class="mord"><span class="mord text"><span class="mord">Inc</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Replay</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord text"><span class="mord">Binlog</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>增量备份降低备份开销，但拉长恢复链路。企业级灾备围绕 <strong>RTO（恢复时间目标，最大允许停机时长）</strong> 与 <strong>RPO（恢复点目标，最大允许丢失数据跨度）</strong> 制定策略，遵循 <strong>3-2-1 黄金法则</strong>（3 份副本、2 种存储介质、至少 1 份异地/云端归档）。典型周调度为：周日低峰期全量基线 + 每日物理增量/Binlog 轮转 + 7×24 实时 Binlog 流式归档（可令 RPO <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">\approx 0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>），并配置 <code>binlog_expire_logs_seconds = 604800</code>（7 天）自动过期清理。</p>
+<h3 id="卷级快照备份">卷级快照备份</h3>
+<p>LVM / ZFS / 云盘（AWS EBS、阿里云 ESSD）快照基于 <strong>写时复制（Copy-On-Write, CoW）</strong>，创建快照仅冻结指针索引，耗时 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>（秒级）、初始空间仅数 MB。标准 5 步操作流：</p>
+<ol>
+<li>数据库层刷脏并加锁：<code>FLUSH TABLES WITH READ LOCK;</code>（或 <code>LOCK INSTANCE FOR BACKUP;</code>）。</li>
+<li>操作系统秒级创建快照：<code>lvcreate -L 10G -s -n db_snap /dev/vg0/mysql_data</code>。</li>
+<li>立即解锁恢复业务写：<code>UNLOCK TABLES;</code>（锁表仅持续数秒）。</li>
+<li>挂载只读快照卷：<code>mount /dev/vg0/db_snap /mnt/snapshot</code>。</li>
+<li>后台异步打包拷贝：<code>tar -czf /remote_backup/db.tar.gz /mnt/snapshot</code>。</li>
+</ol>
+<p>若快照未完全刷脏，恢复时相当于掉电重启，InnoDB 启动会自动读取 Redo/Undo 执行<strong>崩溃一致性恢复（Crash Recovery）</strong>，保证事务一致。</p>
+<h3 id="坏表检测修复">坏表检测修复</h3>
+<p>通过 <code>CHECK TABLE t1, t2 EXTENDED;</code> 可校验数据页与索引完整性。MyISAM 支持 <code>REPAIR TABLE</code> 与离线 <code>myisamchk -r</code> 重建索引；<strong>InnoDB 不支持 <code>REPAIR TABLE</code></strong>，依赖页 CRC32 校验和与自动 Crash Recovery。</p>
+<p>当物理损坏导致 <code>mysqld</code> 启动循环崩溃时，可在 <code>my.cnf</code> 中递进设置 <code>innodb_force_recovery</code>（1~6 级）跳过故障检查强制只读启动：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">级别</th>
+<th style="text-align:left">宏定义</th>
+<th style="text-align:left">核心作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">1</td>
+<td style="text-align:left"><code>SRV_FORCE_IGNORE_CORRUPT</code></td>
+<td style="text-align:left">忽略检测到的物理坏页</td>
+</tr>
+<tr>
+<td style="text-align:left">2</td>
+<td style="text-align:left"><code>SRV_FORCE_NO_BACKGROUND</code></td>
+<td style="text-align:left">阻止后台主线程运行</td>
+</tr>
+<tr>
+<td style="text-align:left">3</td>
+<td style="text-align:left"><code>SRV_FORCE_NO_TRX_UNDO</code></td>
+<td style="text-align:left">跳过 Undo 事务回滚</td>
+</tr>
+<tr>
+<td style="text-align:left">4</td>
+<td style="text-align:left"><code>SRV_FORCE_NO_IBUF_MERGE</code></td>
+<td style="text-align:left">跳过 Change Buffer 合并</td>
+</tr>
+<tr>
+<td style="text-align:left">5</td>
+<td style="text-align:left"><code>SRV_FORCE_NO_UNDO_LOG_SCAN</code></td>
+<td style="text-align:left">不扫描 Undo 日志</td>
+</tr>
+<tr>
+<td style="text-align:left">6</td>
+<td style="text-align:left"><code>SRV_FORCE_NO_LOG_REDO</code></td>
+<td style="text-align:left">跳过 Redo 重做日志推演</td>
+</tr>
+</tbody>
+</table>
+<p>应急拯救 4 步流：配置 <code>innodb_force_recovery = 4</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 重启只读拉起 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>mysqldump --all-databases &gt; rescued_data.sql</code> 抢救导出 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 删除参数重建干净实例导入。</p>
+<h3 id="压缩加密管道">压缩加密管道</h3>
+<p>压缩可缩小 60%~80% 备份体积，需在压缩率与 CPU 吞吐间权衡：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">算法</th>
+<th style="text-align:left">压缩率</th>
+<th style="text-align:left">吞吐速度</th>
+<th style="text-align:left">生产定位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><code>gzip</code> / <code>pigz</code></td>
+<td style="text-align:left">高</td>
+<td style="text-align:left">中（CPU 占用高）</td>
+<td style="text-align:left">传统工具链</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>lz4</code></td>
+<td style="text-align:left">中</td>
+<td style="text-align:left">极快（数 GB/s）</td>
+<td style="text-align:left">极限 I/O 吞吐场景</td>
+</tr>
+<tr>
+<td style="text-align:left"><code>zstd</code></td>
+<td style="text-align:left">极高</td>
+<td style="text-align:left">极快（多线程并行）</td>
+<td style="text-align:left">MySQL Shell / 云原生首选</td>
+</tr>
+</tbody>
+</table>
+<p>归档至云端或异地的备份严禁明文落盘，必须使用 <strong>AES-256</strong> 加密并将密钥交由独立 <strong>KMS（AWS KMS / HashiCorp Vault）</strong> 托管。借助 Linux 管道流可实现零本地临时文件的端到端流式压缩加密与恢复：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment"># 流式备份 + zstd 压缩 + AES-256 加密</span></span><br><span class="line">xtrabackup --backup --stream=xbstream | zstd -cf | \</span><br><span class="line">  openssl enc -aes-256-cbc -salt -pass file:/etc/backup.key &gt; full_2026.xbstream.zst.enc</span><br><span class="line"></span><br><span class="line"><span class="comment"># 解密 + 解压 + 解包恢复</span></span><br><span class="line">openssl enc -d -aes-256-cbc -pass file:/etc/backup.key -<span class="keyword">in</span> full_2026.xbstream.zst.enc | \</span><br><span class="line">  zstd -d | xbstream -x -C /backup/target</span><br></pre></td></tr></table></figure>
+<h2 id="备份工具实战">备份工具实战</h2>
+<h3 id="并行逻辑转储">并行逻辑转储</h3>
+<p>传统 <code>mysqldump</code> 受限于单线程与单文件，百 GB 以上极慢。现代 <strong>MySQL Shell（<code>mysqlsh</code>）</strong> 提供 <code>util.dumpInstance()</code>、<code>util.dumpSchemas()</code>、<code>util.dumpTables()</code> 与 <code>util.loadDump()</code>，自动按主键将大表切分为 Chunk 文件（如 64MB）多线程并行导出，原生集成 <code>zstd</code> 压缩与 S3/OCI 对象存储直推，吞吐较 <code>mysqldump</code> 提升 10~30 倍：</p>
+<figure class="highlight javascript"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">// 16 线程全实例并行转储</span></span><br><span class="line">util.<span class="title function_">dumpInstance</span>(<span class="string">&quot;/backup/shell_dump&quot;</span>, &#123;</span><br><span class="line">  <span class="attr">threads</span>: <span class="number">16</span>, <span class="attr">chunkSizeBytes</span>: <span class="string">&quot;64M&quot;</span>, <span class="attr">compression</span>: <span class="string">&quot;zstd&quot;</span>,</span><br><span class="line">  <span class="attr">consistent</span>: <span class="literal">true</span>, <span class="attr">users</span>: <span class="literal">true</span>, <span class="attr">events</span>: <span class="literal">true</span>, <span class="attr">routines</span>: <span class="literal">true</span>,</span><br><span class="line">  <span class="attr">excludeSchemas</span>: [<span class="string">&quot;test&quot;</span>, <span class="string">&quot;tmp_db&quot;</span>], <span class="attr">showProgress</span>: <span class="literal">true</span></span><br><span class="line">&#125;);</span><br><span class="line"></span><br><span class="line"><span class="comment">// 16 线程并行加载（延迟建索引可缩短 50%+ 恢复耗时）</span></span><br><span class="line">util.<span class="title function_">loadDump</span>(<span class="string">&quot;/backup/shell_dump&quot;</span>, &#123;</span><br><span class="line">  <span class="attr">threads</span>: <span class="number">16</span>, <span class="attr">deferTableIndexes</span>: <span class="string">&quot;all&quot;</span>, <span class="attr">loadData</span>: <span class="literal">true</span></span><br><span class="line">&#125;);</span><br></pre></td></tr></table></figure>
+<p>开启 <code>deferTableIndexes: &quot;all&quot;</code> 后，导入阶段仅写裸数据页，完成后再多线程批量构建 B+Tree，彻底消除边写边维护索引的页分裂与锁竞争。</p>
+<h3 id="无锁经典转储">无锁经典转储</h3>
+<p>对 InnoDB 表使用 <code>mysqldump --single-transaction</code>，内部依次执行 <code>SET TRANSACTION ISOLATION LEVEL REPEATABLE READ</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>START TRANSACTION WITH CONSISTENT SNAPSHOT</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>SAVEPOINT sp</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>SELECT</code>，利用 MVCC 一致性快照实现<strong>零阻塞 DML 写入</strong>（注意对 MyISAM 等非事务引擎仍退化为表锁）。</p>
+<p>生产完整命令模版需配合 <code>--master-data=2</code>（8.0.26+ 可用 <code>--source-data=2</code>，在文件头以注释记录 Binlog 文件与 Position 锚点）、<code>--flush-logs</code>（切割新 Binlog）、<code>--quick</code>（按行流式拉取防客户端 OOM）、<code>--extended-insert</code>（多行打包加速）与对象开关：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">mysqldump -u root -p --single-transaction --master-data=2 --flush-logs \</span><br><span class="line">  --quick --extended-insert --max-allowed-packet=1073741824 \</span><br><span class="line">  --routines --events --triggers --default-character-set=utf8mb4 \</span><br><span class="line">  --all-databases &gt; full_dump.sql</span><br></pre></td></tr></table></figure>
+<h3 id="对象格式控制">对象格式控制</h3>
+<ul>
+<li><strong>结构/数据分离与升级校验</strong>：<code>--no-data</code> 仅导 DDL，<code>--no-create-info</code> 仅导数据。大版本升级前先导出纯 Schema + 过程/事件导入新版本，数秒内即可暴露保留字与语法兼容问题。</li>
+<li><strong>跨库还原陷阱</strong>：将 <code>db1</code> 还原至测试库 <code>db2</code> 时<strong>严禁加 <code>--databases</code></strong>，否则脚本头硬编码 <code>USE db1;</code> 会强行覆盖原库。支持 <code>mysqldump --single-transaction db1 | mysql -h server2 -u root -p db1</code> 跨机直连管道复刻。</li>
+<li><strong>存储对象与 <code>DEFINER</code> 清洗</strong>：<code>mysqldump</code> 默认包含 <code>--triggers</code>，但<strong>默认关闭 <code>--routines</code>（<code>-R</code>）与 <code>--events</code>（<code>-E</code>）</strong>，漏加会导致业务存储过程与定时任务丢失。跨环境导入若因 <code>DEFINER='root'@'localhost'</code> 缺少 <code>SUPER</code> 权限报 Error 1227/1418，可用管道 <code>sed -e 's/DEFINER=[^ ]*//g'</code> 剥离。</li>
+<li><strong>分隔文本极速加载</strong>：<code>mysqldump --tab=/var/lib/mysql-files db1</code> 生成表结构 <code>.sql</code> 与制表符数据 <code>.txt</code>（要求账号具 <code>FILE</code> 权限且目录位于 <code>secure_file_priv</code> 内）。配合 <code>SELECT ... INTO OUTFILE</code> 与 <code>LOAD DATA INFILE</code> 绕过 SQL 解析器直接流式追加，恢复速度较 SQL 重放快 10~20 倍。</li>
+</ul>
+<h3 id="备份工具选型">备份工具选型</h3>
+<p>逻辑备份三雄全景对比（&lt; 10GB 或纯 Schema 选 <code>mysqldump</code>，&gt; 100GB 或云原生迁移选 <code>MySQL Shell</code>）：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">评估维度</th>
+<th style="text-align:left"><code>mysqldump</code></th>
+<th style="text-align:left"><code>mydumper</code> / <code>myloader</code></th>
+<th style="text-align:left"><code>MySQL Shell</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">并发模型</td>
+<td style="text-align:left">单线程串行</td>
+<td style="text-align:left">多线程（C 语言）</td>
+<td style="text-align:left">多线程（C++ / JS）</td>
+</tr>
+<tr>
+<td style="text-align:left">切片粒度</td>
+<td style="text-align:left">表 / 实例级</td>
+<td style="text-align:left">表 / 行数区间</td>
+<td style="text-align:left">主键范围 Chunking（64MB）</td>
+</tr>
+<tr>
+<td style="text-align:left">压缩与云推送</td>
+<td style="text-align:left">外挂管道 <code>gzip</code></td>
+<td style="text-align:left">内置 <code>gzip</code></td>
+<td style="text-align:left">原生 <code>zstd</code> + S3/OCI 直推</td>
+</tr>
+<tr>
+<td style="text-align:left">恢复优化</td>
+<td style="text-align:left">串行极慢</td>
+<td style="text-align:left">多线程加载</td>
+<td style="text-align:left"><code>deferTableIndexes: &quot;all&quot;</code></td>
+</tr>
+</tbody>
+</table>
+<p>百 GB 至 TB 级海量库若追求分钟级极速 RTO，首选<strong>物理热备工具</strong>（开源 <strong>Percona XtraBackup</strong> 或商业 <strong>MySQL Enterprise Backup</strong>）。其核心公式为：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Consistent Image</mtext><mo>=</mo><msub><mtext>Raw Pages</mtext><mtext>Copied</mtext></msub><mo>+</mo><mtext>Apply</mtext><mo stretchy="false">(</mo><msub><mtext>Redo Log</mtext><mtext>Interval</mtext></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{Consistent Image} = \text{Raw Pages}_{\text{Copied}} + \text{Apply}(\text{Redo Log}_{\text{Interval}})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Consistent Image</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0636em;vertical-align:-0.3802em;"></span><span class="mord"><span class="mord text"><span class="mord">Raw Pages</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.242em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Copied</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3802em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Apply</span></span><span class="mopen">(</span><span class="mord"><span class="mord text"><span class="mord">Redo Log</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.242em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Interval</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>备份阶段在线异步拷贝 <code>.ibd</code> 数据页同时后台独立线程持续捕获 <code>xtrabackup_logfile</code>（不阻断 DML）；随后必须执行 <code>--prepare</code> 应用重做日志并回滚未提交事务以达成崩溃一致；最后停库执行 <code>--copy-back</code> 物理还原数据目录：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line">xtrabackup --backup --target-dir=/backup/xtra_full</span><br><span class="line">xtrabackup --prepare --target-dir=/backup/xtra_full</span><br><span class="line">systemctl stop mysqld &amp;&amp; xtrabackup --copy-back --target-dir=/backup/xtra_full</span><br></pre></td></tr></table></figure>
+<h2 id="日志与点恢复">日志与点恢复</h2>
+<h3 id="二进制日志">二进制日志</h3>
+<p>Binary Log（Server 层）与 Redo Log（InnoDB 引擎层）职责完全解耦：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">对比维度</th>
+<th style="text-align:left">Binary Log</th>
+<th style="text-align:left">Redo Log</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left">所属层级</td>
+<td style="text-align:left">MySQL Server 层（所有引擎共享）</td>
+<td style="text-align:left">InnoDB 存储引擎专有</td>
+</tr>
+<tr>
+<td style="text-align:left">记录内容</td>
+<td style="text-align:left">逻辑/行事件（Statement / Row）</td>
+<td style="text-align:left">物理/生理逻辑页修改（Page + Offset）</td>
+</tr>
+<tr>
+<td style="text-align:left">写入方式</td>
+<td style="text-align:left">追加写文件（<code>binlog.000001</code> 累加 + <code>binlog.index</code>）</td>
+<td style="text-align:left">固定大小环形覆盖写</td>
+</tr>
+<tr>
+<td style="text-align:left">核心用途</td>
+<td style="text-align:left">主从复制与 PITR 增量点恢复</td>
+<td style="text-align:left">单机崩溃恢复</td>
+</tr>
+</tbody>
+</table>
+<p>生产必须配置 <code>sync_binlog = 1</code> 借助组提交（Group Commit）保障每次事务提交 <code>fsync()</code> 落盘。Binlog 在三类时机自动轮转（Rotation）：单文件达 <code>max_binlog_size</code>（默认 1GB）、执行 <code>FLUSH LOGS;</code> 或服务重启。常用管理指令包括 <code>SHOW BINARY LOGS;</code>、<code>SHOW MASTER STATUS;</code> 与 <code>PURGE BINARY LOGS TO 'binlog.000005';</code>。</p>
+<h3 id="增量点恢复">增量点恢复</h3>
+<p>任意时间点恢复（Point-in-Time Recovery, PITR）的核心构成算式为：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>State</mtext><msub><mi>T</mi><mtext>target</mtext></msub></msub><mo>=</mo><mtext>Restore</mtext><mo stretchy="false">(</mo><msub><mtext>Full Baseline</mtext><msub><mi>T</mi><mn>0</mn></msub></msub><mo stretchy="false">)</mo><mo>+</mo><msubsup><mo>∫</mo><msub><mi>T</mi><mn>0</mn></msub><msub><mi>T</mi><mtext>target</mtext></msub></msubsup><mtext>Replay</mtext><mo stretchy="false">(</mo><mtext>Binlog Events</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{State}_{T_{\text{target}}} = \text{Restore}(\text{Full Baseline}_{T_0}) + \int_{T_0}^{T_{\text{target}}} \text{Replay}(\text{Binlog Events})
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0307em;vertical-align:-0.3473em;"></span><span class="mord"><span class="mord text"><span class="mord">State</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2963em;"><span style="top:-2.357em;margin-left:-0.1389em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">target</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2819em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.3473em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.0001em;vertical-align:-0.2501em;"></span><span class="mord text"><span class="mord">Restore</span></span><span class="mopen">(</span><span class="mord"><span class="mord text"><span class="mord">Full Baseline</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3173em;"><span style="top:-2.357em;margin-left:-0.1389em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2501em;"><span></span></span></span></span></span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.6033em;vertical-align:-1.012em;"></span><span class="mop"><span class="mop op-symbol large-op" style="margin-right:0.44445em;position:relative;top:-0.0011em;">∫</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.5912em;"><span style="top:-1.7881em;margin-left:-0.4445em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3173em;"><span style="top:-2.357em;margin-left:-0.1389em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight">0</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3.8129em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2963em;"><span style="top:-2.357em;margin-left:-0.1389em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">target</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2819em;"><span></span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.012em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">Replay</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">Binlog Events</span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>相比按时间戳（<code>--stop-datetime</code>）在同秒多事务并发下易误切，<strong>基于物理字节偏移 Position（<code>--start-position</code> / <code>--stop-position</code>）</strong> 可做到 100% 精准截断——将停止位点锁定在破坏事件发起前最后一个合法 <code>COMMIT</code>/<code>Xid</code> 的 <code>end_log_pos</code>。使用 <code>mysqlbinlog --base64-output=DECODE-ROWS -v</code> 可将 Row 格式事件解码为可读伪 SQL 定位误删语句。</p>
+<h3 id="GTID-与加密恢复">GTID 与加密恢复</h3>
+<p>开启 <code>gtid_mode = ON</code> 后，每个事务拥有全局唯一标识 <code>Source_UUID:Transaction_ID</code>，可通过 <code>--exclude-gtids</code> 直接挖除破坏事务，无需手工计算字节偏移：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Replayed GTID Set</mtext><mo>=</mo><msub><mtext>GTID</mtext><mtext>All</mtext></msub><mo>∖</mo><mo stretchy="false">{</mo><msub><mtext>GTID</mtext><mtext>Disaster</mtext></msub><mo stretchy="false">}</mo></mrow><annotation encoding="application/x-tex">\text{Replayed GTID Set} = \text{GTID}_{\text{All}} \setminus \{ \text{GTID}_{\text{Disaster}} \}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Replayed GTID Set</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord text"><span class="mord">GTID</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">All</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∖</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">{</span><span class="mord"><span class="mord text"><span class="mord">GTID</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Disaster</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">}</span></span></span></span></span></p>
+<p>向沙箱重放带 GTID 的日志时存在<strong>静默跳过陷阱</strong>：若沙箱的 <code>gtid_executed</code> 已包含相同 GTID，MySQL 会默默跳过全部 SQL 执行。必须附加 <code>--skip-gtids</code> 参数剥离所有 <code>SET @@SESSION.GTID_NEXT</code> 语句，将其转为匿名事务强制执行：</p>
+<figure class="highlight bash"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br></pre></td><td class="code"><pre><span class="line">mysqlbinlog --skip-gtids \</span><br><span class="line">  --exclude-gtids=<span class="string">&quot;3E11FA47-71CA-11E1-9E33-C80AA9429562:105&quot;</span> \</span><br><span class="line">  --database=db1 binlog.000003 binlog.000004 binlog.000005 | \</span><br><span class="line">  mysql -u root -p -h sandbox_host db1</span><br></pre></td></tr></table></figure>
+<p>若生产开启落盘加密（<code>binlog_encryption = ON</code>，采用 Keyring Master Key + 文件加密密钥 FEK 双层加密），离线本地解析会因缺少主密钥报错。应通过 <code>--read-from-remote-server</code> 搭配 <code>--ssl-mode=REQUIRED</code>，由数据库服务端在内存中在线解密后经 TLS 管道直接流式灌入沙箱，实现零密钥暴露恢复。</p>
+<h3 id="重放安全红线">重放安全红线</h3>
+<p>跨多个 Binlog 文件恢复时，<strong>严禁逐个文件分别执行 <code>mysqlbinlog logX | mysql</code></strong>。每次客户端断开都会自动销毁上一个文件创建的 <code>TEMPORARY TABLE</code> 并重置会话变量（<code>@var</code>、<code>SQL_MODE</code>、<code>FOREIGN_KEY_CHECKS</code>），导致后续文件报 <code>Table doesn't exist</code> 或外键冲突中断。必须将全部文件一次性传入单条 <code>mysqlbinlog</code> 命令建立单一连接管道，或先合并解码输出至单一 <code>.sql</code> 文件后再导入。</p>
+<h3 id="从库热备演练">从库热备演练</h3>
+<p>将重 I/O 备份任务卸载至 <strong>Replica 从库</strong>可保护主库高并发 SLA：确认 <code>Seconds_Behind_Master = 0</code> <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>STOP REPLICA SQL_THREAD;</code> 冻结重放（I/O 线程继续拉取日志） <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> 记录主库位点/GTID 并执行 <code>xtrabackup --backup --slave-info</code>（自动生成 <code>xtrabackup_slave_info</code>，新副本可配合 <code>SOURCE_AUTO_POSITION = 1</code> 自动挂载） <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> <code>START REPLICA SQL_THREAD;</code> 追平主库。</p>
+<p>面对误删表（<code>DROP TABLE</code>）等灾难，绝不在生产库原位重放，标准<strong>沙箱急救 6 步流</strong>为：① 隔离锁写并 <code>FLUSH LOGS</code> 保护日志；② 在隔离沙箱还原全量基线；③ 解码定位 <code>stop-position</code> 或坏事务 GTID；④ 单管道带 <code>--skip-gtids</code> 重放至沙箱；⑤ 校验数据并单表导出；⑥ 热补切回生产主库。</p>
+<p>未经过还原验证的备份等同于无效备份。企业应在 CI/CD 中每日自动拉起 Docker 容器导入最新备份并执行 <code>CHECK TABLE</code> 校验，并按季度开展混沌灾备演练实测真实 RTO。</p>
+<h3 id="企业灾备拓扑">企业灾备拓扑</h3>
+<p>TB 级多数据中心高可用灾备体系整合三层防线：</p>
+<ul>
+<li><strong>架构拓扑</strong>：主数据中心（DC-A）采用<strong>半同步复制</strong>同步至本地从库（实现节点宕机 RPO = 0），由从库 Backup Agent 执行 XtraBackup + <code>zstd</code> 备份至本地 SAN；同时通过异步 GTID 流同步至异地灾备中心（DC-B），并将 AES-256 加密流直推云端对象存储（开启 WORM 防勒索锁）。</li>
+<li><strong>分级响应预案</strong>：主库磁盘故障由 Orchestrator 自动切主（RPO = 0, RTO &lt; 30s）；误删表触发沙箱 6 步 PITR 单表热补（RPO = 0, RTO &lt; 30m）；机房级断电切换至异地 DC-B（RTO &lt; 5m）。</li>
+</ul>
+<h2 id="总结与思考">总结与思考</h2>
+<p>企业级存储治理与灾备可归纳为三大原则：半同步复制 + Binlog 流式归档实现 RPO = 0；全量基线 + 沙箱单连接 PITR 重放应对人为误操作；时序大表采用 <code>RANGE COLUMNS</code> + 定期 <code>DROP PARTITION</code> 实现零写放大的 TTL 清理。</p>
+<h3 id="核心思考题">核心思考题</h3>
+<ol>
+<li><strong>为什么分区表上独立 <code>UNIQUE KEY</code> 会报 Error 1503？</strong><br>
+InnoDB 分区由多个独立 <code>.ibd</code> 文件构成，仅维护本地索引而无全局索引。若唯一键不包含分区键，每次 <code>INSERT</code> 必须跨全部分区文件扫描查重，锁与 I/O 开销达 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><msub><mi>N</mi><mtext>partitions</mtext></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N_{\text{partitions}})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">partitions</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>。因此内核强制所有主键与唯一键包含分区键全部列。</li>
+<li><strong>沙箱 PITR 重放漏加 <code>--skip-gtids</code> 为何会导致数据被静默跳过？</strong><br>
+若沙箱实例的 <code>gtid_executed</code> 集合已包含待重放日志中的 GTID，MySQL 会判定对应事务已执行完毕而无声跳过所有 SQL。<code>--skip-gtids</code> 在输出阶段剥离 <code>SET @@SESSION.GTID_NEXT</code> 语句，将事务转为匿名事务强制沙箱逐条重新执行。</li>
+<li><strong>百 GB / TB 级灾备如何在 XtraBackup 与 MySQL Shell 间选型？</strong><br>
+物理热备（XtraBackup / MEB）直接拷贝数据页，RTO 最短（分钟级），适合同构环境的全实例急速容灾，但跨版本/跨平台兼容性弱且不支持单表灵活抽取；MySQL Shell 逻辑转储支持多线程主键切片、<code>zstd</code> 压缩、S3 直推与 <code>deferTableIndexes: &quot;all&quot;</code> 延迟建索引，跨平台/大版本迁移与单表级恢复灵活性极佳，两者通常分级互补使用。</li>
+</ol>
+<h3 id="参考资料">参考资料</h3>
+<ul>
+<li>MySQL 8.0 Reference Manual: <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/8.0/en/partitioning.html">Partitioning</a> &amp; <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/refman/8.0/en/point-in-time-recovery.html">Point-in-Time Recovery</a></li>
+<li>MySQL Shell 8.0 Utilities User Guide: <a target="_blank" rel="noopener" href="https://dev.mysql.com/doc/mysql-shell/8.0/en/mysql-shell-utilities-dump-instance.html">Instance Dump Utility</a></li>
+<li>Percona XtraBackup 8.0 Documentation: <a target="_blank" rel="noopener" href="https://docs.percona.com/percona-xtrabackup/8.0/">Physical Hot Backup &amp; Prepare</a></li>
+<li>Baron Schwartz, Peter Zaitsev, Vadim Tkachenko. <em>High Performance MySQL (4th ed.)</em>, Chapter 9: Backup and Recovery. O’Reilly Media, 2021.</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_20/">https://acannedfish.github.io/2026/12/18/SE3353_20/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_19/" title="应用系统体系架构-19：InnoDB 性能调优"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-19：InnoDB 性能调优</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_21/" title="应用系统体系架构-21：文档库 MongoDB"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-21：文档库 MongoDB</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_08/" title="应用系统体系架构-08：AI 系统与实战"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-08：AI 系统与实战</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_23/" title="应用系统体系架构-23：时序数据库"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-23：时序数据库</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_09/" title="应用系统体系架构-09：Java 并发编程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-09：Java 并发编程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_30/" title="应用系统体系架构-30：HDFS 与 HBase"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-30：HDFS 与 HBase</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_01/" title="应用系统体系架构-01：Prompt 工程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-01：Prompt 工程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_26/" title="应用系统体系架构-26：容器化技术"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-26：容器化技术</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%A1%A8%E5%88%86%E5%8C%BA%E6%9C%BA%E5%88%B6"><span class="toc-text">表分区机制</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%9F%E7%94%9F%E5%88%86%E5%8C%BA%E6%9E%B6%E6%9E%84"><span class="toc-text">原生分区架构</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%8C%83%E5%9B%B4%E5%88%97%E8%A1%A8%E5%88%86%E5%8C%BA"><span class="toc-text">范围列表分区</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%93%88%E5%B8%8C%E4%B8%8E%E9%94%AE%E5%88%86%E5%8C%BA"><span class="toc-text">哈希与键分区</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%8D%E5%90%88%E5%AD%90%E5%88%86%E5%8C%BA"><span class="toc-text">复合子分区</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A9%BA%E5%80%BC%E4%B8%BB%E9%94%AE%E9%99%90%E5%88%B6"><span class="toc-text">空值主键限制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E5%8C%BA%E8%BF%90%E7%BB%B4%E6%B8%85%E7%90%86"><span class="toc-text">分区运维清理</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%A4%87%E4%BB%BD%E4%B8%8E%E7%AD%96%E7%95%A5"><span class="toc-text">备份与策略</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%89%A9%E7%90%86%E9%80%BB%E8%BE%91%E5%A4%87%E4%BB%BD"><span class="toc-text">物理逻辑备份</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%83%AD%E6%B8%A9%E5%86%B7%E5%A4%87%E4%BB%BD"><span class="toc-text">热温冷备份</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%A8%E9%87%8F%E5%A2%9E%E9%87%8F%E7%AD%96%E7%95%A5"><span class="toc-text">全量增量策略</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8D%B7%E7%BA%A7%E5%BF%AB%E7%85%A7%E5%A4%87%E4%BB%BD"><span class="toc-text">卷级快照备份</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9D%8F%E8%A1%A8%E6%A3%80%E6%B5%8B%E4%BF%AE%E5%A4%8D"><span class="toc-text">坏表检测修复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%8B%E7%BC%A9%E5%8A%A0%E5%AF%86%E7%AE%A1%E9%81%93"><span class="toc-text">压缩加密管道</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%A4%87%E4%BB%BD%E5%B7%A5%E5%85%B7%E5%AE%9E%E6%88%98"><span class="toc-text">备份工具实战</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B9%B6%E8%A1%8C%E9%80%BB%E8%BE%91%E8%BD%AC%E5%82%A8"><span class="toc-text">并行逻辑转储</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%A0%E9%94%81%E7%BB%8F%E5%85%B8%E8%BD%AC%E5%82%A8"><span class="toc-text">无锁经典转储</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E6%A0%BC%E5%BC%8F%E6%8E%A7%E5%88%B6"><span class="toc-text">对象格式控制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%87%E4%BB%BD%E5%B7%A5%E5%85%B7%E9%80%89%E5%9E%8B"><span class="toc-text">备份工具选型</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%97%A5%E5%BF%97%E4%B8%8E%E7%82%B9%E6%81%A2%E5%A4%8D"><span class="toc-text">日志与点恢复</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%8C%E8%BF%9B%E5%88%B6%E6%97%A5%E5%BF%97"><span class="toc-text">二进制日志</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A2%9E%E9%87%8F%E7%82%B9%E6%81%A2%E5%A4%8D"><span class="toc-text">增量点恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#GTID-%E4%B8%8E%E5%8A%A0%E5%AF%86%E6%81%A2%E5%A4%8D"><span class="toc-text">GTID 与加密恢复</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%87%8D%E6%94%BE%E5%AE%89%E5%85%A8%E7%BA%A2%E7%BA%BF"><span class="toc-text">重放安全红线</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BB%8E%E5%BA%93%E7%83%AD%E5%A4%87%E6%BC%94%E7%BB%83"><span class="toc-text">从库热备演练</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%81%E4%B8%9A%E7%81%BE%E5%A4%87%E6%8B%93%E6%89%91"><span class="toc-text">企业灾备拓扑</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%80%BB%E7%BB%93%E4%B8%8E%E6%80%9D%E8%80%83"><span class="toc-text">总结与思考</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E6%80%9D%E8%80%83%E9%A2%98"><span class="toc-text">核心思考题</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%82%E8%80%83%E8%B5%84%E6%96%99"><span class="toc-text">参考资料</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

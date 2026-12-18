@@ -1,0 +1,1153 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>应用系统体系架构-23：时序数据库 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="时序数据特征 物理工作负载 时序数据（Time-Series Data）是按时间先后顺序排列、记录系统状态或事件变化的测量值序列，数学上形式化表示为时间序列点集合： Pi&#x3D;(ti,Ti,Fi)P_i &#x3D; (t_i, \mathbf{T}_i, \mathbf{F}_i) Pi​&#x3D;(ti​,Ti​,Fi​) 其中 tit_iti​ 为纳秒或毫秒级时间戳（Timestamp），Ti\mathbf{T}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="应用系统体系架构-23：时序数据库">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/SE3353_23/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="时序数据特征 物理工作负载 时序数据（Time-Series Data）是按时间先后顺序排列、记录系统状态或事件变化的测量值序列，数学上形式化表示为时间序列点集合： Pi&#x3D;(ti,Ti,Fi)P_i &#x3D; (t_i, \mathbf{T}_i, \mathbf{F}_i) Pi​&#x3D;(ti​,Ti​,Fi​) 其中 tit_iti​ 为纳秒或毫秒级时间戳（Timestamp），Ti\mathbf{T}">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background11.png">
+<meta property="article:published_time" content="2026-12-18T00:23:00.000Z">
+<meta property="article:modified_time" content="2026-12-18T01:10:57.768Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="SE3353">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background11.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "应用系统体系架构-23：时序数据库",
+  "url": "https://acannedfish.github.io/2026/12/18/SE3353_23/",
+  "image": "https://acannedfish.github.io/img/background11.png",
+  "datePublished": "2026-12-18T00:23:00.000Z",
+  "dateModified": "2026-12-18T01:10:57.768Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/SE3353_23/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '应用系统体系架构-23：时序数据库',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;应用系统体系架构-23：时序数据库&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">应用系统体系架构-23：时序数据库</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T00:23:00.000Z" title="发表于 2026-12-18 08:23:00">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T01:10:57.768Z" title="更新于 2026-12-18 09:10:57">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E5%BA%94%E7%94%A8%E7%B3%BB%E7%BB%9F%E4%BD%93%E7%B3%BB%E6%9E%B6%E6%9E%84/">应用系统体系架构</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="时序数据特征">时序数据特征</h2>
+<h3 id="物理工作负载">物理工作负载</h3>
+<p>时序数据（Time-Series Data）是按时间先后顺序排列、记录系统状态或事件变化的测量值序列，数学上形式化表示为时间序列点集合：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>P</mi><mi>i</mi></msub><mo>=</mo><mo stretchy="false">(</mo><msub><mi>t</mi><mi>i</mi></msub><mo separator="true">,</mo><msub><mi mathvariant="bold">T</mi><mi>i</mi></msub><mo separator="true">,</mo><msub><mi mathvariant="bold">F</mi><mi>i</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">P_i = (t_i, \mathbf{T}_i, \mathbf{F}_i)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathbf">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathbf">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></p>
+<p>其中 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>t</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">t_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7651em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">t</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 为纳秒或毫秒级时间戳（Timestamp），<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">T</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf{T}_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 为描述实体静态元数据的标签集（Tag Set，用于索引和过滤），<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi mathvariant="bold">F</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf{F}_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">F</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 为随时间动态波动的物理测量字段集（Field Set）。万物皆可度量（Instrumentation of Everything）催生了三类典型高并发场景：智能物联网（IoT/IIoT，如智能电表、风力发电机、车联网传感器每秒上报转速、温度、电压）、云原生微服务可观测性（K8s 容器 CPU、JVM 堆内存、RPC P99 延迟）以及金融量化高频交易（股票 Tick 行情、订单簿深度、外汇实时报价）。</p>
+<p>时序工作负载具备三大极端物理特征：</p>
+<ul>
+<li><strong>只追加写入（Append-Only / Write-Heavy）</strong>：95% 以上为顺序新增插入，记录客观事实快照，几乎没有单点就地更新（In-place Update）需求，写入 QPS 极高，无需复杂的行级事务锁。</li>
+<li><strong>时间相关性与近期热度（Recency Bias &amp; Lifecycle）</strong>：访问呈现极强的时间局部性，10 秒内为热数据（实时监控告警），1 天内为温数据，30 天前迅速衰减为冷数据与归档数据，具有明确的数据生命周期。</li>
+<li><strong>大范围时间窗口聚合（Range Scans &amp; Aggregations）</strong>：读查询绝大部分是按时间区间范围扫描并降采样计算（如 <code>SELECT avg(cpu) FROM metrics WHERE time &gt; NOW() - 1h</code>），极少按纳秒点查单条记录。</li>
+</ul>
+<h3 id="通用库瓶颈">通用库瓶颈</h3>
+<p>通用数据库在设计上兼顾随机读写与就地更新，在 99% 追加写、按时间范围扫描的时序负载下，原本为 Update 服务的机制反而成为致命负担：</p>
+<ul>
+<li><strong>关系型数据库（MySQL / PostgreSQL）</strong>：
+<ul>
+<li><strong>B+Tree 写放大与页分裂</strong>：每秒数十万次写入不仅更新聚簇索引，还要更新 <code>(device_id, time)</code> 二级索引；不同设备数据交叉乱序到达，引发频繁的页分裂（Page Splits）与磁盘碎片，Buffer Pool 命中率雪崩，写入吞吐断崖式下跌。</li>
+<li><strong>行存储膨胀与低压缩比</strong>：每行均包含行头元数据（如 <code>DB_TRX_ID</code>、NULL 标志位）与对齐填充，不同类型交错存放，通用算法（LZ4/Zstd）压缩比仅 2:1～3:1，PB 级历史数据在 SSD 上成本高昂。</li>
+<li><strong>数据老化清理灾难</strong>：执行 <code>DELETE FROM metrics WHERE time &lt; NOW() - 30D</code> 会产生海量 Undo/Redo 日志并锁表阻塞在线写入，且只标记逻辑空闲链表，无法直接释放物理磁盘（需 <code>OPTIMIZE TABLE</code> 重建）。</li>
+</ul>
+</li>
+<li><strong>通用 NoSQL（MongoDB / HBase）</strong>：
+<ul>
+<li><strong>MongoDB 文档膨胀</strong>：即便通过预分配桶模式（Bucketing Pattern）将一小时数据聚合为一个 BSON 文档，内存开销仍偏高，且缺乏针对时间戳与浮点数的专用差分压缩算法。</li>
+<li><strong>HBase / Cassandra 宽列开销</strong>：LSM-Tree 虽解决了高频写入，但 RowKey 往往重复拼接大量元数据字符串（如 <code>device_id_timestamp</code>），导致存储膨胀，且后台 Compaction 引发显著的 CPU 与磁盘 I/O 竞争。</li>
+</ul>
+</li>
+</ul>
+<h3 id="时序生态分类">时序生态分类</h3>
+<p>现代时序数据库主要分为三大流派：专有时序引擎（InfluxDB、QuestDB、Apache IoTDB）、关系型内核扩展（TimescaleDB、TDengine、Kdb+）以及云原生监控体系（Prometheus、VictoriaMetrics、Thanos/Cortex）。</p>
+<table>
+<thead>
+<tr>
+<th>TSDB 体系</th>
+<th>代表产品</th>
+<th>底层存储架构</th>
+<th>查询语言</th>
+<th>优势与适用场景</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>专有时序引擎</td>
+<td>InfluxDB 3.0</td>
+<td>Apache Arrow + Parquet（Rust）</td>
+<td>InfluxQL / Flux / SQL</td>
+<td>极致列式压缩、插件生态丰富，新引擎彻底消除基数上限</td>
+</tr>
+<tr>
+<td>关系扩展超表</td>
+<td>TimescaleDB</td>
+<td>PostgreSQL 存储 + Chunks 时空分区</td>
+<td>标准 SQL（支持 JOIN）</td>
+<td>需与业务关系表（用户/设备主数据）强关联分析与金融对账</td>
+</tr>
+<tr>
+<td>监控指标存储</td>
+<td>Prometheus</td>
+<td>内存 Head Block + 磁盘 Block LSM</td>
+<td>PromQL</td>
+<td>云原生 K8s 容器监控与微服务可观测性事实标准</td>
+</tr>
+<tr>
+<td>工业物联网引擎</td>
+<td>TDengine</td>
+<td>“一个设备一张表”（Super Table）</td>
+<td>类 SQL 扩展</td>
+<td>智能电网、智慧车间等单设备固定多传感器流场景</td>
+</tr>
+</tbody>
+</table>
+<h2 id="数据模型协议">数据模型协议</h2>
+<h3 id="核心元素结构">核心元素结构</h3>
+<p>以 InfluxDB 为例，其数据模型由五大核心元素构成：</p>
+<ul>
+<li><strong>Measurement</strong>：逻辑测量集合（类似关系表名，如 <code>census</code>）。</li>
+<li><strong>Tag Set</strong>：静态或低频变化的上下文元数据（如 <code>location=klamath</code>、<code>scientist=anderson</code>）。值只能为字符串，在 1.x/2.x 中自动进入 TSI 倒排索引，适合放在 <code>WHERE</code> 与 <code>GROUP BY</code> 中，过滤极快但会推高基数。</li>
+<li><strong>Field Set</strong>：随时间动态波动的物理测量数值（如 <code>bees=23</code>、<code>ants=30</code>），支持浮点、整型、布尔、字符串。不建全局索引，纯列式压缩存放，按 Field 过滤需解压后全量扫描，性能极差。</li>
+<li><strong>Timestamp</strong>：纳秒级主时间轴（如 <code>2019-08-18T00:00:00.000000000Z</code>）。</li>
+<li><strong>Series Key</strong>：引擎物理存储与内存管理的核心粒度，唯一确定一条时间序列折线：</li>
+</ul>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Series Key</mtext><mo>=</mo><mtext>Measurement</mtext><mo>+</mo><mtext>Tag Set</mtext><mo>+</mo><mtext>Field Key</mtext></mrow><annotation encoding="application/x-tex">\text{Series Key} = \text{Measurement} + \text{Tag Set} + \text{Field Key}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Series Key</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">Measurement</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Tag Set</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Field Key</span></span></span></span></span></span></p>
+<p>例如 <code>census,location=klamath,scientist=anderson bees</code>，底层引擎正是按 Series Key 分组并执行列式块压缩。</p>
+<h3 id="行协议编码">行协议编码</h3>
+<p>InfluxDB 采用极简纯文本行协议（Line Protocol）替代 JSON，消除大括号与引号等网络冗余字符。每行一条记录，以 <code>\n</code> 分隔，Tag 集与 Field 集之间、Field 集与时间戳之间必须使用<strong>单个空格</strong>严格分隔：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br></pre></td><td class="code"><pre><span class="line">&lt;measurement&gt;[,&lt;tag_key&gt;=&lt;tag_value&gt;...] &lt;field_key&gt;=&lt;field_value&gt;[,&lt;field_key&gt;=&lt;field_value&gt;...] [&lt;timestamp&gt;]</span><br></pre></td></tr></table></figure>
+<p>Field 数据类型编码规范如下：</p>
+<ul>
+<li><strong>Float</strong>：直接书写数值（默认类型，如 <code>temperature=36.5</code>）。</li>
+<li><strong>Integer</strong>：必须显式追加 <code>i</code> 后缀（如 <code>bees=23i</code>），否则按 Float 解析并引发类型冲突。</li>
+<li><strong>String</strong>：必须使用双引号包裹（如 <code>status=&quot;active&quot;</code>）。</li>
+<li><strong>Boolean</strong>：不加引号的 <code>t</code>、<code>true</code>、<code>f</code>、<code>false</code>（如 <code>is_running=t</code>）。</li>
+</ul>
+<p>生产环境严禁单条数据发起 HTTP POST，应将数千条行协议拼接后开启 Gzip 压缩批量摄取（省略时间戳时由服务端自动填充到达时间）：</p>
+<figure class="highlight http"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">POST</span> <span class="string">/api/v2/write?bucket=iot-bucket&amp;org=SJTU&amp;precision=ns</span> <span class="meta">HTTP/1.1</span></span><br><span class="line"><span class="attribute">Host</span><span class="punctuation">: </span>localhost:8086</span><br><span class="line"><span class="attribute">Authorization</span><span class="punctuation">: </span>Token &lt;YOUR_API_TOKEN&gt;</span><br><span class="line"><span class="attribute">Content-Type</span><span class="punctuation">: </span>text/plain; charset=utf-8</span><br><span class="line"><span class="attribute">Content-Encoding</span><span class="punctuation">: </span>gzip</span><br><span class="line"></span><br><span class="line"><span class="language-apache"><span class="attribute">census</span>,location=klamath,scientist=anderson bees=<span class="number">23</span>i,ants=<span class="number">30</span>i <span class="number">1566086400000000000</span></span></span><br><span class="line"><span class="language-apache"><span class="attribute">census</span>,location=portland,scientist=mullen bees=<span class="number">28</span>i,ants=<span class="number">32</span>i <span class="number">1566086760000000000</span></span></span><br><span class="line"><span class="language-apache"><span class="attribute">telemetry</span>,vin=VIN_SH001,model=Tesla_Y speed=<span class="number">85</span>.<span class="number">6</span>,soc=<span class="number">78</span>.<span class="number">2</span>,temp=<span class="number">42</span>.<span class="number">1</span> <span class="number">1566086760000000000</span></span></span><br></pre></td></tr></table></figure>
+<h3 id="基数爆炸权衡">基数爆炸权衡</h3>
+<p>序列基数（Series Cardinality）是全库所有 Measurement 下唯一 Tag 键值组合的笛卡尔积总和：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Cardinality</mtext><mo>=</mo><munder><mo>∑</mo><mtext>measurements</mtext></munder><munderover><mo>∏</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>k</mi></munderover><mi mathvariant="normal">∣</mi><msub><mtext>Unique Tag Value</mtext><mi>i</mi></msub><mi mathvariant="normal">∣</mi></mrow><annotation encoding="application/x-tex">\text{Cardinality} = \sum_{\text{measurements}} \prod_{i=1}^{k} |\text{Unique Tag Value}_i|
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Cardinality</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:3.1138em;vertical-align:-1.2777em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.05em;"><span style="top:-1.9em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">measurements</span></span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∑</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.25em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.8361em;"><span style="top:-1.8723em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mrel mtight">=</span><span class="mord mtight">1</span></span></span></span><span style="top:-3.05em;"><span class="pstrut" style="height:3.05em;"></span><span><span class="mop op-symbol large-op">∏</span></span></span><span style="top:-4.3em;margin-left:0em;"><span class="pstrut" style="height:3.05em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03148em;">k</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:1.2777em;"><span></span></span></span></span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">∣</span><span class="mord"><span class="mord text"><span class="mord">Unique Tag Value</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2175em;"><span style="top:-2.4559em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2441em;"><span></span></span></span></span></span></span><span class="mord">∣</span></span></span></span></span></p>
+<p>若将高唯一性字段（如 1000 万个 <code>user_id</code>）设为 Tag，与 10 个 <code>service</code>、100 台 <code>host</code> 组合即可瞬间产生 100 亿条 Series。在 InfluxDB 1.x/2.x 中，每条 Series 均需维护倒排索引条目，基数超过数百万就会引发内存暴涨、Full GC、频繁换页直至 OOM 崩溃。</p>
+<p>生产环境 Schema 建模遵循四大黄金准则：</p>
+<ol>
+<li><strong>严禁将高唯一性数据设为 Tag</strong>：<code>user_id</code>、设备 UUID、订单号、微秒时间戳、GPS 浮点经纬度必须设为 Field。</li>
+<li><strong>低基数高频过滤维度设为 Tag</strong>：环境名（<code>prod</code>/<code>dev</code>）、集群区、机房节点、设备型号、错误码枚举等离散维度建为 Tag。</li>
+<li><strong>避免在 Measurement 名称中编码元数据</strong>：不要建立 <code>cpu_host1</code>、<code>cpu_host2</code> 等成千上万张表，应统一建 <code>cpu</code> 表并添加 <code>host=host1</code> 标签。</li>
+<li><strong>演进至 InfluxDB 3.0 解除限制</strong>：3.0 抛弃全局 TSI 倒排索引，改用 Apache Arrow 与 Parquet 纯列式存算分离与元数据剪枝，彻底消除高基数上限。</li>
+</ol>
+<h2 id="存储引擎演进">存储引擎演进</h2>
+<h3 id="经典存储引擎">经典存储引擎</h3>
+<p>InfluxDB 1.x/2.x 写入流水线由三大组件构成，将高频随机写转化为顺序追加与列式归并：</p>
+<ol>
+<li><strong>WAL（Write-Ahead Log）</strong>：只追加预写日志，收到批量写入后纯顺序落盘并借助 <code>fsync()</code> 保障崩溃恢复，随即返回成功。</li>
+<li><strong>Cache（内存缓冲）</strong>：未落盘 WAL 数据的纯内存副本，按 <code>SeriesKey -&gt; TimeRange -&gt; Uncompressed Values</code> 组织；查询时将 Cache 热数据与磁盘 TSM 历史数据合并返回，保证瞬时一致性。</li>
+<li><strong>TSM 树（Time-Structured Merge Tree）</strong>：扩展自 LSM-Tree 的时序专用列式文件格式。Cache 满或定时触发 Flush 后，将同一 Series 的数据物理聚拢并按时间严格排序，使用 Gorilla 与位压缩按块归档。</li>
+</ol>
+<h3 id="时序倒排索引">时序倒排索引</h3>
+<p>为按 Tag 快速定位对应 TSM 数据块，TSI（Time Series Index）引入类似 Lucene 的倒排索引，将 <code>Tag Key=Value</code> 映射到 Series ID 位图（Bitmap）。例如查询 <code>WHERE location='klamath' AND scientist='anderson'</code> 时，直接对 <code>&#123;1001, 1005&#125;</code> 与 <code>&#123;1001, 1018&#125;</code> 执行按位与（Bitwise AND）即可定位 <code>Series_1001</code>。</p>
+<p>早期 InfluxDB 将倒排索引全驻内存导致基数爆炸 OOM；TSI 采用类 LSM-Tree 磁盘布局将索引落盘，支持十亿级序列管理：</p>
+<ul>
+<li><strong>Index WAL</strong>：新 Series 首次出现时顺序追加索引日志，保障持久性并避免小 I/O。</li>
+<li><strong>LogFile</strong>：内存索引 MemTable 达阈值后刷盘生成的临时未合并索引文件。</li>
+<li><strong>IndexFile</strong>：后台 Compaction 合并多个 LogFile 生成的紧凑索引文件，包含 Measurement、Tag Key/Value 的 B+Tree 结构及 Series Bitmaps，通过操作系统 <code>mmap</code> 映射加载，将内存压力转移至 OS Page Cache。</li>
+</ul>
+<h3 id="专用压缩算法">专用压缩算法</h3>
+<p>时序数据具有采集频率固定、相邻数值变化平缓的物理特征，Facebook 提出的 <strong>Gorilla 算法</strong>（InfluxDB、Prometheus 等现代 TSDB 的事实标准）通过两套位级压缩算法实现 10:1～20:1 的超高压缩比：</p>
+<ul>
+<li><strong>时间戳二阶差分（Delta-of-Delta, DoD）</strong>：固定周期（如 15 秒）上报的时间戳近似等差数列，一阶差分（Delta）多为 15，二阶差分（DoD）绝大部分为 0，随后按变长前缀编码：</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi></mrow><annotation encoding="application/x-tex">\Delta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span></span></span></span> of <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi></mrow><annotation encoding="application/x-tex">\Delta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span></span></span></span> 取值</th>
+<th>前缀位</th>
+<th>数据位长</th>
+<th>生产环境统计占比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0</mn></mrow><annotation encoding="application/x-tex">0</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0</span></span></span></span>（完美等频）</td>
+<td><code>0</code></td>
+<td>0 bit</td>
+<td>96.0%</td>
+</tr>
+<tr>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mo>−</mo><mn>63</mn><mo separator="true">,</mo><mn>64</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[-63, 64]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">−</span><span class="mord">63</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">64</span><span class="mclose">]</span></span></span></span>（轻微抖动）</td>
+<td><code>10</code></td>
+<td>7 bits</td>
+<td>3.0%</td>
+</tr>
+<tr>
+<td><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mo>−</mo><mn>255</mn><mo separator="true">,</mo><mn>256</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[-255, 256]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">−</span><span class="mord">255</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">256</span><span class="mclose">]</span></span></span></span></td>
+<td><code>110</code></td>
+<td>9 bits</td>
+<td>0.9%</td>
+</tr>
+</tbody>
+</table>
+<p>64 bit 时间戳由此被压缩至平均 <strong>1.04 bits</strong>。</p>
+<ul>
+<li><strong>浮点数 XOR 异或位压缩</strong>：相邻物理测量值（如 <code>36.500</code> 与 <code>36.501</code>）在 IEEE 754 二进制表示中符号位、指数位及高位尾数高度一致，按位异或（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>i</mi></msub><mo>⊕</mo><msub><mi>v</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow><annotation encoding="application/x-tex">v_i \oplus v_{i-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⊕</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6389em;vertical-align:-0.2083em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span></span></span></span>）会产生大量前导零与后导零：
+<ul>
+<li><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>i</mi></msub><mo>=</mo><msub><mi>v</mi><mrow><mi>i</mi><mo>−</mo><mn>1</mn></mrow></msub></mrow><annotation encoding="application/x-tex">v_i = v_{i-1}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.5806em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6389em;vertical-align:-0.2083em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">i</span><span class="mbin mtight">−</span><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2083em;"><span></span></span></span></span></span></span></span></span></span>（XOR 全零）：仅写控制位 <code>0</code>（1 bit，实测占比约 51%）。</li>
+<li>有效位区间完全落在前一个区间内：写控制位 <code>10</code> + 有效位本身。</li>
+<li>新区间：写控制位 <code>11</code> + 5 bits 前导零个数 + 6 bits 有效位长度 + 有效位本身。</li>
+</ul>
+</li>
+</ul>
+<h3 id="分片与压缩">分片与压缩</h3>
+<p>InfluxDB 采用<strong>两级时空分片模型</strong>：先按时间窗口（默认 1 天或 7 天）划分为逻辑 <strong>Shard Group</strong>，再按 Series Key 哈希分散到物理 <strong>Shard</strong>（路径如 <code>~/.influxdbv2/engine/data/&lt;bucket&gt;/&lt;group_id&gt;/&lt;shard_id&gt;/*.tsm</code>）。每个 Shard 拥有独立的 WAL、Cache、TSI 和 TSM 文件，彼此无物理锁竞争；查询时按时间范围直接剪枝无关 Shard Group；过期时直接目录级删除释放磁盘。</p>
+<p>后台通过<strong>四级 Compaction 流水线</strong>异步将小文件压实为紧凑只读大文件（通过 <code>max-concurrent-compactions</code> 节流防打满 I/O）：</p>
+<ol>
+<li><strong>Level 1（Snapshot Flush）</strong>：内存 Cache 达阈值或定时刷盘为只读小 TSM 文件（&lt; 25MB）并截断 WAL。</li>
+<li><strong>Level 2（Small File Merge）</strong>：按 Series Key 与时间顺序合并最多 8 个相邻 L1 文件，生成至多 256MB 的 L2 文件。</li>
+<li><strong>Level 3（Tombstone Purge）</strong>：合并 L2 文件，彻底物理消除已标记删除的墓碑（Tombstone）记录并重构 Block 边界。</li>
+<li><strong>Level 4（Full Compaction / Cold）</strong>：对已关闭写入的历史 Shard 执行全量归并，生成不可变大 TSM 文件（可达 2GB），达到物理压缩极限。</li>
+</ol>
+<h3 id="新代列式引擎">新代列式引擎</h3>
+<p>InfluxDB 3.0（代号 IOx）放弃维护 8 年的 Go 语言 TSM 引擎，使用 <strong>Rust</strong> 全面重写，拥抱开源列式数据湖生态：</p>
+<ul>
+<li><strong>接口通信</strong>：原生 ANSI SQL + <strong>Apache Arrow Flight RPC</strong>，直接传输二进制列内存块，消除 JSON/Protobuf 序列化开销，客户端（Python/Pandas、Java）零拷贝映射读取。</li>
+<li><strong>执行引擎</strong>：<strong>Apache Arrow DataFusion</strong>，Rust 原生多核并行向量化 SQL 执行器。</li>
+<li><strong>内存模型</strong>：<strong>Apache Arrow</strong> 列式连续内存布局，零 GC 停顿，CPU Cache 命中率逼近 100%，结合 <strong>SIMD（AVX-512 / NEON）</strong> 单时钟周期并行处理 8～16 个 64 位浮点数，扫描速度提升 10x～100x。</li>
+<li><strong>持久化层</strong>：<strong>Apache Parquet + 对象存储（S3 / MinIO）</strong>，存储成本较本地高速 SSD 削减 80% 以上，并与 Spark、Trino、DuckDB 无缝互通，成为 Lakehouse 一等公民。</li>
+</ul>
+<h3 id="终结基数危机">终结基数危机</h3>
+<p>InfluxDB 3.0 彻底移除 TSI 倒排索引，采用<strong>去索引化（Index-Free）列扫描 + Parquet 多级元数据剪枝</strong>终结基数爆炸：</p>
+<table>
+<thead>
+<tr>
+<th>架构维度</th>
+<th>1.x / 2.x（TSM + TSI）</th>
+<th>3.0（Arrow + Parquet）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>索引机制</td>
+<td>强制构建 TSI 倒排索引</td>
+<td>去索引化列扫描 + 元数据剪枝</td>
+</tr>
+<tr>
+<td>基数上限</td>
+<td>&lt; 1,000,000（极易 OOM）</td>
+<td>完全无上限（Unbounded）</td>
+</tr>
+<tr>
+<td>字段约束</td>
+<td>Tag / Field 严格二元对立</td>
+<td>全字段一等公民（SQL Column）</td>
+</tr>
+<tr>
+<td>高基数字段</td>
+<td>禁止存 <code>user_id</code> / <code>trace_id</code></td>
+<td>自由存储并高效过滤</td>
+</tr>
+<tr>
+<td>硬件依赖</td>
+<td>昂贵本地高 IOPS NVMe SSD</td>
+<td>廉价对象存储（S3 / MinIO）</td>
+</tr>
+</tbody>
+</table>
+<p>查询执行三级过滤链路：</p>
+<ol>
+<li><strong>文件级剪枝（File Pruning）</strong>：比对 Parquet Footer 时间极值，跳过 95% 以上无关历史文件。</li>
+<li><strong>行组字典过滤（Row Group Dictionary）</strong>：检查 Row Group 字典编码页，目标高基数值不在字典中则跳过整块。</li>
+<li><strong>向量化内存扫描（SIMD Scan）</strong>：仅加载命中列至 Arrow 内存，利用 AVX-512 每秒扫描数亿行。</li>
+</ol>
+<h2 id="超表与查询">超表与查询</h2>
+<h3 id="超表分块机制">超表分块机制</h3>
+<p>TimescaleDB 作为 PostgreSQL 的 C 语言内核扩展（Extension），对外暴露单一逻辑表抽象——<strong>超表（Hypertable）</strong>，完整继承标准 SQL、ACID 事务、窗口函数、外键与 PostGIS 能力，并通过查询优化器钩子（Query Planner Hooks）实现自动分块剪枝（Chunk Exclusion）：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE TABLE</span> sensor_data (</span><br><span class="line">    <span class="type">time</span> TIMESTAMPTZ <span class="keyword">NOT NULL</span>,</span><br><span class="line">    device_id <span class="type">INT</span>,</span><br><span class="line">    val <span class="type">DOUBLE PRECISION</span></span><br><span class="line">);</span><br><span class="line"><span class="keyword">SELECT</span> create_hypertable(<span class="string">&#x27;sensor_data&#x27;</span>, by_range(<span class="string">&#x27;time&#x27;</span>, <span class="type">INTERVAL</span> <span class="string">&#x27;7 days&#x27;</span>));</span><br></pre></td></tr></table></figure>
+<p>底层物理上按时间（可选叠加 <code>device_id</code> 空间哈希）自动切分为多个子表 <strong>Chunks</strong>（如 <code>_hyper_1_1_chunk</code>、<code>_hyper_1_2_chunk</code>）。当前活跃写入仅落在最新 Chunk 上，其 B+Tree 索引体积极小且<strong>常驻 Buffer Pool 内存</strong>，彻底避免传统 PG 单表索引溢出内存导致的写入吞吐断崖；历史冷 Chunk 可转为只读并启用列式压缩。</p>
+<h3 id="连续聚合关联">连续聚合关联</h3>
+<p>TimescaleDB 具备两大差异化核心优势：</p>
+<ul>
+<li><strong>连续聚合（Continuous Aggregates）与实时透明物化</strong>：相比传统 PG 物化视图全量刷新锁表，连续聚合后台自动执行增量刷新；查询时引擎自动执行 <code>UNION ALL</code>，将已物化的历史冷数据与尚未物化的最新活跃 Chunk 实时计算结果透明拼接，兼顾秒级响应与 100% 时效性。</li>
+</ul>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">CREATE</span> MATERIALIZED <span class="keyword">VIEW</span> device_hourly_summary</span><br><span class="line"><span class="keyword">WITH</span> (timescaledb.continuous) <span class="keyword">AS</span></span><br><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">    time_bucket(<span class="string">&#x27;1 hour&#x27;</span>, <span class="type">time</span>) <span class="keyword">AS</span> bucket,</span><br><span class="line">    device_id,</span><br><span class="line">    <span class="built_in">AVG</span>(temperature) <span class="keyword">AS</span> avg_temp,</span><br><span class="line">    <span class="built_in">MAX</span>(temperature) <span class="keyword">AS</span> max_temp</span><br><span class="line"><span class="keyword">FROM</span> sensor_data</span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> bucket, device_id;</span><br></pre></td></tr></table></figure>
+<ul>
+<li><strong>混合关系时序查询（Relational JOIN）</strong>：直接将时序超表与关系主数据表、PostGIS 空间地理函数（如 <code>ST_DWithin()</code>）关联，消灭数据冗余与跨库 ETL 延迟：</li>
+</ul>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span> c.company_name, v.model, <span class="built_in">AVG</span>(t.speed) <span class="keyword">AS</span> avg_speed</span><br><span class="line"><span class="keyword">FROM</span> vehicle_telemetry t</span><br><span class="line"><span class="keyword">JOIN</span> vehicles v <span class="keyword">ON</span> t.vin <span class="operator">=</span> v.vin</span><br><span class="line"><span class="keyword">JOIN</span> companies c <span class="keyword">ON</span> v.company_id <span class="operator">=</span> c.id</span><br><span class="line"><span class="keyword">WHERE</span> t.time <span class="operator">&gt;</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="string">&#x27;10 minutes&#x27;</span></span><br><span class="line">  <span class="keyword">AND</span> c.city <span class="operator">=</span> <span class="string">&#x27;Shanghai&#x27;</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> c.company_name, v.model;</span><br></pre></td></tr></table></figure>
+<h3 id="查询语言演变">查询语言演变</h3>
+<p>时序查询语言经历了从初级类 SQL、自研函数式 DSL 到全面回归工业标准 SQL 的演进：</p>
+<table>
+<thead>
+<tr>
+<th>特性对比</th>
+<th>InfluxQL（1.x）</th>
+<th>Flux（2.x）</th>
+<th>ANSI SQL（3.0）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>定位</td>
+<td>简易类 SQL</td>
+<td>图灵完备函数式流式 DSL</td>
+<td>工业标准 SQL（DataFusion 加速）</td>
+</tr>
+<tr>
+<td>学习曲线</td>
+<td>低</td>
+<td>极高（自创语法与管道符）</td>
+<td>极低（通用技能）</td>
+</tr>
+<tr>
+<td>BI / 工具生态</td>
+<td>中等</td>
+<td>极差（需专有驱动，生态割裂）</td>
+<td>完美（JDBC/ODBC 直连）</td>
+</tr>
+<tr>
+<td>复杂窗口与 JOIN</td>
+<td>不支持</td>
+<td>支持（通过管道流）</td>
+<td>完整支持（标准窗口函数）</td>
+</tr>
+</tbody>
+</table>
+<p>计算过去 1 小时各主机 5 分钟平均 CPU 利用率的三代写法对照：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 1.x InfluxQL</span></span><br><span class="line"><span class="keyword">SELECT</span> MEAN(&quot;usage_user&quot;) <span class="keyword">FROM</span> &quot;cpu&quot;</span><br><span class="line"><span class="keyword">WHERE</span> <span class="type">time</span> <span class="operator">&gt;=</span> now() <span class="operator">-</span> <span class="number">1</span>h <span class="keyword">GROUP</span> <span class="keyword">BY</span> <span class="type">time</span>(<span class="number">5</span>m), &quot;host&quot;;</span><br></pre></td></tr></table></figure>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br></pre></td><td class="code"><pre><span class="line">// 2.x Flux</span><br><span class="line">from(bucket: &quot;metrics-bucket&quot;)</span><br><span class="line">  |&gt; range(start: -1h)</span><br><span class="line">  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;cpu&quot; and r._field == &quot;usage_user&quot;)</span><br><span class="line">  |&gt; aggregateWindow(every: 5m, fn: mean, createEmpty: false)</span><br></pre></td></tr></table></figure>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br></pre></td><td class="code"><pre><span class="line"><span class="comment">-- 3.0 / TimescaleDB ANSI SQL</span></span><br><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">    date_bin(<span class="type">INTERVAL</span> <span class="string">&#x27;5 minutes&#x27;</span>, <span class="type">time</span>, <span class="type">TIMESTAMP</span> <span class="string">&#x27;2025-01-01&#x27;</span>) <span class="keyword">AS</span> window_time,</span><br><span class="line">    host,</span><br><span class="line">    <span class="built_in">AVG</span>(usage_user) <span class="keyword">AS</span> avg_cpu</span><br><span class="line"><span class="keyword">FROM</span> cpu</span><br><span class="line"><span class="keyword">WHERE</span> <span class="type">time</span> <span class="operator">&gt;=</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="string">&#x27;1 hour&#x27;</span></span><br><span class="line"><span class="keyword">GROUP</span> <span class="keyword">BY</span> window_time, host</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> window_time <span class="keyword">ASC</span>;</span><br></pre></td></tr></table></figure>
+<h3 id="管道窗口实战">管道窗口实战</h3>
+<p>存量 InfluxDB 2.x 系统仍广泛使用 Flux。Flux 将数据抽象为按 Group Key（默认包含 <code>_measurement</code>、<code>_field</code> 与所有 Tags）划分的<strong>表流（Table Stream）</strong>，经由管道转发符 <code>|&gt;</code> 流式惰性求值。复合算子 <code>aggregateWindow()</code> 将时间分桶（<code>every</code>）、聚合函数（<code>fn</code>）与时间戳对齐融为一体（<code>createEmpty: false</code> 丢弃空桶）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">from(bucket: &quot;telematics&quot;)</span><br><span class="line">  |&gt; range(start: -6h, stop: now())</span><br><span class="line">  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;battery&quot; and r.model =~ /^Tesla/)</span><br><span class="line">  |&gt; filter(fn: (r) =&gt; r._field == &quot;cell_temp&quot; and r._value &gt; 35.0)</span><br><span class="line">  |&gt; aggregateWindow(every: 10m, fn: mean, createEmpty: false)</span><br><span class="line">  |&gt; sort(columns: [&quot;_time&quot;], desc: true)</span><br><span class="line">  |&gt; limit(n: 50)</span><br></pre></td></tr></table></figure>
+<p>实践中务必将 <code>range()</code> 和 <code>filter()</code> 置于 <code>aggregateWindow()</code> 之前，确保触发存储层谓词下推与 Shard 剪枝，避免全库扫描。</p>
+<h3 id="原生查询分析">原生查询分析</h3>
+<p>InfluxDB 3.0 借助 DataFusion 向量化引擎原生支持完整 ANSI SQL，可直接编写滑动平均窗口函数与条件判定：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">    <span class="type">time</span>, location, temperature,</span><br><span class="line">    <span class="built_in">AVG</span>(temperature) <span class="keyword">OVER</span> (</span><br><span class="line">        <span class="keyword">PARTITION</span> <span class="keyword">BY</span> location <span class="keyword">ORDER</span> <span class="keyword">BY</span> <span class="type">time</span></span><br><span class="line">        <span class="keyword">ROWS</span> <span class="keyword">BETWEEN</span> <span class="number">3</span> PRECEDING <span class="keyword">AND</span> <span class="number">3</span> FOLLOWING</span><br><span class="line">    ) <span class="keyword">AS</span> smoothed_temp,</span><br><span class="line">    <span class="keyword">CASE</span></span><br><span class="line">        <span class="keyword">WHEN</span> temperature <span class="operator">&gt;</span> <span class="number">80.0</span> <span class="keyword">THEN</span> <span class="string">&#x27;CRITICAL_HIGH&#x27;</span></span><br><span class="line">        <span class="keyword">WHEN</span> temperature <span class="operator">&lt;</span> <span class="number">0.0</span> <span class="keyword">THEN</span> <span class="string">&#x27;FREEZING&#x27;</span></span><br><span class="line">        <span class="keyword">ELSE</span> <span class="string">&#x27;NORMAL&#x27;</span></span><br><span class="line">    <span class="keyword">END</span> <span class="keyword">AS</span> temp_status</span><br><span class="line"><span class="keyword">FROM</span> weather_sensor</span><br><span class="line"><span class="keyword">WHERE</span> <span class="type">time</span> <span class="operator">&gt;=</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="string">&#x27;24 hours&#x27;</span></span><br><span class="line">  <span class="keyword">AND</span> location <span class="keyword">IN</span> (<span class="string">&#x27;Shanghai_HQ&#x27;</span>, <span class="string">&#x27;Beijing_DC&#x27;</span>)</span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> <span class="type">time</span> <span class="keyword">DESC</span>;</span><br></pre></td></tr></table></figure>
+<p>回归标准 SQL 彻底打破了时序数据孤岛：Tableau、Superset、PowerBI 可通过 JDBC/PostgreSQL 协议直连；Spark、Trino、DuckDB 可直接挂载 S3 上的 Parquet 冷数据查询而无需 ETL；Python/Pandas 可通过 Arrow Flight 零拷贝拉取百万行数据用于机器学习训练。</p>
+<h2 id="采集与微服务">采集与微服务</h2>
+<h3 id="插件采集管道">插件采集管道</h3>
+<p>Telegraf 是 Go 语言编写的轻量级无依赖采集 Agent，单二进制集成 300+ 插件，采用四阶段流式管道：</p>
+<ol>
+<li><strong>Inputs</strong>：拉取或监听系统及协议数据（<code>cpu</code>、<code>mqtt</code>、<code>kafka</code>、<code>snmp</code>、<code>http_listener</code>）。</li>
+<li><strong>Processors</strong>：内存中清洗、正则过滤、枚举映射、Starlark 脚本转换与重命名。</li>
+<li><strong>Aggregators</strong>：边缘就地聚合降采样（<code>basicstats</code>、<code>histogram</code>、<code>rollup</code>）。</li>
+<li><strong>Outputs</strong>：批量投递与多路扇出（同时写入 InfluxDB、Kafka、Prometheus、S3）。</li>
+</ol>
+<p>内置内存环形缓冲（<code>metric_buffer_limit</code>）可在弱网或下游拥塞时削峰填谷、退避重发。典型声明式 TOML 配置如下：</p>
+<figure class="highlight toml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br></pre></td><td class="code"><pre><span class="line"><span class="section">[agent]</span></span><br><span class="line">  <span class="attr">interval</span> = <span class="string">&quot;10s&quot;</span></span><br><span class="line">  <span class="attr">metric_batch_size</span> = <span class="number">1000</span></span><br><span class="line">  <span class="attr">metric_buffer_limit</span> = <span class="number">10000</span></span><br><span class="line"></span><br><span class="line"><span class="section">[[inputs.cpu]]</span></span><br><span class="line">  <span class="attr">percpu</span> = <span class="literal">true</span></span><br><span class="line">  <span class="attr">totalcpu</span> = <span class="literal">true</span></span><br><span class="line"></span><br><span class="line"><span class="section">[[inputs.mqtt_consumer]]</span></span><br><span class="line">  <span class="attr">servers</span> = [<span class="string">&quot;tcp://emqx-cluster:1883&quot;</span>]</span><br><span class="line">  <span class="attr">topics</span> = [<span class="string">&quot;vehicles/+/telemetry&quot;</span>]</span><br><span class="line">  <span class="attr">data_format</span> = <span class="string">&quot;json&quot;</span></span><br><span class="line"></span><br><span class="line"><span class="section">[[outputs.influxdb_v2]]</span></span><br><span class="line">  <span class="attr">urls</span> = [<span class="string">&quot;http://influxdb:8086&quot;</span>]</span><br><span class="line">  <span class="attr">token</span> = <span class="string">&quot;$INFLUX_TOKEN&quot;</span></span><br><span class="line">  <span class="attr">organization</span> = <span class="string">&quot;SJTU&quot;</span></span><br><span class="line">  <span class="attr">bucket</span> = <span class="string">&quot;telemetry-bucket&quot;</span></span><br></pre></td></tr></table></figure>
+<h3 id="客户端批写入">客户端批写入</h3>
+<p>Java 微服务通过 <code>com.influxdb:influxdb-client-java</code> 实现 POJO 声明式注解映射（<code>@Measurement</code>、<code>@Column(tag = true)</code>、<code>@Column</code>、<code>@Column(timestamp = true)</code>，Long 自动加 <code>i</code> 后缀），避免手拼行协议：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Measurement(name = &quot;server_metrics&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">ServerMetric</span> &#123;</span><br><span class="line">    <span class="meta">@Column(tag = true)</span> <span class="keyword">private</span> String host;</span><br><span class="line">    <span class="meta">@Column(tag = true)</span> <span class="keyword">private</span> String region;</span><br><span class="line">    <span class="meta">@Column</span> <span class="keyword">private</span> Double cpuUsage;</span><br><span class="line">    <span class="meta">@Column</span> <span class="keyword">private</span> Long memoryUsedBytes;</span><br><span class="line">    <span class="meta">@Column(timestamp = true)</span> <span class="keyword">private</span> Instant time;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>高并发下严禁使用阻塞式单条写入（<code>getWriteApiBlocking()</code>），必须使用基于 RxJava 响应式流的异步非阻塞 <code>WriteApi</code>，通过 <code>WriteOptions</code> 实现双缓冲批处理与背压保护，将吞吐提升 50～100 倍：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line"><span class="type">WriteOptions</span> <span class="variable">options</span> <span class="operator">=</span> WriteOptions.builder()</span><br><span class="line">    .batchSize(<span class="number">5000</span>)       <span class="comment">// 满 5000 点触发 Flush</span></span><br><span class="line">    .flushInterval(<span class="number">1000</span>)   <span class="comment">// 或每 1000ms 强制 Flush</span></span><br><span class="line">    .bufferLimit(<span class="number">50000</span>)    <span class="comment">// 内存缓冲上限防 OOM</span></span><br><span class="line">    .jitterInterval(<span class="number">200</span>)   <span class="comment">// 随机抖动分散写入尖峰</span></span><br><span class="line">    .retryInterval(<span class="number">5000</span>)   <span class="comment">// 指数退避重试间隔</span></span><br><span class="line">    .build();</span><br></pre></td></tr></table></figure>
+<h3 id="遥测微服务">遥测微服务</h3>
+<p>在 Spring Boot 中应单例托管线程安全的 <code>InfluxDBClient</code> 与 <code>WriteApi</code>，并通过 <code>@PreDestroy</code> 调用 <code>writeApi.close()</code> 实现 K8s 滚动更新时的优雅停机零丢点：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br><span class="line">24</span><br><span class="line">25</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@Service</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">InfluxTelemetryService</span> &#123;</span><br><span class="line">    <span class="keyword">private</span> InfluxDBClient influxClient;</span><br><span class="line">    <span class="keyword">private</span> WriteApi writeApi;</span><br><span class="line">    <span class="meta">@Value(&quot;$&#123;influx.bucket:telemetry-bucket&#125;&quot;)</span> <span class="keyword">private</span> String bucket;</span><br><span class="line">    <span class="meta">@Value(&quot;$&#123;influx.org:SJTU&#125;&quot;)</span> <span class="keyword">private</span> String org;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@PostConstruct</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">void</span> <span class="title function_">init</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="type">WriteOptions</span> <span class="variable">options</span> <span class="operator">=</span> WriteOptions.builder()</span><br><span class="line">            .batchSize(<span class="number">5000</span>).flushInterval(<span class="number">1000</span>).bufferLimit(<span class="number">50000</span>).build();</span><br><span class="line">        <span class="built_in">this</span>.influxClient = InfluxDBClientFactory.create(url, token.toCharArray());</span><br><span class="line">        <span class="built_in">this</span>.writeApi = influxClient.makeWriteApi(options);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">void</span> <span class="title function_">ingestMetric</span><span class="params">(ServerMetric metric)</span> &#123;</span><br><span class="line">        writeApi.writeMeasurement(bucket, org, WritePrecision.NS, metric);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@PreDestroy</span></span><br><span class="line">    <span class="keyword">public</span> <span class="keyword">void</span> <span class="title function_">cleanup</span><span class="params">()</span> &#123;</span><br><span class="line">        <span class="keyword">if</span> (writeApi != <span class="literal">null</span>) writeApi.close(); <span class="comment">// 阻塞直至内存队列全部刷盘</span></span><br><span class="line">        <span class="keyword">if</span> (influxClient != <span class="literal">null</span>) influxClient.close();</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<p>控制器暴露异步接收端点（返回 <code>HTTP 202 Accepted</code>，毫秒级确认）与强类型 POJO 反射查询端点：</p>
+<figure class="highlight java"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line"><span class="meta">@RestController</span></span><br><span class="line"><span class="meta">@RequestMapping(&quot;/api/v1/telemetry&quot;)</span></span><br><span class="line"><span class="keyword">public</span> <span class="keyword">class</span> <span class="title class_">TelemetryController</span> &#123;</span><br><span class="line">    <span class="meta">@Autowired</span> <span class="keyword">private</span> InfluxTelemetryService service;</span><br><span class="line">    <span class="meta">@Autowired</span> <span class="keyword">private</span> InfluxDBClient influxClient;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@PostMapping(&quot;/report&quot;)</span></span><br><span class="line">    <span class="keyword">public</span> ResponseEntity&lt;String&gt; <span class="title function_">report</span><span class="params">(<span class="meta">@RequestBody</span> ServerMetric metric)</span> &#123;</span><br><span class="line">        metric.setTime(Instant.now());</span><br><span class="line">        service.ingestMetric(metric);</span><br><span class="line">        <span class="keyword">return</span> ResponseEntity.accepted().body(<span class="string">&quot;QUEUED&quot;</span>);</span><br><span class="line">    &#125;</span><br><span class="line"></span><br><span class="line">    <span class="meta">@GetMapping(&quot;/history&quot;)</span></span><br><span class="line">    <span class="keyword">public</span> List&lt;ServerMetric&gt; <span class="title function_">getHistory</span><span class="params">(<span class="meta">@RequestParam</span> String host)</span> &#123;</span><br><span class="line">        <span class="type">String</span> <span class="variable">flux</span> <span class="operator">=</span> String.format(</span><br><span class="line">            <span class="string">&quot;from(bucket:\&quot;telemetry-bucket\&quot;) |&gt; range(start: -1h) |&gt; filter(fn: (r) =&gt; r.host == \&quot;%s\&quot;)&quot;</span>,</span><br><span class="line">            host);</span><br><span class="line">        <span class="keyword">return</span> influxClient.getQueryApi().query(flux, ServerMetric.class);</span><br><span class="line">    &#125;</span><br><span class="line">&#125;</span><br></pre></td></tr></table></figure>
+<h2 id="降采样与集群">降采样与集群</h2>
+<h3 id="多分辨率存储">多分辨率存储</h3>
+<p>原始秒级数据不可无限保留（单序列 1s 采样一年达 3150 万点）。降采样（Downsampling）在时间桶 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><msub><mi>T</mi><mi>s</mi></msub><mo separator="true">,</mo><msub><mi>T</mi><mi>e</mi></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">[T_s, T_e)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">s</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">e</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span> 内将高频点映射为多元统计摘要向量，避免仅取均值掩盖瞬时毛刺与长尾延迟：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi mathvariant="bold">S</mi><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></msub><mo>=</mo><mo fence="false" stretchy="true" minsize="1.8em" maxsize="1.8em">⟨</mo><mover accent="true"><mi>x</mi><mo>ˉ</mo></mover><mo separator="true">,</mo><msub><mi>x</mi><mi>min</mi><mo>⁡</mo></msub><mo separator="true">,</mo><msub><mi>x</mi><mi>max</mi><mo>⁡</mo></msub><mo separator="true">,</mo><mo>∑</mo><mi>x</mi><mo separator="true">,</mo><mi>N</mi><mo separator="true">,</mo><msub><mi>x</mi><mtext>first</mtext></msub><mo separator="true">,</mo><msub><mi>x</mi><mtext>last</mtext></msub><mo separator="true">,</mo><msub><mi>P</mi><mn>95</mn></msub><mo separator="true">,</mo><msub><mi>P</mi><mn>99</mn></msub><mo fence="false" stretchy="true" minsize="1.8em" maxsize="1.8em">⟩</mo></mrow><annotation encoding="application/x-tex">\mathbf{S}_{\Delta t} = \Big\langle \bar{x}, x_{\min}, x_{\max}, \sum x, N, x_{\text{first}}, x_{\text{last}}, P_{95}, P_{99} \Big\rangle
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">Δ</span><span class="mord mathnormal mtight">t</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.8em;vertical-align:-0.65em;"></span><span class="mord"><span class="delimsizing size2">⟨</span></span><span class="mord accent"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.5678em;"><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="mord mathnormal">x</span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span class="accent-body" style="left:-0.2222em;"><span class="mord">ˉ</span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">i</span><span class="mtight">n</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mop mtight"><span class="mtight">m</span><span class="mtight">a</span><span class="mtight">x</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop op-symbol large-op" style="position:relative;top:0em;">∑</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">first</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">last</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">95</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">99</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="delimsizing size2">⟩</span></span></span></span></span></span></p>
+<p>面向前端折线渲染时，可采用 <strong>LTTB（Largest Triangle Three Buckets）</strong> 视觉降采样算法，在每三个相邻分桶间选取面积最大的几何三角形顶点，在缩减 90% 像素点的同时精准保留波峰、波谷与瞬态突变。将 1s 采样降至 5m Rollup 可削减 99.7% 存储体积并提速查询 300 倍以上。</p>
+<p>遵循数据价值衰减定律，企业应构建<strong>多分辨率存储金字塔</strong>：</p>
+<ul>
+<li><strong>热层（高分辨率 1s 原始点）</strong>：保留 7 天（约 60.5 万点/周），用于秒级实时告警与故障根因定位。</li>
+<li><strong>温层（中分辨率 5m Rollup）</strong>：保留 90 天（约 2.6 万点/季），用于周环比、月度报表与 SLA 审计。</li>
+<li><strong>冷层（低分辨率 1h / 1d Rollup）</strong>：保留 3 年（约 8,760 点/年），用于跨季度宏观趋势与容量规划。</li>
+</ul>
+<h3 id="任务降采样">任务降采样</h3>
+<p>降采样应由数据库后台常驻任务引擎自闭环调度，而非应用层轮询。InfluxDB 2.x/3.x 的独立任务引擎（Task）相比 1.x 持续查询（CQ）具备显式 Cron 调度、指数退避重试、告警以及 CLI 历史回溯补算（Backfilling）能力。</p>
+<p>针对弱网导致的设备迟到上报，必须配置 <strong><code>offset</code> 延迟开窗机制</strong>：例如 <code>every: 1h, offset: 5m</code> 表示在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>T</mi><mo>+</mo><mn>5</mn><mtext>m</mtext></mrow><annotation encoding="application/x-tex">T+5\text{m}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span><span class="mord text"><span class="mord">m</span></span></span></span></span> 时刻才滚算 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mi>T</mi><mo>−</mo><mn>1</mn><mtext>h</mtext><mo separator="true">,</mo><mi>T</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">[T-1\text{h}, T)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mord text"><span class="mord">h</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mclose">)</span></span></span></span> 窗口，容忍 5 分钟延迟点；且基于 <code>SeriesKey + Timestamp</code> 覆盖写入天然幂等。务必遵循<strong>跨 Bucket 投递原则</strong>，严禁将降采样结果写回原始高频 Bucket，防止递归死循环污染：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">option task = &#123;</span><br><span class="line">  name: &quot;downsample_telemetry_5m_rollup&quot;,</span><br><span class="line">  every: 1h,</span><br><span class="line">  offset: 5m</span><br><span class="line">&#125;</span><br><span class="line"></span><br><span class="line">from(bucket: &quot;raw-telemetry-bucket&quot;)</span><br><span class="line">  |&gt; range(start: -task.every - task.offset, stop: -task.offset)</span><br><span class="line">  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;telemetry&quot;)</span><br><span class="line">  |&gt; aggregateWindow(every: 5m, fn: mean, createEmpty: false)</span><br><span class="line">  |&gt; set(key: &quot;_measurement&quot;, value: &quot;telemetry_5m_rollup&quot;)</span><br><span class="line">  |&gt; to(bucket: &quot;longterm-telemetry-bucket&quot;, org: &quot;SJTU&quot;)</span><br></pre></td></tr></table></figure>
+<h3 id="过期物理剔除">过期物理剔除</h3>
+<p>保留策略（Retention Policy / TTL）由后台巡检服务（默认每 30 分钟）检查各 Shard Group 边界：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>IsExpired</mtext><mo stretchy="false">(</mo><mtext>ShardGroup</mtext><mo stretchy="false">)</mo><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><msub><mi>T</mi><mtext>end</mtext></msub><mo stretchy="false">(</mo><mtext>ShardGroup</mtext><mo stretchy="false">)</mo><mo>&lt;</mo><msub><mi>T</mi><mtext>now</mtext></msub><mo>−</mo><mtext>RetentionDuration</mtext></mrow><annotation encoding="application/x-tex">\text{IsExpired}(\text{ShardGroup}) \iff T_{\text{end}}(\text{ShardGroup}) &lt; T_{\text{now}} - \text{RetentionDuration}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">IsExpired</span></span><span class="mopen">(</span><span class="mord text"><span class="mord">ShardGroup</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">end</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord text"><span class="mord">ShardGroup</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">now</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">RetentionDuration</span></span></span></span></span></span></p>
+<p>只要分片组内最年轻数据点越过保留红线，即具备整体剔除资格（建议 RP 为 7d 时 Shard 跨度设 1d，RP 为 90d 时设 7d）。声明方式包括 <code>influx bucket create -n telemetry-raw -r 7d -o SJTU</code>、<code>SELECT add_retention_policy('sensor_data', INTERVAL '30 days')</code> 或 <code>ALTER TABLE cpu SET RETENTION '90 days'</code>。</p>
+<p>相比关系库逐行 <code>DELETE</code>（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span> 扫描、海量 Undo/Redo 日志、锁表阻塞、产生磁盘碎片空洞），TSDB 的 <strong>Drop-Shard</strong> 直接对过期分片组目录执行 POSIX <code>unlink()</code> / <code>rm -rf</code>，复杂度为 <strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></strong>，零日志、零锁等待、毫秒级物理释放数百 GB 磁盘空间。降采样转存与 RP 物理 Drop 共同构成时序系统永不爆盘的闭环。</p>
+<h3 id="存算分离集群">存算分离集群</h3>
+<p>传统 Shared-Nothing 分布式时序库绑定本地 NVMe SSD，扩容需耗费数小时跨节点迁移分片（Rebalance）且存储成本高昂。现代云原生时序集群（InfluxDB 3.0 / Thanos）采用<strong>存算分离架构</strong>，扩容复杂度降至 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span>，实现零数据迁移（Zero-Rebalance）与秒级 HPA 弹性伸缩：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>scale</mtext></msub><mo stretchy="false">(</mo><mtext>Disaggregated</mtext><mo stretchy="false">)</mo><mo>=</mo><mi mathvariant="script">O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo><mo>≪</mo><msub><mi>T</mi><mtext>scale</mtext></msub><mo stretchy="false">(</mo><mtext>Shared-Nothing</mtext><mo stretchy="false">)</mo><mo>=</mo><mi mathvariant="script">O</mi><mrow><mo fence="true">(</mo><mfrac><mtext>DataVolume</mtext><msub><mi>B</mi><mtext>net</mtext></msub></mfrac><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">T_{\text{scale}}(\text{Disaggregated}) = \mathcal{O}(1) \ll T_{\text{scale}}(\text{Shared-Nothing}) = \mathcal{O}\left(\frac{\text{DataVolume}}{B_{\text{net}}}\right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">scale</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord text"><span class="mord">Disaggregated</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathcal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≪</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">scale</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord text"><span class="mord">Shared-Nothing</span></span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="mord mathcal" style="margin-right:0.02778em;">O</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.05017em;">B</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0502em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">net</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">DataVolume</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span></span></span></span></span></p>
+<p>集群将工作负载解耦为三组无状态计算微服务，共享底层统一对象存储湖（AWS S3 / Ceph / MinIO，存储成本降 80%+）：</p>
+<ol>
+<li><strong>Ingestors（写入）</strong>：WAL 顺序写 + Arrow 内存缓冲，异步 Flush 为 Parquet 上云。</li>
+<li><strong>Queriers（查询）</strong>：DataFusion 向量化执行，透明合并 Ingestor 内存热数据与 S3 Parquet 历史数据，并利用本地 NVMe 缓存热点块，读写彻底互不干扰。</li>
+<li><strong>Compactors（归并）</strong>：离线合并 S3 小 Parquet 文件与去重，不抢占在线读写 CPU。</li>
+</ol>
+<h3 id="端边云协同">端边云协同</h3>
+<p>在车联网、风电场、智慧矿山等弱网、高流量资费与强实时急控场景中，需构建<strong>端-边-云三层协同架构</strong>：终端传感器/T-Box 负责高频信号采集（100Hz）；边缘网关部署轻量 TSDB 实现 10ms 内本地闭环急控与 24～72 小时循环存储；中心云汇聚全局数据做 3～5 年 Parquet 归档与 AI 训练。</p>
+<p>边缘侧依赖三大核心机制保障可靠低耗上云：</p>
+<ul>
+<li><strong>本地 WAL 环形缓冲</strong>：断网 72 小时数据零丢失。</li>
+<li><strong>水位线断点续传（Sync Watermark）</strong>：记录 <code>Last_Sync_Timestamp</code>，网络恢复后有序回放，借助主键覆盖天然幂等去重。</li>
+<li><strong>就地降采样与 Gzip 压缩</strong>：在边缘将 1s 原始点聚合成 1m 统计包并 Gzip 压缩上传，上行流量可节省约 99.6%（单车日流量从 1.2 GB 压至 5 MB 以内）：</li>
+</ul>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>Ratio</mtext><mtext>saved</mtext></msub><mo>=</mo><mn>1</mn><mo>−</mo><mfrac><mrow><msub><mi>N</mi><mtext>rollup</mtext></msub><mo>×</mo><msub><mtext>Size</mtext><mtext>tuple</mtext></msub></mrow><mrow><msub><mi>f</mi><mtext>sample</mtext></msub><mo>×</mo><mi>T</mi><mo>×</mo><msub><mtext>Size</mtext><mtext>raw</mtext></msub></mrow></mfrac><mo>×</mo><mfrac><mn>1</mn><msub><mtext>CR</mtext><mtext>gzip</mtext></msub></mfrac><mo>≈</mo><mn>1</mn><mo>−</mo><mfrac><mn>1</mn><mn>60</mn></mfrac><mo>×</mo><mfrac><mn>1</mn><mn>4</mn></mfrac><mo>≈</mo><mn>99.6</mn><mi mathvariant="normal">%</mi></mrow><annotation encoding="application/x-tex">\text{Ratio}_{\text{saved}} = 1 - \frac{N_{\text{rollup}} \times \text{Size}_{\text{tuple}}}{f_{\text{sample}} \times T \times \text{Size}_{\text{raw}}} \times \frac{1}{\text{CR}_{\text{gzip}}} \approx 1 - \frac{1}{60} \times \frac{1}{4} \approx 99.6\%
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">Ratio</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">saved</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.3324em;vertical-align:-0.9721em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">sample</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord text"><span class="mord">Size</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">raw</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.109em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rollup</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord text"><span class="mord">Size</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">tuple</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9721em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.2935em;vertical-align:-0.9721em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord text"><span class="mord">CR</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">gzip</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9721em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">60</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:2.0074em;vertical-align:-0.686em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3214em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">4</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8056em;vertical-align:-0.0556em;"></span><span class="mord">99.6%</span></span></span></span></span></p>
+<h3 id="异常检测告警">异常检测告警</h3>
+<p>工业级时序告警引擎融合三类数学检测模型：</p>
+<ol>
+<li><strong>静态阈值越界</strong>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>&gt;</mo><msub><mi>T</mi><mtext>crit</mtext></msub></mrow><annotation encoding="application/x-tex">x(t) &gt; T_{\text{crit}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">x</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">crit</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，适用于物理安全硬红线（如电池超 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>60</mn><mo>∘</mo></msup><mtext>C</mtext></mrow><annotation encoding="application/x-tex">60^\circ\text{C}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">6</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6741em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span><span class="mord text"><span class="mord">C</span></span></span></span></span>、CPU 持续超 95%）。</li>
+<li><strong>一阶导数与变化速率</strong>：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mfrac><mrow><mi>d</mi><mi>x</mi></mrow><mrow><mi>d</mi><mi>t</mi></mrow></mfrac><mo>&gt;</mo><msub><mi>θ</mi><mtext>rate</mtext></msub></mrow><annotation encoding="application/x-tex">\frac{dx}{dt} &gt; \theta_{\text{rate}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.2251em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8801em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">d</span><span class="mord mathnormal mtight">t</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">d</span><span class="mord mathnormal mtight">x</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">θ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">rate</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，捕获剧烈斜率突变（如电池尚未达高温红线但 10 秒暴涨 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>10</mn><mo>∘</mo></msup><mtext>C</mtext></mrow><annotation encoding="application/x-tex">10^\circ\text{C}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.6741em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span><span class="mord text"><span class="mord">C</span></span></span></span></span> 的热失控前兆）。</li>
+<li><strong>动态基线与统计偏离（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mi>σ</mi></mrow><annotation encoding="application/x-tex">3\sigma</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mord mathnormal" style="margin-right:0.03588em;">σ</span></span></span></span> / Z-Score）</strong>：适应业务日/周潮汐周期，消除固定阈值白天误报、凌晨漏报问题：</li>
+</ol>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>Z</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>=</mo><mfrac><mrow><mi>x</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>−</mo><msub><mi>μ</mi><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></msub></mrow><msub><mi>σ</mi><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></msub></mfrac><mtext>  </mtext><mo>⟹</mo><mtext>  </mtext><mtext>Alert if </mtext><mi mathvariant="normal">∣</mi><mi>Z</mi><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mi mathvariant="normal">∣</mi><mo>&gt;</mo><mn>3.0</mn></mrow><annotation encoding="application/x-tex">Z(t) = \frac{x(t) - \mu_{\Delta t}}{\sigma_{\Delta t}} \implies \text{Alert if } |Z(t)| &gt; 3.0
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.263em;vertical-align:-0.836em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.427em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">σ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0359em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">Δ</span><span class="mord mathnormal mtight">t</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord mathnormal">x</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal">μ</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">Δ</span><span class="mord mathnormal mtight">t</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.836em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">Alert if </span></span><span class="mord">∣</span><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mclose">)</span><span class="mord">∣</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3.0</span></span></span></span></span></p>
+<p>针对设备掉电或断网导致无数据上报、常规阈值规则失效的盲区，必须部署<strong>静默丢失检测（Deadman Watchdog）</strong>：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">import &quot;influxdata/influxdb/monitor&quot;</span><br><span class="line">import &quot;alert&quot;</span><br><span class="line"></span><br><span class="line">from(bucket: &quot;telematics-raw&quot;)</span><br><span class="line">  |&gt; range(start: -15m)</span><br><span class="line">  |&gt; filter(fn: (r) =&gt; r._measurement == &quot;heartbeat&quot;)</span><br><span class="line">  |&gt; monitor.deadman(threshold: 0, every: 1m, staleDuration: 3m)</span><br><span class="line">  |&gt; alert.endpoint(url: &quot;https://api.ops.company.com/webhook/deadman&quot;)()</span><br></pre></td></tr></table></figure>
+<p>同时需配合<strong>抖动抑制（Flap Dampening）</strong>（连续 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 次越界才报警、连续 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>M</mi></mrow><annotation encoding="application/x-tex">M</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">M</span></span></span></span> 次正常才恢复）与<strong>根因收敛</strong>（如机房断电抑制上千条下游告警，仅推送单条根因告警）治理告警风暴。</p>
+<h2 id="实战与运维">实战与运维</h2>
+<h3 id="车联网特征">车联网特征</h3>
+<p>以百万级智能网联新能源汽车平台为例，车载 T-Box 从 CAN 总线汇聚百项指标按 1Hz 上报，峰值吞吐达 100 万点/秒：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Throughput</mtext><mo>=</mo><msup><mn>10</mn><mn>6</mn></msup><mo>×</mo><mn>1</mn><mtext>Hz</mtext><mo>×</mo><mn>500</mn><mtext> B</mtext><mo>=</mo><mn>500</mn><mtext> MB/s</mtext><mo separator="true">,</mo><mspace width="1em"/><mtext>Daily Storage</mtext><mo>≈</mo><mn>43.2</mn><mtext> TB/Day（压缩后约 </mtext><mn>3.5</mn><mtext> TB/Day）</mtext></mrow><annotation encoding="application/x-tex">\text{Throughput} = 10^6 \times 1\text{Hz} \times 500\text{ B} = 500\text{ MB/s}, \quad \text{Daily Storage} \approx 43.2\text{ TB/Day} \text{（压缩后约 } 3.5\text{ TB/Day）}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Throughput</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9474em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8641em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">6</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mord text"><span class="mord">Hz</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">500</span><span class="mord text"><span class="mord"> B</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">500</span><span class="mord text"><span class="mord"> MB/s</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">Daily Storage</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">43.2</span><span class="mord text"><span class="mord"> TB/Day</span></span><span class="mord text"><span class="mord cjk_fallback">（压缩后约</span><span class="mord"> </span></span><span class="mord">3.5</span><span class="mord text"><span class="mord"> TB/Day</span><span class="mord cjk_fallback">）</span></span></span></span></span></span></p>
+<p>单车时序严格单调递增且各物理量（车速、电流、压差）强耦合，同时需遵循 <strong>GB/T 32960</strong> 国家标准报文规范，并按访问特征进行多模分流：动力时序遥测落 InfluxDB 3.0 / TDengine，地理轨迹与电子围栏落 PostGIS / TimescaleDB，车辆静态档案落 MySQL / PG，瞬态安全报警走 Flink 实时流与 Redis 缓存。</p>
+<h3 id="百万遥测架构">百万遥测架构</h3>
+<p>百万设备端到端流水线采用“接入削峰、消息解耦、双路流批分流”架构：</p>
+<ol>
+<li><strong>接入与缓冲</strong>：100 万 T-Box 经 MQTT 5.0 / 5G 专网连入 EMQX 网关集群，按 <code>VIN</code> 哈希打入 128 个 Kafka Partition，确保单车数据分区保序。</li>
+<li><strong>流存分离双路分发</strong>：一路交由 <strong>Flink CEP</strong> 纯内存滑动窗口计算单体压差与温升速率，毫秒级触发安全报警（不依赖数据库轮询）；另一路交由消费微服务按 5000 条/批 Gzip 打包写入 InfluxDB 3.0，支撑 Grafana 大屏、车主 App 与离线数据湖。</li>
+</ol>
+<p>建模时将 <code>vin</code>、<code>model</code>、<code>fleet</code>、<code>region</code> 等低基数或核心过滤维度设为 Tag；将 <code>speed</code>、<code>soc</code>、<code>batt_temp_max</code>、<code>cell_volt_max</code>、<code>motor_rpm</code>、<code>mileage</code>、<code>alarm_mask</code> 以及 <strong>GPS 经纬度</strong>全部设为 Field（严禁将连续浮点经纬度设为 Tag，否则十分钟内即可引发十亿级基数爆炸）。</p>
+<h3 id="可观测三支柱">可观测三支柱</h3>
+<p>云原生可观测性由三大互补支柱构成，形成 <strong>Metrics 发现报警 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> Traces 定位瓶颈节点 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> Logs 提取报错根因</strong> 的排障黄金闭环：</p>
+<table>
+<thead>
+<tr>
+<th>支柱类型</th>
+<th>代表引擎</th>
+<th>数据基数与开销</th>
+<th>典型查询模式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Metrics（指标）</td>
+<td>InfluxDB / Prometheus</td>
+<td>中/低，极致压缩（15:1～20:1）</td>
+<td>时间窗口聚合（mean、P99）</td>
+</tr>
+<tr>
+<td>Logs（日志）</td>
+<td>Loki / ClickHouse / ES</td>
+<td>无限，文本与倒排存储高昂</td>
+<td>全文正则检索、关键词过滤</td>
+</tr>
+<tr>
+<td>Traces（链路追踪）</td>
+<td>Jaeger / Tempo</td>
+<td>无限（全局 TraceID），采样 1%～10%</td>
+<td>按 TraceID 点查父子 Span 树</td>
+</tr>
+</tbody>
+</table>
+<p><strong>OpenTelemetry（OTel）</strong> 通过统一 OTLP/gRPC 协议与 Collector 管道（Receivers <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> Processors <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>→</mo></mrow><annotation encoding="application/x-tex">\to</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="mrel">→</span></span></span></span> Exporters）消除私有 SDK 绑定，自动将 Metrics 路由至 InfluxDB 3.0、Traces 路由至 Tempo/ClickHouse；并借助 <strong>Exemplar（样例关联）</strong> 在指标点上附带 <code>trace_id</code>，实现 Grafana 曲线毛刺一键跳转分布式调用瀑布流。</p>
+<h3 id="监控大屏链路">监控大屏链路</h3>
+<p>Prometheus 擅长 15s 周期 Pull 拉取与 PromQL 实时告警，但其本地 TSDB 属于有状态单机架构，仅适合保留 7～15 天热数据（跨月大查询极易 OOM）。企业级标准链路通过 <strong><code>remote_write</code></strong>（Protobuf + Snappy 压缩）将指标异步归档至 InfluxDB 3.0 / TimescaleDB 长期保存 1～3 年，并由 Grafana 双源融合展示（实时面板走 PromQL，历史月报走 InfluxDB SQL）：</p>
+<figure class="highlight yaml"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="attr">remote_write:</span></span><br><span class="line">  <span class="bullet">-</span> <span class="attr">url:</span> <span class="string">&quot;http://influxdb-cluster:8086/api/v1/prom/write?db=prometheus_longterm&quot;</span></span><br><span class="line">    <span class="attr">remote_timeout:</span> <span class="string">30s</span></span><br><span class="line">    <span class="attr">queue_config:</span></span><br><span class="line">      <span class="attr">max_samples_per_send:</span> <span class="number">5000</span></span><br><span class="line">      <span class="attr">max_shards:</span> <span class="number">20</span></span><br><span class="line">      <span class="attr">capacity:</span> <span class="number">20000</span></span><br><span class="line">      <span class="attr">batch_send_deadline:</span> <span class="string">5s</span></span><br></pre></td></tr></table></figure>
+<h3 id="写入与读调优">写入与读调优</h3>
+<p><strong>高并发写入调优三法则</strong>：</p>
+<ol>
+<li><strong>黄金批大小</strong>：单条发送吞吐仅约 3,500 pts/s；打包 <strong>5,000～10,000 条/批</strong>（同时受限于 <code>batchSize</code> 与 <code>flushInterval</code>）可跃升至 120 万+ pts/s；超 50,000 条则易触发 GC 停顿与超时。</li>
+<li><strong>强制 Gzip 传输压缩</strong>：Line Protocol 文本重复度高，开启 <code>Content-Encoding: gzip</code> 可节省约 85% 上行带宽（640 Mbps 降至 96 Mbps）。</li>
+<li><strong>响应式背压与随机抖动退避</strong>：后端 Compaction 或 WAL 满触发 HTTP 429/503 时，客户端必须启用带随机抖动（Jitter）的指数退避与满载保护策略（如 <code>BackpressureStrategy.DROP_OLDEST</code>），防止重试雷暴（Thundering Herd）：</li>
+</ol>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>T</mi><mtext>wait</mtext></msub><mo>=</mo><mi>min</mi><mo>⁡</mo><mrow><mo fence="true">(</mo><msub><mi>T</mi><mtext>max</mtext></msub><mo separator="true">,</mo><msub><mi>T</mi><mtext>base</mtext></msub><mo>×</mo><msup><mn>2</mn><mtext>retry</mtext></msup><mo>+</mo><mtext>RandomJitter</mtext><mo stretchy="false">(</mo><mn>0</mn><mo separator="true">,</mo><mn>200</mn><mtext>ms</mtext><mo stretchy="false">)</mo><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">T_{\text{wait}} = \min\left(T_{\text{max}}, T_{\text{base}} \times 2^{\text{retry}} + \text{RandomJitter}(0, 200\text{ms})\right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">wait</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mop">min</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size1">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">max</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">base</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8436em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">retry</span></span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">RandomJitter</span></span><span class="mopen">(</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">200</span><span class="mord text"><span class="mord">ms</span></span><span class="mclose">)</span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size1">)</span></span></span></span></span></span></span></p>
+<p><strong>读查询调优三军规</strong>：</p>
+<ol>
+<li><strong>强制严格时间谓词下推</strong>：所有查询必须携带 <code>WHERE time</code> 边界，利用 Shard / Parquet 的 <code>[MinTime, MaxTime]</code> 剪枝跳过 95% 以上历史文件，杜绝全库扫描 OOM。</li>
+<li><strong>精确列投影（禁止 <code>SELECT *</code>）</strong>：50 列宽表全读 1000 万行需 4.0 GB I/O（耗时约 3,200 ms），仅投影 2 个目标列只需 160 MB I/O（耗时约 45 ms）。</li>
+<li><strong>自适应分辨率开窗</strong>：按跨度匹配 <code>date_bin</code> 粒度（查 1 年按 <code>1d</code>、查 1 天按 <code>1m</code>），防止返回数千万点撑爆前端浏览器。</li>
+</ol>
+<h3 id="选型决策矩阵">选型决策矩阵</h3>
+<table>
+<thead>
+<tr>
+<th>核心架构维度</th>
+<th>InfluxDB 3.0（IOx / Rust）</th>
+<th>TimescaleDB（PostgreSQL）</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>底层内核</td>
+<td>Rust + Apache Arrow 内存列存</td>
+<td>C 语言 + PostgreSQL 扩展</td>
+</tr>
+<tr>
+<td>单机写入吞吐</td>
+<td>极高（100 万+ Points/s）</td>
+<td>中高（20 万～50 万 Rows/s）</td>
+</tr>
+<tr>
+<td>压缩比与格式</td>
+<td>15:1～25:1（Parquet + Gorilla）</td>
+<td>10:1～15:1（列式压缩 Chunk）</td>
+</tr>
+<tr>
+<td>关系多表关联</td>
+<td>弱（轻量关联）</td>
+<td>极强（完整 ANSI SQL JOIN、外键、PostGIS）</td>
+</tr>
+<tr>
+<td>存储分层成本</td>
+<td>原生存算分离直存 S3/MinIO</td>
+<td>主库挂载 NVMe，支持云端分层</td>
+</tr>
+<tr>
+<td>序列基数限制</td>
+<td>完全无上限（Index-Free）</td>
+<td>依赖 B+Tree 索引，受内存池限制</td>
+</tr>
+</tbody>
+</table>
+<p>选型决策核心在于<strong>是否需与企业关系主数据高频强 JOIN</strong>：金融交易结算、智能电网阶梯计费、车主画像与 PostGIS 地理围栏首选 <strong>TimescaleDB</strong>；百万级车联网遥测、云原生微服务全栈可观测性等纯指标洪流首选 <strong>InfluxDB 3.0</strong>。</p>
+<h3 id="热失控预警">热失控预警</h3>
+<p>依据国标 GB/T 38031，动力电池热失控预警需结合绝对高温与一阶导数温升斜率双重判据，在 500ms 内完成检测并触发车端高压继电器断开，避免夏天快充仅看绝对温度造成的误报：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mtext>Alert</mtext><mtext>Critical</mtext></msub><mtext>  </mtext><mo>⟺</mo><mtext>  </mtext><mi mathvariant="normal">∀</mi><mi>t</mi><mo>∈</mo><mo stretchy="false">[</mo><mi>T</mi><mo>−</mo><mn>30</mn><mtext>s</mtext><mo separator="true">,</mo><mi>T</mi><mo stretchy="false">]</mo><mo>:</mo><mrow><mo fence="true">(</mo><msub><mi>T</mi><mtext>cell</mtext></msub><mo stretchy="false">(</mo><mi>t</mi><mo stretchy="false">)</mo><mo>&gt;</mo><msup><mn>60</mn><mo>∘</mo></msup><mtext>C</mtext><mo>∧</mo><mfrac><mrow><mi mathvariant="normal">Δ</mi><msub><mi>T</mi><mtext>cell</mtext></msub></mrow><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi></mrow></mfrac><mo>&gt;</mo><msup><mn>0.5</mn><mo>∘</mo></msup><mtext>C/s</mtext><mo fence="true">)</mo></mrow></mrow><annotation encoding="application/x-tex">\text{Alert}_{\text{Critical}} \iff \forall t \in [T-30\text{s}, T]: \left( T_{\text{cell}}(t) &gt; 60^\circ\text{C} \land \frac{\Delta T_{\text{cell}}}{\Delta t} &gt; 0.5^\circ\text{C/s} \right)
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">Alert</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">Critical</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟺</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.0391em;"></span><span class="mord">∀</span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">30</span><span class="mord text"><span class="mord">s</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="mclose">]</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">:</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.4em;vertical-align:-0.95em;"></span><span class="minner"><span class="mopen delimcenter" style="top:0em;"><span class="delimsizing size3">(</span></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">cell</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal">t</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">6</span><span class="mord"><span class="mord">0</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7241em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span><span class="mord text"><span class="mord">C</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">∧</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">Δ</span><span class="mord mathnormal">t</span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">Δ</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">cell</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.686em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mord">0.</span><span class="mord"><span class="mord">5</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7241em;"><span style="top:-3.113em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mbin mtight">∘</span></span></span></span></span></span></span></span><span class="mord text"><span class="mord">C/s</span></span><span class="mclose delimcenter" style="top:0em;"><span class="delimsizing size3">)</span></span></span></span></span></span></span></p>
+<p>借助 InfluxDB 3.0 的 <code>LAG()</code> 窗口函数与 30 秒窄时间剪枝，单车向量化回溯查询仅耗时约 8ms：</p>
+<figure class="highlight sql"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">SELECT</span></span><br><span class="line">    <span class="type">time</span>, battery_temp,</span><br><span class="line">    (battery_temp <span class="operator">-</span> <span class="built_in">LAG</span>(battery_temp, <span class="number">1</span>) <span class="keyword">OVER</span> (<span class="keyword">ORDER</span> <span class="keyword">BY</span> <span class="type">time</span>)) <span class="operator">/</span></span><br><span class="line">    <span class="built_in">EXTRACT</span>(EPOCH <span class="keyword">FROM</span> (<span class="type">time</span> <span class="operator">-</span> <span class="built_in">LAG</span>(<span class="type">time</span>, <span class="number">1</span>) <span class="keyword">OVER</span> (<span class="keyword">ORDER</span> <span class="keyword">BY</span> <span class="type">time</span>))) <span class="keyword">AS</span> temp_rate</span><br><span class="line"><span class="keyword">FROM</span> vehicle_telemetry</span><br><span class="line"><span class="keyword">WHERE</span> vin <span class="operator">=</span> <span class="string">&#x27;LSVAA218XN2019921&#x27;</span></span><br><span class="line">  <span class="keyword">AND</span> <span class="type">time</span> <span class="operator">&gt;=</span> NOW() <span class="operator">-</span> <span class="type">INTERVAL</span> <span class="string">&#x27;30 seconds&#x27;</span></span><br><span class="line"><span class="keyword">ORDER</span> <span class="keyword">BY</span> <span class="type">time</span> <span class="keyword">ASC</span>;</span><br></pre></td></tr></table></figure>
+<p>Spring Boot <code>BatterySafetyMonitor</code> 校验近 30 秒采样点连续达标后，约 120ms 内触发应急调度，经 MQTT 50ms 切断车端高压并联动消防与车主大屏，全链路控制在约 180ms（远低于 500ms 黄金响应红线）。</p>
+<h3 id="运维与多模">运维与多模</h3>
+<p><strong>生产内核参数与内存配比</strong>：单节点物理内存建议按 <strong>30% 写缓存（<code>cache-max-memory-size</code> 取 25%～35%）+ 35% 查询执行（<code>query-max-memory-bytes</code> 上限 40% 防爆内存）+ 15% 索引/Arrow + 20% OS PageCache</strong> 分配；<code>max-concurrent-compactions</code> 设为 CPU 核数的一半防抖；<code>wal-fsync-delay</code> 设为 10ms～25ms 以微延迟换取 5 倍组提交吞吐。</p>
+<p><strong>SRE 四大 Prometheus 监控红线与应急手册</strong>：</p>
+<ul>
+<li><code>influxdb_write_req_duration_ns</code>（P99 &gt; 100ms）：NVMe IOPS 见顶或 WAL 同步阻塞。</li>
+<li><code>influxdb_shard_disk_bytes</code>（&gt; 80%）：排查 RP 与降采样任务，紧急调小保留期触发 Drop-Shard 毫秒回收。</li>
+<li><code>influxdb_write_points_dropped_total</code>（&gt; 0 紧急）：缓冲区溢出或 HTTP 429 拒收。</li>
+<li><code>influxdb_compact_queue_depth</code>（&gt; 15）：小文件积压，适度上调压缩并发或控流。</li>
+<li>内存打满（&gt; 90%）执行 <code>influx inspect report-series-cardinality</code> 定位高基数 Tag；慢查询卡死执行 <code>SHOW QUERIES</code> 与 <code>KILL QUERY &lt;id&gt;</code> 瞬间恢复算力。</li>
+</ul>
+<p><strong>多模持久化异构协同（Polyglot Persistence）</strong>：按访问模式精准路由——RDBMS 承载账本与强一致 ACID 事务（订车结算），MongoDB 承载灵活嵌套文档（定制化选配单），Neo4j 承载多跳图路径（充电桩路网与社交圈），InfluxDB 3.0 承载高频时序遥测。跨库同步严禁业务代码直接双写，应基于 <strong>MySQL 事务发件箱（Outbox）+ Debezium CDC + Kafka 分区有序事件总线</strong>，由下游各引擎 Sink 异步消费并按主键幂等更新。</p>
+<h3 id="复盘与思辨">复盘与思辨</h3>
+<p>时序架构的本质权衡可归纳为效率公理：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>TSDB Efficiency</mtext><mo>=</mo><mfrac><mrow><mtext>Append-Only Write Throughput</mtext><mo>×</mo><mtext>SIMD Vectorization</mtext></mrow><mrow><mtext>Storage Footprint (Gorilla/Parquet)</mtext><mo>×</mo><mtext>Index Maintenance Overhead</mtext></mrow></mfrac></mrow><annotation encoding="application/x-tex">\text{TSDB Efficiency} = \frac{\text{Append-Only Write Throughput} \times \text{SIMD Vectorization}}{\text{Storage Footprint (Gorilla/Parquet)} \times \text{Index Maintenance Overhead}}
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">TSDB Efficiency</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3074em;vertical-align:-0.936em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3714em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Storage Footprint (Gorilla/Parquet)</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">Index Maintenance Overhead</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord text"><span class="mord">Append-Only Write Throughput</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord text"><span class="mord">SIMD Vectorization</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span></span></p>
+<p>生产落地需牢记六大军规：严禁高基数 Tag、写入强制 5,000～10,000 点批打包与 Gzip、读查询严格带时间下推、构建多分辨率金字塔、依靠 Drop-Shard <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 回收、配置 Jitter 退避背压与查询内存熔断。</p>
+<p>三大深度架构思辨边界：</p>
+<ol>
+<li><strong>Gorilla 浮点压缩的负压缩退化</strong>：当浮点数完全随机分布或剧烈离散跳变时，IEEE 754 尾数高信息熵导致异或后的前导零与后导零趋近于零，附带控制位（<code>11</code> + 5 bits + 6 bits）使单点存储超过 64 bits，出现物理负压缩。</li>
+<li><strong>去索引化剪枝 vs. TSI 倒排索引的极端边界</strong>：若业务需要在海量冷数据中精准点查单个极其罕见 Tag 的单条数据点，TSI 倒排索引可通过 B+Tree/Hash 毫秒级直达；而 Parquet 虽能字典剪枝，仍需加载并展开整个命中的 Row Group，存在一定基础 I/O 开销。</li>
+<li><strong>跨源混合分析（MySQL 静态档案 + InfluxDB 3.0 海量遥测）</strong>：切忌在应用层将百万车主 ID 查出后拼巨型 <code>IN</code> 列表查 TSDB，而应借助联邦湖仓计算引擎（如 Trino / DataFusion / Flink）将 MySQL 维表过滤后的小结果集下推至 InfluxDB 3.0 执行列式向量化扫描与聚合。</li>
+</ol>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/SE3353_23/">https://acannedfish.github.io/2026/12/18/SE3353_23/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background11.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_22/" title="应用系统体系架构-22：图数据库 Neo4j"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">应用系统体系架构-22：图数据库 Neo4j</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/SE3353_24/" title="应用系统体系架构-24：LSM-Tree 引擎"><img class="cover" src="/img/background11.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">应用系统体系架构-24：LSM-Tree 引擎</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/SE3353_22/" title="应用系统体系架构-22：图数据库 Neo4j"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-22：图数据库 Neo4j</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_29/" title="应用系统体系架构-29：流式计算演进"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-29：流式计算演进</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_03/" title="应用系统体系架构-03：RAG 检索增强"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-03：RAG 检索增强</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_26/" title="应用系统体系架构-26：容器化技术"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-26：容器化技术</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_09/" title="应用系统体系架构-09：Java 并发编程"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-09：Java 并发编程</div></div></div></a><a class="pagination-related no-desc" href="/2026/12/18/SE3353_02/" title="应用系统体系架构-02：MCP 协议"><img class="cover" src="/img/background11.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">应用系统体系架构-02：MCP 协议</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">157</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">13</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%97%B6%E5%BA%8F%E6%95%B0%E6%8D%AE%E7%89%B9%E5%BE%81"><span class="toc-text">时序数据特征</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%89%A9%E7%90%86%E5%B7%A5%E4%BD%9C%E8%B4%9F%E8%BD%BD"><span class="toc-text">物理工作负载</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%9A%E7%94%A8%E5%BA%93%E7%93%B6%E9%A2%88"><span class="toc-text">通用库瓶颈</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%B6%E5%BA%8F%E7%94%9F%E6%80%81%E5%88%86%E7%B1%BB"><span class="toc-text">时序生态分类</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E6%A8%A1%E5%9E%8B%E5%8D%8F%E8%AE%AE"><span class="toc-text">数据模型协议</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E5%85%83%E7%B4%A0%E7%BB%93%E6%9E%84"><span class="toc-text">核心元素结构</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%A1%8C%E5%8D%8F%E8%AE%AE%E7%BC%96%E7%A0%81"><span class="toc-text">行协议编码</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9F%BA%E6%95%B0%E7%88%86%E7%82%B8%E6%9D%83%E8%A1%A1"><span class="toc-text">基数爆炸权衡</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AD%98%E5%82%A8%E5%BC%95%E6%93%8E%E6%BC%94%E8%BF%9B"><span class="toc-text">存储引擎演进</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%8F%E5%85%B8%E5%AD%98%E5%82%A8%E5%BC%95%E6%93%8E"><span class="toc-text">经典存储引擎</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%B6%E5%BA%8F%E5%80%92%E6%8E%92%E7%B4%A2%E5%BC%95"><span class="toc-text">时序倒排索引</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%93%E7%94%A8%E5%8E%8B%E7%BC%A9%E7%AE%97%E6%B3%95"><span class="toc-text">专用压缩算法</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E7%89%87%E4%B8%8E%E5%8E%8B%E7%BC%A9"><span class="toc-text">分片与压缩</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%96%B0%E4%BB%A3%E5%88%97%E5%BC%8F%E5%BC%95%E6%93%8E"><span class="toc-text">新代列式引擎</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%88%E7%BB%93%E5%9F%BA%E6%95%B0%E5%8D%B1%E6%9C%BA"><span class="toc-text">终结基数危机</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B6%85%E8%A1%A8%E4%B8%8E%E6%9F%A5%E8%AF%A2"><span class="toc-text">超表与查询</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B6%85%E8%A1%A8%E5%88%86%E5%9D%97%E6%9C%BA%E5%88%B6"><span class="toc-text">超表分块机制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%9E%E7%BB%AD%E8%81%9A%E5%90%88%E5%85%B3%E8%81%94"><span class="toc-text">连续聚合关联</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9F%A5%E8%AF%A2%E8%AF%AD%E8%A8%80%E6%BC%94%E5%8F%98"><span class="toc-text">查询语言演变</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AE%A1%E9%81%93%E7%AA%97%E5%8F%A3%E5%AE%9E%E6%88%98"><span class="toc-text">管道窗口实战</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8E%9F%E7%94%9F%E6%9F%A5%E8%AF%A2%E5%88%86%E6%9E%90"><span class="toc-text">原生查询分析</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%87%87%E9%9B%86%E4%B8%8E%E5%BE%AE%E6%9C%8D%E5%8A%A1"><span class="toc-text">采集与微服务</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8F%92%E4%BB%B6%E9%87%87%E9%9B%86%E7%AE%A1%E9%81%93"><span class="toc-text">插件采集管道</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%A2%E6%88%B7%E7%AB%AF%E6%89%B9%E5%86%99%E5%85%A5"><span class="toc-text">客户端批写入</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%81%A5%E6%B5%8B%E5%BE%AE%E6%9C%8D%E5%8A%A1"><span class="toc-text">遥测微服务</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%99%8D%E9%87%87%E6%A0%B7%E4%B8%8E%E9%9B%86%E7%BE%A4"><span class="toc-text">降采样与集群</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%9A%E5%88%86%E8%BE%A8%E7%8E%87%E5%AD%98%E5%82%A8"><span class="toc-text">多分辨率存储</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BB%BB%E5%8A%A1%E9%99%8D%E9%87%87%E6%A0%B7"><span class="toc-text">任务降采样</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%87%E6%9C%9F%E7%89%A9%E7%90%86%E5%89%94%E9%99%A4"><span class="toc-text">过期物理剔除</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AD%98%E7%AE%97%E5%88%86%E7%A6%BB%E9%9B%86%E7%BE%A4"><span class="toc-text">存算分离集群</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AB%AF%E8%BE%B9%E4%BA%91%E5%8D%8F%E5%90%8C"><span class="toc-text">端边云协同</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BC%82%E5%B8%B8%E6%A3%80%E6%B5%8B%E5%91%8A%E8%AD%A6"><span class="toc-text">异常检测告警</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AE%9E%E6%88%98%E4%B8%8E%E8%BF%90%E7%BB%B4"><span class="toc-text">实战与运维</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%A6%E8%81%94%E7%BD%91%E7%89%B9%E5%BE%81"><span class="toc-text">车联网特征</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%99%BE%E4%B8%87%E9%81%A5%E6%B5%8B%E6%9E%B6%E6%9E%84"><span class="toc-text">百万遥测架构</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%AF%E8%A7%82%E6%B5%8B%E4%B8%89%E6%94%AF%E6%9F%B1"><span class="toc-text">可观测三支柱</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%9B%91%E6%8E%A7%E5%A4%A7%E5%B1%8F%E9%93%BE%E8%B7%AF"><span class="toc-text">监控大屏链路</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%86%99%E5%85%A5%E4%B8%8E%E8%AF%BB%E8%B0%83%E4%BC%98"><span class="toc-text">写入与读调优</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%89%E5%9E%8B%E5%86%B3%E7%AD%96%E7%9F%A9%E9%98%B5"><span class="toc-text">选型决策矩阵</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%83%AD%E5%A4%B1%E6%8E%A7%E9%A2%84%E8%AD%A6"><span class="toc-text">热失控预警</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%90%E7%BB%B4%E4%B8%8E%E5%A4%9A%E6%A8%A1"><span class="toc-text">运维与多模</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%8D%E7%9B%98%E4%B8%8E%E6%80%9D%E8%BE%A8"><span class="toc-text">复盘与思辨</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
