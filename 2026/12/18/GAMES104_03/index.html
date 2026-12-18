@@ -1,0 +1,745 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>现代游戏引擎-03：构建游戏世界 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="万物皆对象 当我们在电脑屏幕上看到一片生机勃勃的三维战场时，作为游戏引擎开发者，必须首先抽象并回答三个根本问题：这个世界由什么组成？如何在代码里描述它们？当数量达到几十万时如何高效管理它们？ 仔细拆解任何一款 3D 游戏场景，其中的元素大体可归为四大类：  动态游戏对象 Dynamic Game Objects：会自主移动、响应输入或发生状态变化的实体，例如士兵、坦克、侦察无人机、发射出去的防空导">
+<meta property="og:type" content="article">
+<meta property="og:title" content="现代游戏引擎-03：构建游戏世界">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/GAMES104_03/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="万物皆对象 当我们在电脑屏幕上看到一片生机勃勃的三维战场时，作为游戏引擎开发者，必须首先抽象并回答三个根本问题：这个世界由什么组成？如何在代码里描述它们？当数量达到几十万时如何高效管理它们？ 仔细拆解任何一款 3D 游戏场景，其中的元素大体可归为四大类：  动态游戏对象 Dynamic Game Objects：会自主移动、响应输入或发生状态变化的实体，例如士兵、坦克、侦察无人机、发射出去的防空导">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background3.png">
+<meta property="article:published_time" content="2026-12-18T02:30:03.000Z">
+<meta property="article:modified_time" content="2026-12-18T04:24:25.948Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="场景管理">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background3.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "现代游戏引擎-03：构建游戏世界",
+  "url": "https://acannedfish.github.io/2026/12/18/GAMES104_03/",
+  "image": "https://acannedfish.github.io/img/background3.png",
+  "datePublished": "2026-12-18T02:30:03.000Z",
+  "dateModified": "2026-12-18T04:24:25.948Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/GAMES104_03/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '现代游戏引擎-03：构建游戏世界',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;现代游戏引擎-03：构建游戏世界&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">现代游戏引擎-03：构建游戏世界</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T02:30:03.000Z" title="发表于 2026-12-18 10:30:03">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T04:24:25.948Z" title="更新于 2026-12-18 12:24:25">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E7%8E%B0%E4%BB%A3%E6%B8%B8%E6%88%8F%E5%BC%95%E6%93%8E/">现代游戏引擎</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="万物皆对象">万物皆对象</h2>
+<p>当我们在电脑屏幕上看到一片生机勃勃的三维战场时，作为游戏引擎开发者，必须首先抽象并回答三个根本问题：<strong>这个世界由什么组成？如何在代码里描述它们？当数量达到几十万时如何高效管理它们？</strong></p>
+<p>仔细拆解任何一款 3D 游戏场景，其中的元素大体可归为四大类：</p>
+<ul>
+<li><strong>动态游戏对象 Dynamic Game Objects</strong>：会自主移动、响应输入或发生状态变化的实体，例如士兵、坦克、侦察无人机、发射出去的防空导弹与旋转的炮台。</li>
+<li><strong>静态游戏对象 Static Game Objects</strong>：在整个游玩过程中位置固定不动、主要提供视觉氛围与物理遮挡的物体，例如岩石、瞭望塔、木屋、围栏与木箱。</li>
+<li><strong>环境要素 Environments</strong>：构成宏大自然舞台背景的专用子系统，包括 <strong>天空 Sky</strong>（太阳、云层与大气散射）、<strong>植被 Vegetation</strong>（成片草地与森林）以及 <strong>地形 Terrain</strong>（绵延起伏的山川地貌）。</li>
+<li><strong>不可见功能对象 Invisible Functional Objects</strong>：玩家在最终画面里完全看不到它们，但它们是玩法逻辑与 AI 运转的隐形骨架，包括：
+<ul>
+<li><strong>空气墙 Air Wall</strong>：只具备物理碰撞体而没有渲染模型的透明屏障，用于防止玩家掉出地图边界。</li>
+<li><strong>触发区域 Trigger Area</strong>：一块隐形的空间盒子（如门前的感应区），一旦引擎检测到主角进入该区域，就立刻触发剧情过场动画、自动开门或刷怪机关。</li>
+<li><strong>导航网格 Navigation Mesh (NavMesh)</strong>：贴合在地面上的简化多边形网格，专门用来告诉 NPC“哪里能走、哪里有障碍”，从而实现自动寻路。</li>
+</ul>
+</li>
+</ul>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104522834.png" alt="构成游戏世界宏观背景的天空、植被与地形"></p>
+<p>在现代游戏引擎的设计哲学中，无论是看得见的士兵和岩石，还是看不见的空气墙和触发器，都被统一抽象为一种最基本的概念——<strong>游戏对象 Game Object（简称 GO，在 Unreal 中称 Actor）</strong>，即所谓“万物皆对象”。</p>
+<h2 id="对象描述">对象描述</h2>
+<p>确定了“万物皆对象”后，如何在程序代码中精准描述一个具体对象（比如一架侦察无人机）？最直观的思路是将其拆解为两面：<strong>属性 Property</strong>（描述它“是什么”，如三维坐标、外形、血量、剩余电量）与 <strong>行为 Behavior</strong>（描述它“能做什么”，如悬停、巡航、侦察扫描）。</p>
+<h3 id="继承困境">继承困境</h3>
+<p>学过传统 <strong>面向对象编程 Object-Oriented Programming (OOP)</strong> 的初学者，第一反应往往是用 <strong>类继承 Inheritance</strong> 来组织游戏对象：先写一个基类 <code>Drone</code>（无人机），包含位置、血量与飞行逻辑；接着策划要求增加一架能发射导弹的武装无人机 <code>ArmedDrone</code>，于是顺理成章让 <code>ArmedDrone</code> 继承 <code>Drone</code>，再补上弹药数 <code>ammo</code> 和开火方法 <code>fire()</code>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104523746.png" alt="面向对象继承方式描述普通无人机与武装无人机"></p>
+<p>这种做法在只有两三种物件的小 Demo 里看起来很优雅，但在真实游戏中很快会陷入灾难。游戏创意天马行空，完全不遵循现实世界的生物学单线分类树。设想策划提出以下需求：</p>
+<ul>
+<li>先有 <code>Car</code>（陆地汽车）与 <code>Boat</code>（水上船只），二者都继承自 <code>Vehicle</code>（载具）；现在要加一辆 <strong>水陆两栖战车 <code>AmphibiousVehicle</code></strong>，它同时需要汽车的轮子驾驶和船只的浮力推进。在 C++ 中强行使用多重继承会形成臭名昭著的 <strong>菱形继承 Diamond Inheritance</strong>（基类 <code>Vehicle</code> 的血量、坐标等成员被继承了两份，引发严重的二义性与内存布局复杂化）。</li>
+<li>再比如一把会说话的魔法剑（既是武器又是 NPC）、或者一辆可以变形成机器人的卡车。如果全靠类继承硬凑，继承树很快会膨胀得深不见底，牵一发而动全身。</li>
+</ul>
+<h3 id="组件化设计">组件化设计</h3>
+<p>工业界解决这一难题的通行法则是 <strong>基于组件的设计 Component-Based Design</strong>，其核心原则是软件工程中著名的 <strong>组合优于继承 Composition over Inheritance</strong>。</p>
+<p>初学者可以用两个现实生活中的例子瞬间理解它：工地上的装载机、压路机、挖掘机并不需要各自从头独立造底盘，而是共享标准化的发动机、驾驶室与车轮模块，只替换前端的铲斗、压轮或挖斗；现代模块化步枪通过标准皮卡汀尼导轨，按需自由安装瞄准镜、战术手电、消音器或榴弹发射器。</p>
+<p>同理，游戏引擎把 <strong>GameObject 本身瘦身为一个空壳容器</strong>，而把每项正交独立的能力拆分成一个个可插拔的积木块——<strong>组件 Component</strong>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104524470.png" alt="无人机由变换、模型、运动、物理、动画与AI等组件拼装而成"></p>
+<p>按照组件化思维，一架普通侦察无人机就是由五个标准组件拼装出来的：</p>
+<ul>
+<li><strong>变换组件 Transform</strong>：记录对象在 3D 世界中的位置（Position）、旋转（Rotation）与缩放（Scale）。几乎所有场景对象都离不开它。</li>
+<li><strong>模型组件 Model</strong>：持有 3D 网格与材质贴图句柄，告诉渲染器该把物体画成什么样子。</li>
+<li><strong>运动组件 Motor</strong> 与 <strong>物理组件 Physics</strong>：负责速度推进、碰撞盒检测与重力/推力模拟。</li>
+<li><strong>动画组件 Animation</strong>：驱动无人机旋翼的高速旋转或机翼姿态微调。</li>
+<li><strong>AI 组件</strong>：负责自主巡逻路线规划与发现目标后的追踪决策。</li>
+</ul>
+<p>当需要武装无人机时，我们完全不必修改任何旧类或新建子类，只需给这架无人机动态插上一块 <code>Combat</code>（战斗开火）组件并更换 AI 配置即可；需要水陆两栖战车时，只需同时挂载“陆地车轮组件”和“水上浮力组件”。</p>
+<figure class="highlight cpp"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br></pre></td><td class="code"><pre><span class="line"><span class="keyword">class</span> <span class="title class_">Component</span> &#123;</span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="function"><span class="keyword">virtual</span> <span class="type">void</span> <span class="title">tick</span><span class="params">(<span class="type">float</span> dt)</span> </span>= <span class="number">0</span>; <span class="comment">// 每个组件各自实现每帧更新逻辑</span></span><br><span class="line">&#125;;</span><br><span class="line"></span><br><span class="line"><span class="keyword">class</span> <span class="title class_">GameObject</span> &#123;</span><br><span class="line">    std::vector&lt;Component*&gt; components; <span class="comment">// 轻量容器，仅管理挂载的组件列表</span></span><br><span class="line"><span class="keyword">public</span>:</span><br><span class="line">    <span class="function"><span class="type">void</span> <span class="title">addComponent</span><span class="params">(Component* c)</span></span>;</span><br><span class="line">    <span class="function"><span class="keyword">template</span>&lt;<span class="keyword">typename</span> T&gt; T* <span class="title">getComponent</span><span class="params">()</span></span>; <span class="comment">// 按类型检索自身组件</span></span><br><span class="line">&#125;;</span><br></pre></td></tr></table></figure>
+<p>如今几乎所有主流商业引擎——无论是 Unity 的 <code>GameObject + Component</code>，还是 Unreal Engine 的 <code>Actor + ActorComponent</code>——都建立在这一组件化基石之上。</p>
+<h2 id="更新机制">更新机制</h2>
+<p>把整个游戏世界拆解为成千上万个挂载了不同组件的 GameObject 后，在游戏主循环的每一帧（Tick）里，引擎究竟应该按照什么顺序遍历并驱动它们更新？工程上有两种截然不同的调度思路。</p>
+<h3 id="按对象更新">按对象更新</h3>
+<p><strong>基于对象的更新 Object-based Tick</strong> 是最符合人类直觉的写法：写一个外层循环依次遍历场景中的每一个 GameObject（先处理士兵 A，再处理坦克 B，再处理无人机 C……），在每个对象内部依次调用它的运动、控制、动画、物理等组件的 <code>tick()</code> 函数。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104525308.png" alt="按游戏对象顺序依次执行各组件的更新流程"></p>
+<p>这种方式的优点是逻辑高度内聚，排查某个具体角色的 Bug 时，顺着它的单次循环就能看完它这一帧干的所有事。但它有两个严重的硬件性能缺陷：</p>
+<ol>
+<li><strong>缓存命中率低（Cache Miss）</strong>：CPU 刚把士兵 A 的动画代码与骨骼数据搬进高速缓存，下一微秒就跳去执行他的物理代码，紧接着又跳去读 AI 行为树，不同系统的代码与零散数据在缓存中疯狂互相顶替驱逐，导致 CPU 大量时间耗费在等待主存读取上。</li>
+<li><strong>极难多核并行</strong>：对象 A 的更新过程可能中途读取了对象 B 的位置，对象之间存在隐蔽的先后依赖，难以放心地把循环直接拆给多个 CPU 核心并发执行。</li>
+</ol>
+<h3 id="按组件更新">按组件更新</h3>
+<p><strong>基于组件的更新 Component-based Tick</strong> 则把遍历维度翻转了过来：引擎不再按“对象”循环，而是按 <strong>子系统/组件类型</strong> 分批集中更新——先把全场所有对象的 Motor 组件一口气全部更新完，再把全场所有对象的 Controller 组件全部更新完，接着集中更新所有 Animation 组件，最后统一跑 Physics 与 Render。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104526027.png" alt="按组件类型分批执行更新的系统调度流程"></p>
+<p>这种批处理调度方式带来了巨大的性能红利：</p>
+<ol>
+<li><strong>极致的缓存局部性（Cache Locality）</strong>：同一类组件（例如所有角色的 <code>Transform</code> 或 <code>Animation</code> 数据）可以被引擎紧密连续地存放在同一块内存数组中；CPU 顺序线性扫描时，硬件预取器能精准提前把下一批数据载入 L1/L2 缓存，指令缓存（I-Cache）也始终只需反复执行同一段紧凑代码，速度提升数倍。</li>
+<li><strong>天然适合多核并行</strong>：同一批次中 1000 个独立角色的动画姿态采样彼此互不干扰，引擎可以直接用多线程或 Job System 把这 1000 个任务瞬间平分给 16 个 CPU 核心并行算完。这也是后来 <strong>面向数据编程（DOP）与 ECS 架构</strong> 的核心雏形。</li>
+</ol>
+<h2 id="事件通信">事件通信</h2>
+<p>虚拟世界里的对象不可能各自活在孤岛上，它们之间每时每刻都在发生复杂互动。设想战场上有一颗炸弹被引爆：半径 10 米内的士兵要扣血并播放倒地受击动画，坦克要计算装甲损耗并震动屏幕，低空直升机要机身晃动，旁边的碎石要被气浪掀飞，同时任务系统可能要记录一次“成功爆破”。</p>
+<p>如果用最原始的 <strong>硬编码 Hardcode</strong> 方式实现，炸弹的 <code>Explode()</code> 函数内部就必须逐一引入士兵、坦克、直升机、石头、任务管理器的头文件，并写满 <code>if (obj is Soldier) ... else if (obj is Tank) ...</code>。这会造成灾难性的 <strong>紧耦合 Tight Coupling</strong>：每当策划新增一种“可被炸毁的木桶”或“会受惊逃跑的小鹿”，程序员都必须回来修改炸弹的核心源码。</p>
+<p>为了彻底解耦消息发送方与接收方，现代引擎普遍采用 <strong>事件机制 Event Mechanism</strong>（底层设计模式称为 <strong>发布-订阅模式 Publish-Subscribe Pattern</strong>，就像电台广播与收音机）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104527478.png" alt="通过事件机制将爆炸发送方与各类响应对象彻底解耦"></p>
+<ul>
+<li><strong>发布者 Publisher（炸弹）</strong>：爆炸瞬间只需向全局事件中心广播一条标准消息 <code>OnExplode(爆炸坐标, 半径, 伤害值)</code>，完全无需关心周围到底有没有士兵、坦克或木桶。</li>
+<li><strong>订阅者 Subscriber（士兵、坦克、木桶等）</strong>：各自在初始化时向事件中心登记“我对 <code>OnExplode</code> 事件感兴趣，触发时请通知我”。收到广播后，士兵自己计算扣血，木桶自己碎裂，彼此互不知晓对方存在。新增任何可破坏物体时，炸弹代码一行都不用改。</li>
+</ul>
+<p>Unity 的 <code>UnityEvent / C# Event</code> 与 Unreal Engine 的 <code>Delegate / Event Dispatcher</code> 都是这一思想的标准落地。</p>
+<h2 id="场景管理">场景管理</h2>
+<p>当一个开放世界地图中同时存在 10 万个游戏对象时，引擎每帧都需要高频执行两类核心查找：</p>
+<ol>
+<li><strong>按唯一标识查询</strong>：已知某对象的唯一 ID（如 GUID），立刻找到它在内存中的指针。使用 <strong>哈希表 Hash Table</strong> 可以将查询时间复杂度压低到常数级 <strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span></strong>——无论场景有 100 个还是 100 万个物体，都能一步直达。</li>
+<li><strong>按三维空间位置查询</strong>：例如“手雷在坐标 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mn>120</mn><mo separator="true">,</mo><mn>5</mn><mo separator="true">,</mo><mn>340</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(120, 5, 340)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord">120</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">5</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">340</span><span class="mclose">)</span></span></span></span> 处爆炸，请瞬间找出半径 10 米内的所有敌人”，或者“相机视锥内能看到哪些建筑”。</li>
+</ol>
+<p>如果把 10 万个对象简单堆在一个数组里，每次爆炸都从头到尾逐个算距离，时间复杂度是线性级 <strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span></strong>（需计算 10 万次距离），每帧执行几十次就会瞬间把 CPU 拖垮。为此，引擎必须借助 <strong>空间划分 Spatial Partitioning</strong> 与 <strong>空间数据结构 Spatial Data Structures</strong>，把无关的远处物体整批排除在外。</p>
+<h3 id="网格与四叉树">网格与四叉树</h3>
+<p>最容易理解的空间划分是 <strong>均匀网格 Uniform Grid</strong>：像在地图上铺一张方格棋盘，每个格子里记录落在其中的物体列表。当坐标 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, y)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mclose">)</span></span></span></span> 发生爆炸时，只需用除法一步算出所在格子编号，仅检查该格子及周围相邻格子即可。</p>
+<p>但真实游戏世界的物体分布极度不均匀——繁华的主城广场上挤着上千名玩家和摊位，而城外几平方公里的荒漠可能只有两块石头。如果均匀网格切得很细，荒漠会浪费海量空网格内存；如果切得很粗，主城单个格子里依然塞满上千个物体，退化回暴力遍历。</p>
+<p>解决分布不均的经典智慧是 <strong>层级自适应划分 Hierarchical Segmentation</strong>——正如快递地址按“国家 → 省份 → 城市 → 街道 → 门牌号”逐级缩小范围一样。在二维平面上最常用的结构是 <strong>四叉树 Quadtree</strong>：初始时整张地图是一个大正方形根节点；每当某个格子里的物体数量超过预设上限（例如 8 个），就把它均匀切分成东北、西北、东南、西南 4 个子象限并递归向下；而空旷无物的荒漠保持大格子不再细分。通过四叉树，10 万个物体的空间检索复杂度从 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span>（10 万次）骤降至对数级 <strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mi>log</mi><mo>⁡</mo><mi>N</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(\log N)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mop">lo<span style="margin-right:0.01389em;">g</span></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mclose">)</span></span></span></span></strong>（仅需约十几次判断即可精确定位）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104528186.png" alt="均匀网格划分与自适应细分的四叉树对比"></p>
+<h3 id="常见空间结构">常见空间结构</h3>
+<p>不同的游戏品类与三维场景特征，需要匹配不同的空间数据结构：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104528872.png" alt="引擎常用的四类空间数据结构：BVH、BSP、八叉树与场景图"></p>
+<ul>
+<li><strong>八叉树 Octree</strong>：四叉树向三维空间的自然推广，将大立方体沿 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mo separator="true">,</mo><mi>Y</mi><mo separator="true">,</mo><mi>Z</mi></mrow><annotation encoding="application/x-tex">X, Y, Z</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span></span></span></span> 三个轴一分为八个小立方体，非常适合高空飞行、多层立体建筑与室外 3D 场景。</li>
+<li><strong>层次包围盒 BVH（Bounding Volume Hierarchy）</strong>：与四叉树/八叉树“切割固定空间”的思路不同，BVH <strong>直接围绕物体本身进行分组聚类</strong>——给每个物体套上紧凑的简化几何壳（如与坐标轴平行的 <strong>轴对齐包围盒 AABB</strong> 或紧贴物体旋转朝向的 <strong>有向包围盒 OBB</strong>），再把邻近物体的小盒子两两打包进更大的父包围盒，直至形成一棵包围盒树。BVH 的最大优势是物体移动时只需局部微调包围盒，维护成本极低，是现代物理碰撞检测与光线追踪的绝对主力。</li>
+<li><strong>二叉空间分割 BSP（Binary Space Partitioning）</strong>：使用任意角度的分割平面递归将空间一分为二，特别适合墙壁棱角分明的室内建筑，历史上在《Doom》《Quake》等室内 FPS 游戏的可见性裁剪与碰撞检测中立下汗马功劳。</li>
+<li><strong>场景图 Scene Graph</strong>：严格来说它管理的不是“空间切分”，而是对象之间的 <strong>逻辑父子变换层级</strong>（例如太阳 → 地球 → 月球，或坦克底盘 → 炮塔 → 炮管）。每个子节点只记录相对于父节点的局部坐标，当父节点移动或旋转时，整棵子树自动跟随变换，极大简化了复杂组合体的运动控制。</li>
+</ul>
+<h2 id="进阶思考">进阶思考</h2>
+<p>在实际商业引擎落地上述机制时，还会遇到三个非常经典、初学者容易忽略的工程细节：</p>
+<ul>
+<li><strong>对象绑定与更新时序</strong>：当角色骑在奔跑的战马上，或手里握着一把剑时，子对象（角色/剑）的最终世界位置依赖于父对象（战马/手掌）的当前位置。如果主循环不小心先更新了剑的位置、再更新了角色手掌的位置，就会导致剑每一帧都落后手掌一帧，高速奔跑时肉眼可见武器与手掌脱节抖动！因此场景图必须严格按“先父后子”的拓扑顺序更新变换矩阵。</li>
+<li><strong>组件间显式依赖</strong>：即便在同一对象内部，各组件也有严格的因果先后顺序——例如必须先由玩家输入驱动 <code>Motor</code> 算出期望位移，再交给 <code>Physics</code> 检测墙体碰撞并修正合法位置，最后由 <code>Animation</code> 根据最终落脚坡度解算 <strong>反向运动学 IK（Inverse Kinematics，根据双脚目标着地点反推膝盖与髋关节弯曲角度，防止角色站在斜坡上悬空或穿地）</strong>。因此引擎主循环需显式维护组件依赖图。</li>
+<li><strong>同步事件 vs 异步事件队列</strong>：事件触发后，是立刻在原地同步执行所有订阅者的回调函数（Immediate），还是先把事件存进队列、等本帧主逻辑跑完再统一派发（Queued）？同步派发零延迟，但如果回调 A 里又触发了事件 B、或者回调里顺手销毁了正在遍历的订阅者列表，极易引发死循环与崩溃；异步事件队列彻底避免了重入与竞态风险且便于多线程并行，代价是最多引入一帧的响应延迟。成熟引擎通常会同时提供两种模式，让开发者按场景权衡选用。</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/GAMES104_03/">https://acannedfish.github.io/2026/12/18/GAMES104_03/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background3.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_02/" title="现代游戏引擎-02：引擎分层架构"><img class="cover" src="/img/background2.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">现代游戏引擎-02：引擎分层架构</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_04/" title="现代游戏引擎-04：游戏渲染基础"><img class="cover" src="/img/background4.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">现代游戏引擎-04：游戏渲染基础</div></div></div></a></nav><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%87%E7%89%A9%E7%9A%86%E5%AF%B9%E8%B1%A1"><span class="toc-number">1.</span> <span class="toc-text">万物皆对象</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%AF%B9%E8%B1%A1%E6%8F%8F%E8%BF%B0"><span class="toc-number">2.</span> <span class="toc-text">对象描述</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%A7%E6%89%BF%E5%9B%B0%E5%A2%83"><span class="toc-number">2.1.</span> <span class="toc-text">继承困境</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BB%84%E4%BB%B6%E5%8C%96%E8%AE%BE%E8%AE%A1"><span class="toc-number">2.2.</span> <span class="toc-text">组件化设计</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%9B%B4%E6%96%B0%E6%9C%BA%E5%88%B6"><span class="toc-number">3.</span> <span class="toc-text">更新机制</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8C%89%E5%AF%B9%E8%B1%A1%E6%9B%B4%E6%96%B0"><span class="toc-number">3.1.</span> <span class="toc-text">按对象更新</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8C%89%E7%BB%84%E4%BB%B6%E6%9B%B4%E6%96%B0"><span class="toc-number">3.2.</span> <span class="toc-text">按组件更新</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BA%8B%E4%BB%B6%E9%80%9A%E4%BF%A1"><span class="toc-number">4.</span> <span class="toc-text">事件通信</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%BA%E6%99%AF%E7%AE%A1%E7%90%86"><span class="toc-number">5.</span> <span class="toc-text">场景管理</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BD%91%E6%A0%BC%E4%B8%8E%E5%9B%9B%E5%8F%89%E6%A0%91"><span class="toc-number">5.1.</span> <span class="toc-text">网格与四叉树</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B8%B8%E8%A7%81%E7%A9%BA%E9%97%B4%E7%BB%93%E6%9E%84"><span class="toc-number">5.2.</span> <span class="toc-text">常见空间结构</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BF%9B%E9%98%B6%E6%80%9D%E8%80%83"><span class="toc-number">6.</span> <span class="toc-text">进阶思考</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>

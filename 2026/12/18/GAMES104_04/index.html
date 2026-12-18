@@ -1,0 +1,778 @@
+<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>现代游戏引擎-04：游戏渲染基础 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="工程挑战 许多初学者在大学《计算机图形学》课程中写过简单的光线追踪器或渲染过一个旋转的茶壶，但真正走进游戏引擎的渲染系统时，会发现二者有着天壤之别。学术图形学往往聚焦于单个物体、某一种光学现象的数学推导与物理正确性，并不在意渲染一帧花了十秒还是十分钟；而游戏引擎的渲染系统是一套在真实硬件极限边缘走钢丝的 系统工程架构，必须同时迎战四大苛刻挑战：  极高的场景复杂度：每一帧都需要统筹绘制成千上万个几">
+<meta property="og:type" content="article">
+<meta property="og:title" content="现代游戏引擎-04：游戏渲染基础">
+<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/GAMES104_04/index.html">
+<meta property="og:site_name" content="aCannedFish&#39;s Home">
+<meta property="og:description" content="工程挑战 许多初学者在大学《计算机图形学》课程中写过简单的光线追踪器或渲染过一个旋转的茶壶，但真正走进游戏引擎的渲染系统时，会发现二者有着天壤之别。学术图形学往往聚焦于单个物体、某一种光学现象的数学推导与物理正确性，并不在意渲染一帧花了十秒还是十分钟；而游戏引擎的渲染系统是一套在真实硬件极限边缘走钢丝的 系统工程架构，必须同时迎战四大苛刻挑战：  极高的场景复杂度：每一帧都需要统筹绘制成千上万个几">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://acannedfish.github.io/img/background4.png">
+<meta property="article:published_time" content="2026-12-18T02:30:04.000Z">
+<meta property="article:modified_time" content="2026-12-18T04:24:23.728Z">
+<meta property="article:author" content="aCannedFish">
+<meta property="article:tag" content="实时渲染">
+<meta name="twitter:card" content="summary">
+<meta name="twitter:image" content="https://acannedfish.github.io/img/background4.png"><script type="application/ld+json">{
+  "@context": "https://schema.org",
+  "@type": "BlogPosting",
+  "headline": "现代游戏引擎-04：游戏渲染基础",
+  "url": "https://acannedfish.github.io/2026/12/18/GAMES104_04/",
+  "image": "https://acannedfish.github.io/img/background4.png",
+  "datePublished": "2026-12-18T02:30:04.000Z",
+  "dateModified": "2026-12-18T04:24:23.728Z",
+  "author": [
+    {
+      "@type": "Person",
+      "name": "aCannedFish",
+      "url": "https://aCannedFish.github.io"
+    }
+  ]
+}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/GAMES104_04/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
+    (() => {
+      
+    const saveToLocal = {
+      set: (key, value, ttl) => {
+        if (!ttl) return
+        const expiry = Date.now() + ttl * 86400000
+        localStorage.setItem(key, JSON.stringify({ value, expiry }))
+      },
+      get: key => {
+        const itemStr = localStorage.getItem(key)
+        if (!itemStr) return undefined
+        const { value, expiry } = JSON.parse(itemStr)
+        if (Date.now() > expiry) {
+          localStorage.removeItem(key)
+          return undefined
+        }
+        return value
+      }
+    }
+
+    window.btf = {
+      saveToLocal,
+      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
+        const script = document.createElement('script')
+        script.src = url
+        script.async = true
+        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
+        script.onload = script.onreadystatechange = () => {
+          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
+        }
+        script.onerror = reject
+        document.head.appendChild(script)
+      }),
+      getCSS: (url, id) => new Promise((resolve, reject) => {
+        const link = document.createElement('link')
+        link.rel = 'stylesheet'
+        link.href = url
+        if (id) link.id = id
+        link.onload = link.onreadystatechange = () => {
+          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
+        }
+        link.onerror = reject
+        document.head.appendChild(link)
+      }),
+      addGlobalFn: (key, fn, name = false, parent = window) => {
+        if (!true && key.startsWith('pjax')) return
+        const globalFn = parent.globalFn || {}
+        globalFn[key] = globalFn[key] || {}
+        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
+        parent.globalFn = globalFn
+      }
+    }
+  
+      
+      const activateDarkMode = () => {
+        document.documentElement.setAttribute('data-theme', 'dark')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
+        }
+      }
+      const activateLightMode = () => {
+        document.documentElement.setAttribute('data-theme', 'light')
+        if (document.querySelector('meta[name="theme-color"]') !== null) {
+          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
+        }
+      }
+
+      btf.activateDarkMode = activateDarkMode
+      btf.activateLightMode = activateLightMode
+
+      const theme = saveToLocal.get('theme')
+    
+          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
+        
+      
+      const asideStatus = saveToLocal.get('aside-status')
+      if (asideStatus !== undefined) {
+        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
+      }
+    
+      
+    const detectApple = () => {
+      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
+        document.documentElement.classList.add('apple')
+      }
+    }
+    detectApple()
+  
+    })()
+  </script><script>const GLOBAL_CONFIG = {
+  root: '/',
+  algolia: undefined,
+  localSearch: undefined,
+  translate: undefined,
+  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
+  copy: {
+    success: '复制成功',
+    error: '复制失败',
+    noSupport: '浏览器不支持'
+  },
+  relativeDate: {
+    homepage: false,
+    post: false
+  },
+  runtime: '',
+  dateSuffix: {
+    just: '刚刚',
+    min: '分钟前',
+    hour: '小时前',
+    day: '天前',
+    month: '个月前'
+  },
+  copyright: undefined,
+  lightbox: 'null',
+  Snackbar: undefined,
+  infinitegrid: {
+    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
+    buttonText: '加载更多'
+  },
+  isPhotoFigcaption: false,
+  islazyloadPlugin: false,
+  isAnchor: false,
+  percent: {
+    toc: true,
+    rightside: false,
+  },
+  autoDarkmode: false
+}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
+  title: '现代游戏引擎-04：游戏渲染基础',
+  isHighlightShrink: false,
+  isToc: true,
+  pageType: 'post'
+}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
+<style data-katex-display>
+/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
+#article-container .katex .katex-mathml {
+  display: none !important;
+}
+
+/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
+#article-container .katex {
+  display: inline !important;
+}
+
+#article-container .katex-display > .katex {
+  display: block !important;
+}
+</style>
+</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;现代游戏引擎-04：游戏渲染基础&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">现代游戏引擎-04：游戏渲染基础</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T02:30:04.000Z" title="发表于 2026-12-18 10:30:04">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T04:24:23.728Z" title="更新于 2026-12-18 12:24:23">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E7%8E%B0%E4%BB%A3%E6%B8%B8%E6%88%8F%E5%BC%95%E6%93%8E/">现代游戏引擎</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="工程挑战">工程挑战</h2>
+<p>许多初学者在大学《计算机图形学》课程中写过简单的光线追踪器或渲染过一个旋转的茶壶，但真正走进游戏引擎的渲染系统时，会发现二者有着天壤之别。学术图形学往往聚焦于单个物体、某一种光学现象的数学推导与物理正确性，并不在意渲染一帧花了十秒还是十分钟；而游戏引擎的渲染系统是一套在真实硬件极限边缘走钢丝的 <strong>系统工程架构</strong>，必须同时迎战四大苛刻挑战：</p>
+<ol>
+<li><strong>极高的场景复杂度</strong>：每一帧都需要统筹绘制成千上万个几何体，叠加数十种截然不同的材质、阴影、水面与半透明粒子特效。</li>
+<li><strong>复杂的异构硬件协同</strong>：现代计算机由擅长复杂逻辑分支的 CPU 与擅长海量数据并行的 GPU 共同组成，两者之间存在复杂的内存隔离与带宽瓶颈。</li>
+<li><strong>硬性实时帧率与高分辨率</strong>：从 1080P（约 200 万像素）到 4K（约 830 万像素）乃至 8K，引擎必须在 60 FPS（每帧仅约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16.67</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">16.67\,\mathrm{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16.67</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">ms</span></span></span></span></span>）甚至 VR 120 FPS（仅 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>8.33</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">8.33\,\mathrm{ms}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8.33</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">ms</span></span></span></span></span>）内稳定交付完整画面。</li>
+<li><strong>严格的资源预算</strong>：渲染系统并非独享整台电脑，它必须与物理碰撞、骨骼动画、AI 寻路、网络同步共同瓜分有限的 CPU 算力与系统内存。</li>
+</ol>
+<h2 id="渲染基础">渲染基础</h2>
+<p><strong>渲染管线 Rendering Pipeline</strong> 就像一条高度自动化的视觉加工流水线，负责把三维世界里的抽象数学模型（顶点坐标、三角形拓扑、材质属性与贴图），一步步加工成显示器屏幕上五彩斑斓的二维像素网格：</p>
+<ol>
+<li><strong>顶点处理与投影变换 Projection Transform</strong>：将模型上数百万个三维顶点依次从模型局部空间变换到世界空间、相机观察空间，再通过透视投影（模拟“近大远小”的真实人眼效果）映射到二维屏幕坐标系。</li>
+<li><strong>光栅化 Rasterization</strong>：根据三角形三个顶点的屏幕坐标，找出这个三角形覆盖了屏幕上哪些离散的像素格子，为每个被覆盖的格子生成一个 <strong>片元 Fragment</strong>（初学者常混淆片元与像素：片元是“候选像素”，它携带深度值、插值后的法线与贴图坐标等信息，只有通过深度遮挡测试的胜出片元才会最终写入屏幕成为像素）。</li>
+<li><strong>片元着色 Fragment Shading</strong>：对生成的数千万片元逐一运行 <strong>着色器 Shader</strong> 程序，执行数百条 <strong>算术逻辑单元 ALU（Arithmetic Logic Unit）</strong> 数学运算与十余次贴图读取，结合光源方向与材质属性计算出最终的 RGB 颜色。</li>
+</ol>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104530627.png" alt="渲染管线从三维顶点到最终像素的数据流转"></p>
+<p>在片元着色中，如何从二维图片中准确读取物体表面颜色称为 <strong>纹理采样 Texture Sampling</strong>。如果直接把一张高分辨率砖墙贴图贴到远处缩成几个像素的小房子上，一个屏幕像素会对应贴图上几十个颜色各异的原始像素（称为 <strong>纹素 Texel</strong>），只采其中一个点就会导致远处画面剧烈闪烁与锯齿（即 <strong>走样 Aliasing</strong>）。</p>
+<p>为此，图形硬件引入了 <strong>多级渐远纹理 Mipmap</strong> 与 <strong>三线性过滤 Trilinear Filtering</strong>：离线预先把原图按长宽各缩一半反复生成一整套尺寸递减的金字塔贴图（如 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1024</mn><mo>→</mo><mn>512</mn><mo>→</mo><mn>256</mn><mo>→</mo><mo>⋯</mo><mo>→</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">1024 \to 512 \to 256 \to \dots \to 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1024</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">512</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">256</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>）。运行时 GPU 根据当前屏幕像素覆盖纹素的疏密程度，先选出最接近的两层相邻 Mipmap，分别在每一层内对周围 4 个纹素做 <strong>双线性插值 Bilinear Filtering</strong>，最后在两层结果之间再做一次线性混合，从而在远近景平滑过渡中兼顾画面清晰度与抗锯齿效果。</p>
+<h2 id="硬件架构">硬件架构</h2>
+<p>想写出高性能的渲染引擎，必须摸清 <strong>GPU（图形处理器）</strong> 的脾气。CPU 像少数几位博学多才的教授，擅长处理复杂的条件分支与串行逻辑；而 GPU 像成千上万名整齐划一的流水线工人，专为 <strong>超大规模数据并行</strong> 而生。</p>
+<p>理解 GPU 并行机制的两个核心术语是：</p>
+<ul>
+<li><strong>SIMD（单指令多数据 Single Instruction Multiple Data）</strong>：一条指令同时对一组数据（如 4 个或 8 个浮点数）执行相同的加减乘除。</li>
+<li><strong>SIMT（单指令多线程 Single Instruction Multiple Threads）</strong>：GPU 将 SIMD 与硬件多线程结合，把 32 个（NVIDIA 称一个 <strong>Warp</strong>）或 64 个（AMD 称一个 <strong>Wavefront</strong>）像素/顶点线程绑定成一个执行小队，在每个时钟周期<strong>锁步执行完全同一条指令</strong>。这也引出了着色器编程的一条重要避坑法则——<strong>分支分化 Branch Divergence</strong>：如果同一个 Warp 里一半像素满足 <code>if (x &gt; 0)</code>、另一半走 <code>else</code>，硬件无法让它们各走各的路，只能被迫先跑完 <code>if</code> 分支（此时 <code>else</code> 的线程空等屏蔽），再回头跑 <code>else</code> 分支（<code>if</code> 的线程空等屏蔽），直接让并行吞吐量腰斩！</li>
+</ul>
+<p>从物理芯片布局看，一块现代桌面 GPU 由多个 <strong>GPC（Graphics Processing Cluster，图形处理集群）</strong> 组成，内部密布着大量 <strong>SM（Streaming Multiprocessor，流式多处理器）</strong>、数千个负责数学运算的 <strong>CUDA Core</strong>，以及专门负责纹理坐标寻址与硬件三线性过滤的专用 <strong>纹理映射单元 Texture Unit (TMU)</strong>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104531300.png" alt="GPU内部GPC、SM、纹理单元与线程组架构"></p>
+<h3 id="数据通路">数据通路</h3>
+<p>在经典 PC 硬件架构中，CPU 紧邻系统主存（RAM），GPU 紧邻超高带宽的独立显存（VRAM，如 GDDR6X 带宽可达数百至上千 GB/s），而 CPU 与 GPU 之间则通过 <strong>PCIe 总线</strong> 相连。PCIe 的传输延迟高且带宽远低于显存内部带宽（往往相差一个数量级以上）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104532021.png" alt="CPU主存与GPU显存之间的带宽差异与数据流向"></p>
+<p>这就决定了实时渲染的第一条铁律：<strong>尽可能消灭每帧从 CPU 到 GPU 的跨 PCIe 拷贝</strong>——将静态模型、贴图与动画资产提前常驻显存，每帧只上传极轻量的相机矩阵与物体位置变换。同时由于现代芯片的计算速度远快于内存搬运速度（即计算机体系结构中著名的 <strong>内存墙 / 冯·诺依曼瓶颈</strong>），渲染性能优化必须先借助剖析工具（如 RenderDoc、PIX）精准诊断当前帧究竟卡在四大受限（Bound）中的哪一环：</p>
+<ul>
+<li><strong>内存受限 Memory Bound</strong>：缓存命中率低，数据搬运耗时过长。</li>
+<li><strong>算术受限 ALU Bound</strong>：着色器里数学公式过于复杂，算术单元满载。</li>
+<li><strong>纹理单元受限 TMU Bound</strong>：贴图采样次数过多或过滤模式过重。</li>
+<li><strong>带宽受限 Bandwidth Bound</strong>：读写高分辨率帧缓冲（如 4K G-Buffer）耗尽显存带宽。</li>
+</ul>
+<h3 id="管线与架构">管线与架构</h3>
+<p>现代底层图形 API（如 Direct3D 12 与 Vulkan）打破了早年固定僵化的流水线限制，除传统的光栅化 <strong>图形管线 Graphics Pipeline</strong> 和通用并行 <strong>计算管线 Compute Pipeline</strong> 外，还引入了全新的 <strong>放大着色器 Amplification Shader</strong> 与 <strong>网格着色器 Mesh Shader</strong>，允许开发者在 GPU 上像写通用并行程序一样灵活裁剪、细分和动态生成几何网格。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104532743.png" alt="Direct3D 12图形管线、计算管线与Mesh Shader管线对比"></p>
+<p>不同终端平台的芯片架构差异也深刻影响着渲染引擎的设计策略：</p>
+<ul>
+<li><strong>主机统一内存架构 UMA</strong>：以 Xbox Series X 为例，8 核 Zen2 CPU 与 52 CU GPU 集成在同一块芯片（SoC）上，直接共享 16 GB GDDR6 内存池，天然省去了 PC 端的 PCIe 数据拷贝。</li>
+<li><strong>立即模式渲染 IMR vs 分块延迟渲染 TBDR</strong>：桌面端 PC 与主机供电充足、显存带宽充沛，多采用 <strong>IMR（Immediate Mode Rendering）</strong>，每个三角形提交后立即走完顶点到片元的整条管线并频繁读写外部显存；而手机与平板受限于电池容量与发热，读写外部主存极其耗电，因此移动端 GPU 普遍采用 <strong>TBDR（Tile-Based Deferred Rendering）</strong>——先跑完所有顶点着色，把落在屏幕每个小方格（Tile，如 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mo>×</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">16 \times 16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span></span></span></span> 像素）里的三角形分桶记录（Binning），随后逐个 Tile 把颜色和深度缓冲完全留在极高速、极省电的 GPU <strong>片上内存 On-chip Memory</strong> 里算完所有遮挡与着色，全部算好后再一次性写回外部主存，极大降低了带宽消耗与机身发烫。</li>
+</ul>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104533458.png" alt="桌面端IMR与移动端TBDR分块渲染架构对比"></p>
+<h2 id="渲染数据">渲染数据</h2>
+<p>回到组件化引擎中，一个角色模型究竟是如何被拆解为 GPU 能听懂的底层数据的？可渲染物体通过挂载 <strong>网格渲染组件 Mesh Render Component</strong>，由 <strong>网格图元 Mesh Primitive</strong>、<strong>材质 Material</strong>、<strong>纹理 Texture</strong> 与 <strong>着色器 Shader</strong> 四大要素共同定义。</p>
+<h3 id="顶点与索引">顶点与索引</h3>
+<p>任何复杂的 3D 曲面在计算机里最终都由无数微小的三角形拼接而成。为了节省显存，网格数据拆分为两张缓冲表：</p>
+<ul>
+<li><strong>顶点缓冲 Vertex Buffer (VB)</strong>：存放所有顶点的属性列表，每个顶点按预设结构（顶点声明 Vertex Declaration）记录三维坐标（Position）、用于计算明暗朝向的 <strong>法线 Normal</strong>、用于凹凸贴图计算的 <strong>切线 Tangent</strong>，以及把二维贴图精准“包裹”到三维表面上的二维 <strong>UV 坐标</strong>（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>U</mi><mo separator="true">,</mo><mi>V</mi><mo>∈</mo><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">U, V \in [0, 1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">U</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">∈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span>，类似把橘子皮摊平在平面上的坐标）。</li>
+<li><strong>索引缓冲 Index Buffer (IB)</strong>：存放一组整数编号，每 3 个编号拼成一个三角形（如 <code>[0, 1, 2, 0, 2, 3]</code>）。由于相邻三角形往往共用顶点，使用索引表可以避免在 VB 中反复复制同一顶点数据，大幅压缩显存占用。</li>
+</ul>
+<p>这里有一个初学者极易踩坑的几何细节——<strong>逐顶点法线与硬边拆分</strong>：一个立方体在几何上明明只有 8 个角点，但在 3D 引擎中往往必须存成 <strong>24 个顶点</strong>（6 个面 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>×</mo></mrow><annotation encoding="application/x-tex">\times</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6667em;vertical-align:-0.0833em;"></span><span class="mord">×</span></span></span></span> 每面 4 个顶点）。原因在于：如果 3 个垂直相交的面共用同一个角点且只存 1 条平均法线，光栅化插值后立方体锋利的棱角就会被错误地渲染成圆滚滚的“充气枕头”；只有把硬边处或 UV 接缝处的顶点在数据上拆分成多份，分别赋予各自所属面的精确法线，才能呈现出锐利的棱角边缘。</p>
+<h3 id="材质与子网格">材质与子网格</h3>
+<p><strong>材质 Material</strong> 决定了光线打在物体表面后的光学响应（金属为何闪耀镜面反光、布料为何柔和漫反射、玻璃为何透光折射）。游戏光照模型已从早年凭经验凑公式的 Phong 模型，全面演进至遵循能量守恒的 <strong>基于物理渲染 PBR（Physically Based Rendering）</strong> 模型以及专门刻画皮肤通透感的次表面散射模型。材质通过绑定漫反射贴图、法线贴图、粗糙度贴图、金属度贴图等多张纹理，配合自定义着色器共同生效。</p>
+<p>在实际游戏中，一个士兵模型浑身上下包含金属头盔、皮肤脸颊、棉质军装、皮革战靴等多种截然不同的材质。如果把每个部位都拆成独立的 VB 和 IB 文件管理会极其琐碎。引擎因此引入了 <strong>子网格 Submesh</strong> 机制：整个士兵的所有顶点和索引依然紧凑存放在同一对 VB/IB 中，只需将索引缓冲按材质分组切分为若干连续区间（记录起始偏移 <code>offset</code> 与索引数量 <code>count</code>），每个 Submesh 分别绑定对应的材质与 Shader 即可。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104534313.png" alt="通过Submesh索引偏移在单一模型上绑定多种材质"></p>
+<h3 id="实例化与合批">实例化与合批</h3>
+<p>设想战场上冲锋着 500 名外形完全相同的士兵。如果为每个士兵都在显存里复制一份一模一样的模型和贴图，显存瞬间就会爆掉。引擎的做法是建立全局 <strong>资源池 Resource Pool</strong>，只在显存里保存 1 份士兵网格与材质，而 500 个士兵 <strong>实例 Instance</strong> 各自只需保存极小的自身世界变换矩阵和指向资源池的句柄（Handle）。</p>
+<p>即便省下了显存，另一个瓶颈紧随其后——<strong>绘制调用 Draw Call</strong>。所谓 Draw Call，就是 CPU 准备好当前物体的模型、贴图与渲染状态后，向 GPU 下达一次“请把这个画出来”的指令。如果 500 个士兵傻傻地发 500 次 Draw Call，CPU 和图形驱动光是在频繁切换状态和发指令上就会累垮。因此引擎采用两大合批绝技：</p>
+<ol>
+<li><strong>按材质排序 Sort by Material</strong>：将使用相同 Shader 和材质的物体排在一起连续绘制，最大限度减少 GPU 昂贵的渲染管线状态切换。</li>
+<li><strong>GPU 实例化绘制 Instanced Rendering / Batching</strong>：把共享同一 Submesh 与材质的 500 个士兵的变换矩阵打包成一块数组，CPU 只需下达 <strong>1 次 Draw Call</strong>，GPU 就能在硬件内部一口气把 500 个位于不同位置的士兵全部画完。</li>
+</ol>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104535042.png" alt="通过资源池与实例句柄复用共享网格材质并支持合批绘制"></p>
+<h2 id="可见性裁剪">可见性裁剪</h2>
+<p>优化渲染性能最立竿见影的一句话是：“<strong>画得最快的三角形，就是根本不画的三角形</strong>。”在一个辽阔的开放世界中，玩家相机视野里真正看得到的物体往往不到总量的 10%，在提交 GPU 前迅速踢掉所有看不见的物体，称为 <strong>可见性裁剪 Visibility Culling</strong>。</p>
+<h3 id="包围体与视锥">包围体与视锥</h3>
+<p>相机在三维空间中能看到的范围是一个像截断金字塔一样的六面体，称为 <strong>视锥 View Frustum</strong>（由上、下、左、右、近裁剪面、远裁剪面 6 个平面围成）。如果拿一尊 5 万个三角形的雕像逐个三角形去算在不在视锥内，裁剪本身就比直接画还慢。因此引擎会预先给每个物体套上一层极简的数学外壳——<strong>包围体 Bounding Volume</strong>：</p>
+<ul>
+<li><strong>包围球 Bounding Sphere</strong>：仅需 1 个球心坐标加 1 个半径，旋转不变、求交最快，但对细长物体（如电线杆）包裹得太松散。</li>
+<li><strong>轴对齐包围盒 AABB（Axis-Aligned Bounding Box）</strong>：六个面始终与世界 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mo separator="true">,</mo><mi>Y</mi><mo separator="true">,</mo><mi>Z</mi></mrow><annotation encoding="application/x-tex">X, Y, Z</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.07153em;">Z</span></span></span></span> 轴平行，仅需记录最小点与最大点，计算极快。</li>
+<li><strong>有向包围盒 OBB（Oriented Bounding Box）</strong>：随物体一起旋转，贴合度极高，但求交计算略贵。</li>
+</ul>
+<p>在拥有数万物体的场景中，引擎将包围体组织进 <strong>四叉树 Quadtree</strong> 或 <strong>BVH（层次包围盒）</strong>，执行 <strong>层级视锥裁剪 Hierarchical View Frustum Culling</strong>：先测试高层大父节点的包围盒，只要父节点完全落在视锥外，其下包含的成百上千个子物体瞬间整批被剔除，连看都不用看！BVH 既可离线自顶向下/自底向上构建，也支持对动态移动物体进行增量插入更新。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104535934.png" alt="基于四叉树与BVH的层级视锥裁剪示意"></p>
+<h3 id="遮挡与PVS">遮挡与PVS</h3>
+<p>落在视锥内部的物体也未必能被玩家看到——比如一堵厚墙后面的房间、或高山背后的村庄。剔除被前方不透明物体完全挡住的目标，称为 <strong>遮挡剔除 Occlusion Culling</strong>。</p>
+<p>在室内与线性关卡中，经典高效方案是 <strong>潜在可见集 PVS（Potential Visibility Set）</strong>：离线阶段，工具自动将玩家可活动的空间切分为若干离散单元（Cell），或者分析房间之间门窗 <strong>传送门 Portal</strong> 的视线连通性，预先算好一张“可见性速查表”——记录“当相机位于单元 A 时，整个地图里最多只能看到哪些单元”。游戏运行时完全无需实时算几何遮挡，只需 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>O</mi><mo stretchy="false">(</mo><mn>1</mn><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">O(1)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">O</span><span class="mopen">(</span><span class="mord">1</span><span class="mclose">)</span></span></span></span> 查表即可瞬间扔掉绝大多数被墙挡住的房间，甚至还能提前指导硬盘流式预加载即将走进的房间资产。</p>
+<p>而在动态开放世界中，现代引擎更广泛采用 <strong>GPU 遮挡裁剪</strong>：在 GPU 上利用上一帧或深度预通道生成的 <strong>层级深度缓冲 HZB（Hierarchical Z-Buffer，类似深度图的 Mipmap 金字塔）</strong>，由计算着色器并行测试每个物体包围盒的最近深度是否比对应区域已绘制的最远深度还要深，从而在 GPU 端直接将完全被挡住的物体彻底剔除。</p>
+<h2 id="纹理压缩">纹理压缩</h2>
+<p>贴图是游戏显存占用和带宽消耗的头号大户（一张未压缩的 4K RGBA 贴图就高达 64 MB）。初学者常会疑惑：为什么游戏引擎不直接把贴图存成体积极小的 <strong>JPEG 或 PNG</strong> 格式放进显存？</p>
+<p>根本原因在于 <strong>访问模式完全冲突</strong>：JPEG 和 PNG 是面向硬盘存储与网络传输设计的，采用变长编码（如霍夫曼编码），必须从文件开头<strong>按顺序把整张图完整解压</strong>才能知道第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, y)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mclose">)</span></span></span></span> 个像素是什么颜色。而 GPU 成千上万个并行着色器线程每一纳秒都在根据任意 UV 坐标 <strong>随机读取单个纹素（Random Access）</strong>，根本不可能为了读一个点去顺序解压整张图。</p>
+<p>因此，游戏引擎必须使用专为 GPU 硬件电路定制的 <strong>块压缩 Block Compression</strong> 格式：</p>
+<ul>
+<li><strong>核心原理</strong>：将纹理均匀切分为固定大小的像素小块（例如 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>4</mn><mo>=</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">4 \times 4 = 16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span></span></span></span> 个纹素），每块被压缩为<strong>严格固定字节数</strong>（例如 8 字节或 16 字节，内部记录该块的代表端点颜色和每个纹素的插值索引权重）。因为每块大小固定，GPU 只需做一次简单的乘法加偏移就能瞬间算出目标块在显存中的物理地址，并由专用硬件电路在单周期内就地解压该小块，实现零延迟随机访问！</li>
+<li><strong>主流工业标准</strong>：PC 与主机平台早期采用 <strong>DXTC（BC1–BC5）</strong>，现代高画质标配为 <strong>BC7</strong>；移动端早期碎片化存在 <strong>ETC</strong>（Android）与 <strong>PVRTC</strong>（iOS），如今已逐步统一向块尺寸灵活可调、画质优异的 <strong>ASTC</strong> 标准演进。</li>
+</ul>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104536638.png" alt="面向GPU随机访问的块压缩格式原理与主流标准"></p>
+<h2 id="资产与集群">资产与集群</h2>
+<p>游戏中的三维模型资产主要通过四种创作方式产出：</p>
+<table>
+<thead>
+<tr>
+<th style="text-align:left">建模方式</th>
+<th style="text-align:left">核心原理与优势</th>
+<th style="text-align:left">主要工程局限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td style="text-align:left"><strong>多边形建模 Polymodeling</strong></td>
+<td style="text-align:left">美术在 Maya/Max/Blender 中手工推拉点线面；布线拓扑规整、面数完全可控</td>
+<td style="text-align:left">纯手工制作大型复杂场景耗费极大人力</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>数字雕刻 Sculpting</strong></td>
+<td style="text-align:left">在 ZBrush 中像捏黏土一样雕刻数千万面精细褶皱与肌理；艺术表现力极强</td>
+<td style="text-align:left">原始面数过于庞大，传统引擎需繁琐减面与烘焙法线</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>三维扫描 Scanning</strong></td>
+<td style="text-align:left">用摄影测量法直接扫描现实岩石、废墟与人体；极致逼真还原现实细节</td>
+<td style="text-align:left">原始点云/网格充满噪声与冗余，需繁重清理与重拓扑</td>
+</tr>
+<tr>
+<td style="text-align:left"><strong>程序化建模 Procedural</strong></td>
+<td style="text-align:left">在 Houdini 等工具中编写几何规则批量自动生成城市、道路与建筑；复用率极高</td>
+<td style="text-align:left">规则算法搭建门槛较高，微调个体艺术感相对受限</td>
+</tr>
+</tbody>
+</table>
+<p>随着数字雕刻与实景扫描技术的普及，现代开放世界每帧需要呈现的几何面数比十年前暴涨了十倍以上，传统由 CPU 逐物体裁剪、逐 Draw Call 提交的架构早已不堪重负。</p>
+<p>为此，次世代游戏渲染正全面转向 <strong>GPU 驱动管线 GPU-Driven Pipeline</strong> 与 <strong>集群网格管线 Cluster-Based Mesh Pipeline</strong>：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104537387.png" alt="基于Batch、Surf与Cluster层级的GPU驱动网格管线"></p>
+<ul>
+<li><strong>三级几何拆解</strong>：将海量场景拆分为 <strong>Batch</strong>（单次 <strong>间接绘制 <code>DrawIndirect</code></strong>——即绘制参数不再由 CPU 传入，而是直接由 GPU 计算着色器填进显存缓冲，彻底消除 CPU 瓶颈）→ <strong>Surf</strong>（按材质划分的子网格）→ <strong>Cluster</strong>（将所有模型切分成固定约 64～128 个三角形的微小网格簇）。</li>
+<li><strong>GPU 全自主细粒度裁剪</strong>：CPU 只需下达极少数命令，后续的视锥裁剪、背面裁剪、HZB 遮挡裁剪与深度排序全部由 GPU 以 Cluster 为微粒并发完成。</li>
+<li><strong>Nanite 虚拟微多边形</strong>：Unreal Engine 5 将这一思想推向极致（第 22 讲将全面拆解），把 Cluster 进一步组织成无缝衔接的层级 LOD 有向无环图，配合 GPU 常驻线程（Persistent Threads）与软硬混合光栅化，真正实现了数亿乃至十亿级影视资产的实时流畅渲染。</li>
+</ul>
+</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/GAMES104_04/">https://acannedfish.github.io/2026/12/18/GAMES104_04/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background4.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_03/" title="现代游戏引擎-03：构建游戏世界"><img class="cover" src="/img/background3.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">现代游戏引擎-03：构建游戏世界</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_05/" title="现代游戏引擎-05：光照材质与着色器"><img class="cover" src="/img/background5.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">现代游戏引擎-05：光照材质与着色器</div></div></div></a></nav><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%B7%A5%E7%A8%8B%E6%8C%91%E6%88%98"><span class="toc-number">1.</span> <span class="toc-text">工程挑战</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B8%B2%E6%9F%93%E5%9F%BA%E7%A1%80"><span class="toc-number">2.</span> <span class="toc-text">渲染基础</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%A1%AC%E4%BB%B6%E6%9E%B6%E6%9E%84"><span class="toc-number">3.</span> <span class="toc-text">硬件架构</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%95%B0%E6%8D%AE%E9%80%9A%E8%B7%AF"><span class="toc-number">3.1.</span> <span class="toc-text">数据通路</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AE%A1%E7%BA%BF%E4%B8%8E%E6%9E%B6%E6%9E%84"><span class="toc-number">3.2.</span> <span class="toc-text">管线与架构</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B8%B2%E6%9F%93%E6%95%B0%E6%8D%AE"><span class="toc-number">4.</span> <span class="toc-text">渲染数据</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%A1%B6%E7%82%B9%E4%B8%8E%E7%B4%A2%E5%BC%95"><span class="toc-number">4.1.</span> <span class="toc-text">顶点与索引</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9D%90%E8%B4%A8%E4%B8%8E%E5%AD%90%E7%BD%91%E6%A0%BC"><span class="toc-number">4.2.</span> <span class="toc-text">材质与子网格</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E4%BE%8B%E5%8C%96%E4%B8%8E%E5%90%88%E6%89%B9"><span class="toc-number">4.3.</span> <span class="toc-text">实例化与合批</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%AF%E8%A7%81%E6%80%A7%E8%A3%81%E5%89%AA"><span class="toc-number">5.</span> <span class="toc-text">可见性裁剪</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8C%85%E5%9B%B4%E4%BD%93%E4%B8%8E%E8%A7%86%E9%94%A5"><span class="toc-number">5.1.</span> <span class="toc-text">包围体与视锥</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%81%AE%E6%8C%A1%E4%B8%8EPVS"><span class="toc-number">5.2.</span> <span class="toc-text">遮挡与PVS</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%BA%B9%E7%90%86%E5%8E%8B%E7%BC%A9"><span class="toc-number">6.</span> <span class="toc-text">纹理压缩</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B5%84%E4%BA%A7%E4%B8%8E%E9%9B%86%E7%BE%A4"><span class="toc-number">7.</span> <span class="toc-text">资产与集群</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
+  const showKatex = () => {
+    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
+  }
+
+  if (!window.katex_js_css) {
+    window.katex_js_css = true
+    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
+    if (false) {
+      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
+    }
+  }
+
+  showKatex()
+})()</script><script>(() => {
+  const parseViewBox = viewBox => {
+    if (!viewBox) return null
+    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
+    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
+    return parts
+  }
+
+  const getSvgViewBox = svg => {
+    const attr = parseViewBox(svg.getAttribute('viewBox'))
+    if (attr) return attr
+
+    // Fallback: use bbox to build a viewBox
+    try {
+      const bbox = svg.getBBox()
+      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
+    } catch (e) {
+      // getBBox may fail on some edge cases; ignore
+    }
+
+    const w = Number(svg.getAttribute('width')) || 0
+    const h = Number(svg.getAttribute('height')) || 0
+    if (w > 0 && h > 0) return [0, 0, w, h]
+    return [0, 0, 100, 100]
+  }
+
+  const setSvgViewBox = (svg, vb) => {
+    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
+  }
+
+  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
+
+  const openSvgInNewTab = ({ source, initViewBox }) => {
+    const getClonedSvg = () => {
+      if (typeof source === 'string') {
+        const template = document.createElement('template')
+        template.innerHTML = source.trim()
+        const svg = template.content.querySelector('svg')
+        return svg ? svg.cloneNode(true) : null
+      }
+      if (source && typeof source.cloneNode === 'function') {
+        return source.cloneNode(true)
+      }
+      return null
+    }
+
+    const clone = getClonedSvg()
+    if (!clone) return
+    if (initViewBox && initViewBox.length === 4) {
+      clone.setAttribute('viewBox', initViewBox.join(' '))
+    }
+    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
+    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
+      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
+    }
+    // inject background to match current theme
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
+    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
+    if (!clone.style.background) clone.style.background = bg
+
+    const serializer = new XMLSerializer()
+    const svgSource = serializer.serializeToString(clone)
+    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
+      <style>
+        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
+        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
+      </style>
+      </head><body>${svgSource}</body></html>`
+    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    window.open(url, '_blank', 'noopener')
+    setTimeout(() => URL.revokeObjectURL(url), 30000)
+  }
+
+  const attachMermaidViewerButton = wrap => {
+    let btn = wrap.querySelector('.mermaid-open-btn')
+    if (!btn) {
+      btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'mermaid-open-btn'
+      wrap.appendChild(btn)
+    }
+
+    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
+
+    if (!btn.__mermaidViewerBound) {
+      btn.addEventListener('click', e => {
+        e.preventDefault()
+        e.stopPropagation()
+        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
+        if (!svg) return
+        const initViewBox = wrap.__mermaidInitViewBox
+        if (typeof svg === 'string') {
+          openSvgInNewTab({ source: svg, initViewBox })
+          return
+        }
+        openSvgInNewTab({ source: svg, initViewBox })
+      })
+      btn.__mermaidViewerBound = true
+    }
+  }
+
+  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
+  const zoomAtPoint = (vb, factor, px, py) => {
+    const w = vb[2] * factor
+    const h = vb[3] * factor
+    const nx = px - (px - vb[0]) * factor
+    const ny = py - (py - vb[1]) * factor
+    return [nx, ny, w, h]
+  }
+
+  const initMermaidGestures = wrap => {
+    const svg = wrap.querySelector('svg')
+    if (!svg) return
+
+    // Ensure viewBox exists so gestures always work
+    const initVb = getSvgViewBox(svg)
+    wrap.__mermaidInitViewBox = initVb
+    wrap.__mermaidCurViewBox = initVb.slice()
+    setSvgViewBox(svg, initVb)
+
+    // Avoid binding multiple times on themeChange/pjax
+    if (wrap.__mermaidGestureBound) return
+    wrap.__mermaidGestureBound = true
+
+    // Helper: map client (viewport) coordinate -> viewBox coordinate
+    const clientToViewBox = (clientX, clientY) => {
+      const rect = svg.getBoundingClientRect()
+      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
+      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
+      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
+      return { x, y, rect, vb }
+    }
+
+    const state = {
+      pointers: new Map(),
+      startVb: null,
+      startDist: 0,
+      startCenter: null
+    }
+
+    const clampVb = vb => {
+      const init = wrap.__mermaidInitViewBox || vb
+      const minW = init[2] * 0.1
+      const maxW = init[2] * 10
+      const minH = init[3] * 0.1
+      const maxH = init[3] * 10
+      vb[2] = clamp(vb[2], minW, maxW)
+      vb[3] = clamp(vb[3], minH, maxH)
+      return vb
+    }
+
+    const setCurVb = vb => {
+      vb = clampVb(vb)
+      wrap.__mermaidCurViewBox = vb
+      setSvgViewBox(svg, vb)
+    }
+
+    const onPointerDown = e => {
+      // Allow only primary button for mouse
+      if (e.pointerType === 'mouse' && e.button !== 0) return
+      svg.setPointerCapture(e.pointerId)
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      if (state.pointers.size === 1) {
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      } else if (state.pointers.size === 2) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        state.startDist = Math.hypot(dx, dy)
+        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
+      }
+    }
+
+    const onPointerMove = e => {
+      if (!state.pointers.has(e.pointerId)) return
+      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+
+      // Pan with 1 pointer
+      if (state.pointers.size === 1 && state.startVb) {
+        const p = [...state.pointers.values()][0]
+        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
+        // movementX/Y unreliable on touch, compute from stored last position
+        const last = wrap.__mermaidLastSinglePointer || p
+        const dxClient = p.x - last.x
+        const dyClient = p.y - last.y
+        wrap.__mermaidLastSinglePointer = p
+
+        const { rect } = clientToViewBox(p.x, p.y)
+        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+        const dx = dxClient * (vb[2] / rect.width)
+        const dy = dyClient * (vb[3] / rect.height)
+        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
+        return
+      }
+
+      // Pinch zoom with 2 pointers
+      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
+        const pts = [...state.pointers.values()]
+        const dx = pts[0].x - pts[1].x
+        const dy = pts[0].y - pts[1].y
+        const dist = Math.hypot(dx, dy)
+        if (!dist) return
+        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
+
+        const cx = (pts[0].x + pts[1].x) / 2
+        const cy = (pts[0].y + pts[1].y) / 2
+        const centerClient = { x: cx, y: cy }
+
+        const pxy = clientToViewBox(centerClient.x, centerClient.y)
+        const cpx = pxy.x
+        const cpy = pxy.y
+
+        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
+        setCurVb(vb)
+      }
+    }
+
+    const onPointerUpOrCancel = e => {
+      state.pointers.delete(e.pointerId)
+      if (state.pointers.size === 0) {
+        state.startVb = null
+        state.startDist = 0
+        state.startCenter = null
+        wrap.__mermaidLastSinglePointer = null
+      } else if (state.pointers.size === 1) {
+        // reset single pointer baseline to avoid jump
+        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
+      }
+    }
+
+    // Wheel zoom (mouse/trackpad)
+    const onWheel = e => {
+      // ctrlKey on mac trackpad pinch; we treat both as zoom
+      e.preventDefault()
+      const delta = e.deltaY
+      const zoomFactor = delta > 0 ? 1.1 : 0.9
+      const { x, y } = clientToViewBox(e.clientX, e.clientY)
+      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
+      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
+    }
+
+    const onDblClick = () => {
+      const init = wrap.__mermaidInitViewBox
+      if (!init) return
+      wrap.__mermaidCurViewBox = init.slice()
+      setSvgViewBox(svg, init)
+    }
+
+    svg.addEventListener('pointerdown', onPointerDown)
+    svg.addEventListener('pointermove', onPointerMove)
+    svg.addEventListener('pointerup', onPointerUpOrCancel)
+    svg.addEventListener('pointercancel', onPointerUpOrCancel)
+    svg.addEventListener('wheel', onWheel, { passive: false })
+    svg.addEventListener('dblclick', onDblClick)
+  }
+
+  const runMermaid = ele => {
+    window.loadMermaid = true
+    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
+
+    ele.forEach((item, index) => {
+      const mermaidSrc = item.firstElementChild
+
+      // Clear old render (themeChange/pjax will rerun)
+      const oldSvg = item.querySelector('svg')
+      if (oldSvg) oldSvg.remove()
+      item.__mermaidGestureBound = false
+
+      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
+      if (!config.theme) {
+        config.theme = theme
+      }
+      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
+      const mermaidID = `mermaid-${index}`
+      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
+
+      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
+      const renderMermaid = svg => {
+        mermaidSrc.insertAdjacentHTML('afterend', svg)
+        if (false) initMermaidGestures(item)
+        item.__mermaidOriginalSvg = svg
+        if (false) attachMermaidViewerButton(item)
+      }
+
+
+      // mermaid v9 and v10 compatibility
+      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
+    })
+  }
+
+  const codeToMermaid = () => {
+    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
+    if (codeMermaidEle.length === 0) return
+
+    codeMermaidEle.forEach(ele => {
+      const preEle = document.createElement('pre')
+      preEle.className = 'mermaid-src'
+      preEle.hidden = true
+      preEle.textContent = ele.textContent
+      const newEle = document.createElement('div')
+      newEle.className = 'mermaid-wrap'
+      newEle.appendChild(preEle)
+      ele.parentNode.replaceWith(newEle)
+    })
+  }
+
+  const loadMermaid = () => {
+    if (true) codeToMermaid()
+    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
+    if ($mermaid.length === 0) return
+
+    const runMermaidFn = () => runMermaid($mermaid)
+    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
+    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
+  }
+
+  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
+  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
+})()</script><script>(() => {
+  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
+  const option = null
+
+  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
+
+  const createScriptElement = config => {
+    const ele = document.createElement('script')
+    Object.entries(config).forEach(([key, value]) => {
+      ele.setAttribute(key, value)
+    })
+    return ele
+  }
+
+  const loadGiscus = (el = document, key) => {
+    const mappingConfig = isShuoshuo
+      ? { 'data-mapping': 'specific', 'data-term': key }
+      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
+
+    const giscusConfig = {
+      src: 'https://giscus.app/client.js',
+      'data-repo': 'aCannedFish/giscus',
+      'data-repo-id': 'R_kgDOTFuj9Q',
+      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
+      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
+      'data-reactions-enabled': '1',
+      crossorigin: 'anonymous',
+      async: true,
+      ...option,
+      ...mappingConfig
+    }
+
+    const scriptElement = createScriptElement(giscusConfig)
+
+    el.querySelector('#giscus-wrap').appendChild(scriptElement)
+
+    if (isShuoshuo) {
+      window.shuoshuoComment.destroyGiscus = () => {
+        if (el.children.length) {
+          el.innerHTML = ''
+          el.classList.add('no-comment')
+        }
+      }
+    }
+  }
+
+  const changeGiscusTheme = theme => {
+    const iframe = document.querySelector('#giscus-wrap iframe')
+    if (iframe) {
+      const message = {
+        giscus: {
+          setConfig: {
+            theme: getGiscusTheme(theme)
+          }
+        }
+      }
+      iframe.contentWindow.postMessage(message, 'https://giscus.app')
+    }
+  }
+
+  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
+
+  if (isShuoshuo) {
+    'Giscus' === 'Giscus'
+      ? window.shuoshuoComment = { loadComment: loadGiscus }
+      : window.loadOtherComment = loadGiscus
+    return
+  }
+
+  if ('Giscus' === 'Giscus' || !false) {
+    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
+    else loadGiscus()
+  } else {
+    window.loadOtherComment = loadGiscus
+  }
+})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
+  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
+  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
+
+  window.pjax = new Pjax({
+    elements: 'a:not([target="_blank"])',
+    selectors: pjaxSelectors,
+    switches: navigationSwitches,
+    cacheBust: false,
+    analytics: false,
+    scrollRestoration: true,
+    // Route switches position new pages before their first painted frame.
+    scrollTo: false
+  })
+
+  const triggerPjaxFn = (val) => {
+    if (!val) return
+    Object.values(val).forEach(fn => {
+      try {
+        fn()
+      } catch (err) {
+        console.debug('Pjax callback failed:', err)
+      }
+    })
+  }
+
+  document.addEventListener('pjax:send', () => {
+    // removeEventListener
+    btf.removeGlobalFnEvent('pjaxSendOnce')
+    btf.removeGlobalFnEvent('themeChange')
+
+    // reset readmode
+    const $bodyClassList = document.body.classList
+    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
+
+    triggerPjaxFn(window.globalFn.pjaxSend)
+  })
+
+  document.addEventListener('pjax:complete', () => {
+    btf.removeGlobalFnEvent('pjaxCompleteOnce')
+    document.querySelectorAll('script[data-pjax]').forEach(item => {
+      const newScript = document.createElement('script')
+      const content = item.text || item.textContent || item.innerHTML || ""
+      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
+      newScript.appendChild(document.createTextNode(content))
+      item.parentNode.replaceChild(newScript, item)
+    })
+
+    triggerPjaxFn(window.globalFn.pjaxComplete)
+  })
+
+  document.addEventListener('pjax:error', e => {
+    if (e.request.status === 404) {
+      false
+        ? pjax.loadUrl('/404.html')
+        : window.location.href = e.request.responseURL
+    }
+  })
+})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
