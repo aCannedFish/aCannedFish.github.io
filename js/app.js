@@ -1,0 +1,1120 @@
+/* Minimalist Flat Client Runtime
+ * Zero dependencies: theme toggle, PJAX router + prefetch, WAAPI transitions,
+ * TOC scroll-spy, reading progress, code copy, flat lightbox, lazy Mermaid,
+ * Giscus theme sync, and Pagefind search integration.
+ */
+
+const THEME_KEY = 'mf-theme'
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+const pageCache = new Map()
+let activeRouteController = null
+let activeTocObserver = null
+let activeTocCleanup = null
+let activeScrollCleanup = null
+let searchInstancePromise = null
+let mermaidPromise = null
+let mermaidRenderToken = 0
+let lastSearchSeq = 0
+
+function getTheme() {
+  return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
+}
+
+function setTheme(theme) {
+  const next = theme === 'dark' ? 'dark' : 'light'
+  document.documentElement.dataset.theme = next
+  try {
+    localStorage.setItem(THEME_KEY, next)
+  } catch (_) {}
+
+  const meta = document.getElementById('meta-theme-color')
+  if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff')
+
+  const toggleBtn = document.getElementById('theme-toggle')
+  if (toggleBtn) {
+    toggleBtn.setAttribute('aria-label', next === 'dark' ? '切换到浅色主题' : '切换到深色主题')
+  }
+
+  window.dispatchEvent(new CustomEvent('site:themechange', { detail: { theme: next } }))
+}
+
+function initHeaderControls() {
+  const themeBtn = document.getElementById('theme-toggle')
+  if (themeBtn && !themeBtn.dataset.bound) {
+    themeBtn.dataset.bound = 'true'
+    themeBtn.addEventListener('click', () => {
+      setTheme(getTheme() === 'dark' ? 'light' : 'dark')
+    })
+  }
+
+  const menuBtn = document.getElementById('menu-toggle')
+  const drawer = document.getElementById('mobile-drawer')
+  if (menuBtn && drawer && !menuBtn.dataset.bound) {
+    menuBtn.dataset.bound = 'true'
+    menuBtn.addEventListener('click', () => {
+      const open = drawer.classList.toggle('is-open')
+      menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false')
+      drawer.setAttribute('aria-hidden', open ? 'false' : 'true')
+    })
+  }
+
+  const topBtn = document.getElementById('back-to-top')
+  if (topBtn && !topBtn.dataset.bound) {
+    topBtn.dataset.bound = 'true'
+    topBtn.addEventListener('click', () => {
+      window.scrollTo({ top: 0, behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+    })
+  }
+
+  if (!document.body.dataset.shortcutsBound) {
+    document.body.dataset.shortcutsBound = 'true'
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape') {
+        closeLightbox()
+        closeMobileDrawer()
+        return
+      }
+      const tag = event.target?.tagName
+      const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || event.target?.isContentEditable
+      if (isEditable) return
+
+      if ((event.key === '/' && !event.metaKey && !event.ctrlKey && !event.altKey) ||
+          ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k')) {
+        event.preventDefault()
+        const input = document.getElementById('search-input')
+        if (input) {
+          input.focus()
+          input.select()
+        } else {
+          navigateTo('/search/')
+        }
+      }
+    })
+  }
+}
+
+function closeMobileDrawer() {
+  const drawer = document.getElementById('mobile-drawer')
+  const menuBtn = document.getElementById('menu-toggle')
+  if (drawer) {
+    drawer.classList.remove('is-open')
+    drawer.setAttribute('aria-hidden', 'true')
+  }
+  if (menuBtn) menuBtn.setAttribute('aria-expanded', 'false')
+}
+
+function updateActiveNav() {
+  const main = document.getElementById('main-content')
+  const activePath = main?.dataset.navActive || '/'
+  document.querySelectorAll('[data-nav-path]').forEach(link => {
+    const match = link.dataset.navPath === activePath
+    link.classList.toggle('is-active', match)
+    if (match) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  })
+}
+
+/* ---------------- Smooth Details Accordions (.course-card & .flat-toggle) ---------------- */
+function bindSmoothDetails(root = document) {
+  root.querySelectorAll('details.course-card, details.flat-toggle').forEach(details => {
+    if (details.dataset.accordionBound) return
+    details.dataset.accordionBound = 'true'
+
+    const summary = details.querySelector(':scope > summary')
+    const panel = details.querySelector(':scope > .course-card__panel, :scope > .flat-toggle__body')
+    if (!summary || !panel) return
+
+    let currentAnim = null
+
+    summary.addEventListener('click', event => {
+      if (reducedMotion.matches || typeof panel.animate !== 'function') return
+      event.preventDefault()
+
+      if (currentAnim) {
+        currentAnim.cancel()
+        currentAnim = null
+      }
+
+      const isCurrentlyExpanded = details.hasAttribute('open') && details.dataset.expanded !== 'false'
+
+      if (isCurrentlyExpanded) {
+        details.dataset.expanded = 'false'
+        const startHeight = panel.getBoundingClientRect().height
+        panel.style.overflow = 'hidden'
+        currentAnim = panel.animate(
+          [
+            { height: `${startHeight}px`, opacity: 1 },
+            { height: '0px', opacity: 0 }
+          ],
+          { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        )
+        currentAnim.onfinish = () => {
+          details.removeAttribute('open')
+          details.removeAttribute('data-expanded')
+          panel.style.removeProperty('overflow')
+          currentAnim = null
+        }
+        currentAnim.oncancel = () => {
+          panel.style.removeProperty('overflow')
+          currentAnim = null
+        }
+      } else {
+        details.setAttribute('open', '')
+        details.dataset.expanded = 'true'
+        const targetHeight = panel.scrollHeight
+        panel.style.overflow = 'hidden'
+        currentAnim = panel.animate(
+          [
+            { height: '0px', opacity: 0 },
+            { height: `${targetHeight}px`, opacity: 1 }
+          ],
+          { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        )
+        currentAnim.onfinish = () => {
+          panel.style.removeProperty('overflow')
+          currentAnim = null
+        }
+        currentAnim.oncancel = () => {
+          panel.style.removeProperty('overflow')
+          currentAnim = null
+        }
+      }
+    })
+  })
+}
+
+/* ---------------- Code Block Toolbars & Copy Button ---------------- */
+function detectCodeLanguage(figure) {
+  const classes = Array.from(figure.classList)
+  const lang = classes.find(name => name !== 'highlight' && name !== 'mermaid')
+  if (!lang || lang === 'plain' || lang === 'plaintext') return 'TEXT'
+  return lang.toUpperCase()
+}
+
+function enhanceCodeBlocks(root) {
+  root.querySelectorAll('figure.highlight').forEach(figure => {
+    if (figure.dataset.enhanced || figure.classList.contains('mermaid')) return
+    figure.dataset.enhanced = 'true'
+
+    const lang = detectCodeLanguage(figure)
+    const table = figure.querySelector(':scope > table')
+    if (table) {
+      const scrollWrap = document.createElement('div')
+      scrollWrap.className = 'code-scroll'
+      table.before(scrollWrap)
+      scrollWrap.appendChild(table)
+    }
+
+    const toolbar = document.createElement('div')
+    toolbar.className = 'code-toolbar'
+
+    const label = document.createElement('span')
+    label.textContent = lang
+
+    const copyBtn = document.createElement('button')
+    copyBtn.type = 'button'
+    copyBtn.className = 'code-copy-btn'
+    copyBtn.textContent = 'COPY'
+    copyBtn.addEventListener('click', async () => {
+      const codeEl = figure.querySelector('.code pre') || figure.querySelector('pre')
+      const text = codeEl ? codeEl.innerText : ''
+      try {
+        await navigator.clipboard.writeText(text)
+      } catch (_) {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.select()
+        document.execCommand('copy')
+        ta.remove()
+      }
+      copyBtn.classList.add('is-copied')
+      copyBtn.textContent = 'COPIED'
+      window.setTimeout(() => {
+        copyBtn.classList.remove('is-copied')
+        copyBtn.textContent = 'COPY'
+      }, 1600)
+    })
+
+    toolbar.append(label, copyBtn)
+    figure.prepend(toolbar)
+  })
+}
+
+/* ---------------- Tables & Images + Lightbox ---------------- */
+function enhanceTables(root) {
+  root.querySelectorAll('table').forEach(table => {
+    if (table.closest('figure.highlight') || table.closest('.table-wrap')) return
+    const wrap = document.createElement('div')
+    wrap.className = 'table-wrap'
+    table.before(wrap)
+    wrap.appendChild(table)
+  })
+}
+
+function openLightbox(src, alt) {
+  const box = document.getElementById('flat-lightbox')
+  const img = document.getElementById('flat-lightbox-img')
+  const caption = document.getElementById('flat-lightbox-caption')
+  if (!box || !img) return
+
+  img.src = src
+  img.alt = alt || ''
+  if (caption) {
+    caption.textContent = alt || ''
+    caption.style.display = alt ? 'block' : 'none'
+  }
+  box.classList.add('is-open')
+  box.setAttribute('aria-hidden', 'false')
+  document.body.style.overflow = 'hidden'
+}
+
+function closeLightbox() {
+  const box = document.getElementById('flat-lightbox')
+  if (!box || !box.classList.contains('is-open')) return
+  box.classList.remove('is-open')
+  box.setAttribute('aria-hidden', 'true')
+  document.body.style.removeProperty('overflow')
+}
+
+function initLightboxControls() {
+  const box = document.getElementById('flat-lightbox')
+  const closeBtn = document.getElementById('flat-lightbox-close')
+  if (!box || box.dataset.bound) return
+  box.dataset.bound = 'true'
+  closeBtn?.addEventListener('click', closeLightbox)
+  box.addEventListener('click', event => {
+    if (event.target === box) closeLightbox()
+  })
+}
+
+function enhanceImages(root) {
+  root.querySelectorAll('img').forEach(img => {
+    if (img.dataset.enhanced) return
+    img.dataset.enhanced = 'true'
+    if (!img.getAttribute('loading')) img.setAttribute('loading', 'lazy')
+
+    const alt = (img.getAttribute('alt') || '').trim()
+    const parent = img.parentElement
+    if (alt && parent && parent.tagName === 'P' && parent.childNodes.length === 1) {
+      const figure = document.createElement('figure')
+      figure.className = 'img-figure'
+      const caption = document.createElement('figcaption')
+      caption.textContent = alt
+      parent.replaceWith(figure)
+      figure.append(img, caption)
+    }
+
+    img.addEventListener('click', () => {
+      openLightbox(img.currentSrc || img.src, alt)
+    })
+  })
+}
+
+/* ---------------- Reading Progress & TOC Scroll-Spy ---------------- */
+function initReadingProgress() {
+  if (activeScrollCleanup) {
+    activeScrollCleanup()
+    activeScrollCleanup = null
+  }
+  const bar = document.getElementById('read-progress')
+  const article = document.getElementById('article-body')
+  if (!bar) return
+  if (!article) {
+    bar.style.transform = 'scaleX(0)'
+    return
+  }
+
+  let ticking = false
+  const update = () => {
+    ticking = false
+    const rect = article.getBoundingClientRect()
+    const viewport = window.innerHeight
+    const total = Math.max(1, article.offsetHeight - viewport * 0.6)
+    const scrolled = Math.max(0, Math.min(total, -rect.top + 80))
+    bar.style.transform = `scaleX(${scrolled / total})`
+  }
+  const onScroll = () => {
+    if (!ticking) {
+      ticking = true
+      requestAnimationFrame(update)
+    }
+  }
+  window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('resize', onScroll, { passive: true })
+  update()
+  activeScrollCleanup = () => {
+    window.removeEventListener('scroll', onScroll)
+    window.removeEventListener('resize', onScroll)
+  }
+}
+
+function initTocSpy() {
+  if (activeTocObserver) {
+    activeTocObserver.disconnect()
+    activeTocObserver = null
+  }
+  if (activeTocCleanup) {
+    activeTocCleanup()
+    activeTocCleanup = null
+  }
+
+  const desktopToc = document.getElementById('desktop-toc') || document.querySelector('.post-toc')
+  const dock = document.getElementById('mobile-toc-dock')
+  const mobileToc = document.getElementById('mobile-toc') || document.querySelector('.mobile-toc')
+  const mobileCurrent = document.getElementById('mobile-toc-current')
+  const article = document.getElementById('article-body')
+  if (!article || (!desktopToc && !mobileToc)) return
+
+  const desktopLinks = desktopToc ? Array.from(desktopToc.querySelectorAll('.toc-link')) : []
+  const mobileLinks = mobileToc ? Array.from(mobileToc.querySelectorAll('.toc-link')) : []
+  const seedLinks = desktopLinks.length ? desktopLinks : mobileLinks
+  if (!seedLinks.length) return
+
+  const desktopLinkMap = new Map()
+  const mobileLinkMap = new Map()
+  const targets = []
+
+  const indexLinks = (links, map) => {
+    links.forEach(link => {
+      const hash = decodeURIComponent((link.getAttribute('href') || '').replace(/^#/, ''))
+      if (!hash) return
+      const heading = document.getElementById(hash)
+      if (heading) map.set(heading, link)
+    })
+  }
+
+  indexLinks(desktopLinks, desktopLinkMap)
+  indexLinks(mobileLinks, mobileLinkMap)
+  seedLinks.forEach(link => {
+    const hash = decodeURIComponent((link.getAttribute('href') || '').replace(/^#/, ''))
+    if (!hash) return
+    const heading = document.getElementById(hash)
+    if (heading && !targets.includes(heading)) targets.push(heading)
+  })
+  if (!targets.length) return
+
+  let activeHeading = null
+  const setActive = heading => {
+    if (!heading || heading === activeHeading) return
+    activeHeading = heading
+
+    desktopLinks.forEach(l => l.classList.remove('is-active'))
+    mobileLinks.forEach(l => l.classList.remove('is-active'))
+
+    const dActive = desktopLinkMap.get(heading)
+    const mActive = mobileLinkMap.get(heading)
+    if (dActive) {
+      dActive.classList.add('is-active')
+      if (desktopToc && desktopToc.offsetParent !== null) {
+        const tocRect = desktopToc.getBoundingClientRect()
+        const linkRect = dActive.getBoundingClientRect()
+        if (linkRect.top < tocRect.top + 24) {
+          desktopToc.scrollTop -= (tocRect.top + 24 - linkRect.top)
+        } else if (linkRect.bottom > tocRect.bottom - 24) {
+          desktopToc.scrollTop += (linkRect.bottom - (tocRect.bottom - 24))
+        }
+      }
+    }
+    if (mActive) {
+      mActive.classList.add('is-active')
+    }
+    if (mobileCurrent) {
+      mobileCurrent.textContent = (dActive || mActive)?.textContent?.trim() || heading.textContent.trim()
+    }
+  }
+
+  const pickActiveHeading = () => {
+    const threshold = window.matchMedia('(max-width: 1080px)').matches ? 148 : 128
+    let current = targets[0]
+    for (const heading of targets) {
+      if (heading.getBoundingClientRect().top <= threshold) {
+        current = heading
+      } else {
+        break
+      }
+    }
+    setActive(current)
+  }
+
+  activeTocObserver = new IntersectionObserver(() => {
+    pickActiveHeading()
+  }, { rootMargin: '-80px 0px -65% 0px', threshold: 0 })
+  targets.forEach(el => activeTocObserver.observe(el))
+
+  /* Smooth WAAPI open/close for narrow-viewport docked TOC */
+  const mobileSummary = mobileToc?.querySelector(':scope > .mobile-toc__summary')
+  const mobileBody = mobileToc?.querySelector(':scope > .mobile-toc__body')
+  let mobileAnim = null
+
+  const setMobileExpanded = expand => {
+    if (!mobileToc || !mobileSummary || !mobileBody) return
+    const isOpen = mobileToc.hasAttribute('open') && mobileToc.dataset.expanded !== 'false'
+    if (expand === isOpen) return
+
+    if (mobileAnim) {
+      mobileAnim.cancel()
+      mobileAnim = null
+    }
+
+    mobileSummary.setAttribute('aria-expanded', expand ? 'true' : 'false')
+
+    if (reducedMotion.matches || typeof mobileBody.animate !== 'function') {
+      if (expand) {
+        mobileToc.setAttribute('open', '')
+        mobileToc.dataset.expanded = 'true'
+      } else {
+        mobileToc.removeAttribute('open')
+        mobileToc.removeAttribute('data-expanded')
+      }
+      return
+    }
+
+    if (expand) {
+      mobileToc.setAttribute('open', '')
+      mobileToc.dataset.expanded = 'true'
+      const targetHeight = mobileBody.scrollHeight
+      mobileBody.style.overflow = 'hidden'
+      mobileAnim = mobileBody.animate(
+        [
+          { height: '0px', opacity: 0 },
+          { height: `${targetHeight}px`, opacity: 1 }
+        ],
+        { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+      )
+      mobileAnim.onfinish = () => {
+        mobileBody.style.removeProperty('overflow')
+        mobileAnim = null
+      }
+      mobileAnim.oncancel = () => {
+        mobileBody.style.removeProperty('overflow')
+        mobileAnim = null
+      }
+    } else {
+      mobileToc.dataset.expanded = 'false'
+      const startHeight = mobileBody.getBoundingClientRect().height
+      mobileBody.style.overflow = 'hidden'
+      mobileAnim = mobileBody.animate(
+        [
+          { height: `${startHeight}px`, opacity: 1 },
+          { height: '0px', opacity: 0 }
+        ],
+        { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+      )
+      mobileAnim.onfinish = () => {
+        mobileToc.removeAttribute('open')
+        mobileToc.removeAttribute('data-expanded')
+        mobileBody.style.removeProperty('overflow')
+        mobileAnim = null
+      }
+      mobileAnim.oncancel = () => {
+        mobileBody.style.removeProperty('overflow')
+        mobileAnim = null
+      }
+    }
+  }
+
+  const onSummaryClick = event => {
+    event.preventDefault()
+    const isOpen = mobileToc.hasAttribute('open') && mobileToc.dataset.expanded !== 'false'
+    setMobileExpanded(!isOpen)
+  }
+  const onMobileLinkClick = () => setMobileExpanded(false)
+  const onDocClick = event => {
+    if (dock && mobileToc?.hasAttribute('open') && !dock.contains(event.target)) {
+      setMobileExpanded(false)
+    }
+  }
+  const onKeyDown = event => {
+    if (event.key === 'Escape' && mobileToc?.hasAttribute('open')) {
+      setMobileExpanded(false)
+    }
+  }
+
+  if (mobileSummary) mobileSummary.addEventListener('click', onSummaryClick)
+  mobileLinks.forEach(link => link.addEventListener('click', onMobileLinkClick))
+  document.addEventListener('click', onDocClick)
+  document.addEventListener('keydown', onKeyDown)
+
+  /* Sticky dock visual merge when pinned beneath the header (always visible, never hides) */
+  const sentinel = document.querySelector('.mobile-toc-sentinel')
+  let sentinelObserver = null
+  if (sentinel && dock && typeof IntersectionObserver === 'function') {
+    sentinelObserver = new IntersectionObserver(entries => {
+      const entry = entries[0]
+      if (!entry) return
+      dock.classList.toggle('is-stuck', !entry.isIntersecting)
+    }, { rootMargin: '-64px 0px 0px 0px', threshold: 0 })
+    sentinelObserver.observe(sentinel)
+  }
+
+  const narrowQuery = window.matchMedia('(max-width: 1080px)')
+  let scrollTicking = false
+
+  const updateOnScroll = () => {
+    scrollTicking = false
+    pickActiveHeading()
+  }
+
+  const onScroll = () => {
+    if (!scrollTicking) {
+      scrollTicking = true
+      requestAnimationFrame(updateOnScroll)
+    }
+  }
+
+  const onBreakpointChange = event => {
+    if (event.matches) {
+      if (dock && !reducedMotion.matches && typeof dock.animate === 'function') {
+        dock.animate(
+          [
+            { opacity: 0, transform: 'translate3d(0, -8px, 0)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        )
+      }
+    } else {
+      if (mobileToc?.hasAttribute('open')) setMobileExpanded(false)
+      if (desktopToc && !reducedMotion.matches && typeof desktopToc.animate === 'function') {
+        desktopToc.animate(
+          [
+            { opacity: 0, transform: 'translate3d(14px, 0, 0)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        )
+      }
+    }
+    pickActiveHeading()
+  }
+
+  window.addEventListener('scroll', onScroll, { passive: true })
+  if (typeof narrowQuery.addEventListener === 'function') {
+    narrowQuery.addEventListener('change', onBreakpointChange)
+  } else if (typeof narrowQuery.addListener === 'function') {
+    narrowQuery.addListener(onBreakpointChange)
+  }
+
+  pickActiveHeading()
+
+  activeTocCleanup = () => {
+    if (mobileAnim) mobileAnim.cancel()
+    if (sentinelObserver) sentinelObserver.disconnect()
+    if (mobileSummary) mobileSummary.removeEventListener('click', onSummaryClick)
+    mobileLinks.forEach(link => link.removeEventListener('click', onMobileLinkClick))
+    document.removeEventListener('click', onDocClick)
+    document.removeEventListener('keydown', onKeyDown)
+    window.removeEventListener('scroll', onScroll)
+    if (typeof narrowQuery.removeEventListener === 'function') {
+      narrowQuery.removeEventListener('change', onBreakpointChange)
+    } else if (typeof narrowQuery.removeListener === 'function') {
+      narrowQuery.removeListener(onBreakpointChange)
+    }
+  }
+}
+
+/* ---------------- Lazy Mermaid Rendering + Theme Sync ---------------- */
+function collectMermaidNodes(root) {
+  const candidates = root.querySelectorAll('pre > code.mermaid, pre > code.language-mermaid, figure.highlight.mermaid')
+  const boxes = []
+  candidates.forEach(node => {
+    const box = document.createElement('div')
+    box.className = 'mermaid-box'
+    let source = ''
+    if (node.tagName === 'FIGURE') {
+      const codePre = node.querySelector('.code pre') || node.querySelector('pre')
+      source = codePre ? codePre.textContent : ''
+      node.replaceWith(box)
+    } else {
+      source = node.textContent || ''
+      const pre = node.parentElement
+      if (pre && pre.tagName === 'PRE') pre.replaceWith(box)
+      else node.replaceWith(box)
+    }
+    box.dataset.mermaidSource = source.trim()
+    boxes.push(box)
+  })
+  return boxes
+}
+
+async function renderMermaidBoxes(root = document) {
+  const existing = Array.from(root.querySelectorAll('.mermaid-box[data-mermaid-source]'))
+  const newlyCollected = collectMermaidNodes(root)
+  const boxes = [...existing, ...newlyCollected]
+  if (!boxes.length) return
+
+  const article = document.querySelector('[data-mermaid-cdn]')
+  const cdnUrl = article?.dataset.mermaidCdn || 'https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs'
+
+  try {
+    if (!mermaidPromise) {
+      mermaidPromise = import(cdnUrl).then(mod => mod.default || mod)
+    }
+    const mermaid = await mermaidPromise
+    const isDark = getTheme() === 'dark'
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'loose',
+      theme: 'base',
+      themeVariables: isDark
+        ? {
+            background: '#0a0a0a',
+            primaryColor: '#161616',
+            primaryTextColor: '#f5f5f5',
+            primaryBorderColor: '#f5f5f5',
+            lineColor: '#f5f5f5',
+            secondaryColor: '#222222',
+            tertiaryColor: '#111111',
+            noteBkgColor: '#ffcc00',
+            noteTextColor: '#000000',
+            noteBorderColor: '#f5f5f5',
+            actorBkg: '#161616',
+            actorBorder: '#f5f5f5',
+            actorTextColor: '#f5f5f5',
+            signalColor: '#f5f5f5',
+            signalTextColor: '#f5f5f5',
+            fontFamily: 'Inter, PingFang SC, Noto Sans SC, sans-serif'
+          }
+        : {
+            background: '#ffffff',
+            primaryColor: '#f5f5f5',
+            primaryTextColor: '#000000',
+            primaryBorderColor: '#000000',
+            lineColor: '#000000',
+            secondaryColor: '#e8e8e8',
+            tertiaryColor: '#fafafa',
+            noteBkgColor: '#ffcc00',
+            noteTextColor: '#000000',
+            noteBorderColor: '#000000',
+            actorBkg: '#ffffff',
+            actorBorder: '#000000',
+            actorTextColor: '#000000',
+            signalColor: '#000000',
+            signalTextColor: '#000000',
+            fontFamily: 'Inter, PingFang SC, Noto Sans SC, sans-serif'
+          }
+    })
+
+    const token = ++mermaidRenderToken
+    for (let i = 0; i < boxes.length; i += 1) {
+      const box = boxes[i]
+      const source = box.dataset.mermaidSource
+      if (!source) continue
+      const id = `mf-mermaid-${token}-${i}`
+      const { svg } = await mermaid.render(id, source)
+      if (token !== mermaidRenderToken) return
+      box.innerHTML = svg
+    }
+  } catch (error) {
+    boxes.forEach(box => {
+      if (!box.querySelector('svg')) {
+        const pre = document.createElement('pre')
+        pre.textContent = box.dataset.mermaidSource || 'Mermaid 渲染失败'
+        box.innerHTML = ''
+        box.appendChild(pre)
+      }
+    })
+    console.warn('[minimalist-flat] Mermaid render failed:', error)
+  }
+}
+
+/* ---------------- Giscus Comments ---------------- */
+function getGiscusTheme(container, theme) {
+  return theme === 'dark'
+    ? (container.dataset.darkTheme || 'dark')
+    : (container.dataset.lightTheme || 'light')
+}
+
+function mountGiscus() {
+  const container = document.getElementById('giscus-container')
+  if (!container || container.dataset.mounted === 'true') return
+  container.dataset.mounted = 'true'
+  container.innerHTML = ''
+
+  const script = document.createElement('script')
+  script.src = 'https://giscus.app/client.js'
+  script.setAttribute('data-repo', container.dataset.repo)
+  script.setAttribute('data-repo-id', container.dataset.repoId)
+  script.setAttribute('data-category-id', container.dataset.categoryId)
+  script.setAttribute('data-mapping', container.dataset.mapping || 'pathname')
+  script.setAttribute('data-strict', '0')
+  script.setAttribute('data-reactions-enabled', container.dataset.reactionsEnabled || '1')
+  script.setAttribute('data-emit-metadata', '0')
+  script.setAttribute('data-input-position', 'bottom')
+  script.setAttribute('data-theme', getGiscusTheme(container, getTheme()))
+  script.setAttribute('data-lang', container.dataset.lang || 'zh-CN')
+  script.setAttribute('crossorigin', 'anonymous')
+  script.async = true
+  container.appendChild(script)
+}
+
+function syncGiscusTheme(theme) {
+  const container = document.getElementById('giscus-container')
+  const iframe = container?.querySelector('iframe.giscus-frame')
+  if (!container || !iframe) return
+  iframe.contentWindow?.postMessage(
+    { giscus: { setConfig: { theme: getGiscusTheme(container, theme) } } },
+    'https://giscus.app'
+  )
+}
+
+/* ---------------- Pagefind Search ---------------- */
+function escapeText(value) {
+  return String(value || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function normalizeUrl(url, baseUrl) {
+  if (!url) return baseUrl
+  if (/^https?:\/\//.test(url)) return url
+  if (url.startsWith('/')) return url
+  const base = baseUrl.endsWith('/') ? baseUrl : `${baseUrl}/`
+  return `${base}${url}`
+}
+
+async function getSearchIndex(modulePath) {
+  if (!searchInstancePromise) {
+    searchInstancePromise = import(modulePath).then(mod => {
+      const api = typeof mod.createInstance === 'function'
+        ? mod.createInstance({ bundlePath: '/pagefind/' })
+        : mod
+      if (typeof api.init === 'function') api.init()
+      return api
+    })
+  }
+  return searchInstancePromise
+}
+
+function initSearchPage() {
+  const root = document.getElementById('site-search')
+  if (!root || root.dataset.bound === 'true') return
+  root.dataset.bound = 'true'
+
+  const input = document.getElementById('search-input')
+  const clearBtn = document.getElementById('search-clear')
+  const statusEl = document.getElementById('search-status')
+  const resultsEl = document.getElementById('search-results')
+  const filterBtns = Array.from(root.querySelectorAll('.filter-btn'))
+  const modulePath = root.dataset.pagefindModule || '/js/blog-search/pagefind.js'
+  const baseUrl = root.dataset.baseUrl || '/'
+
+  let currentFilter = 'all'
+  let timer = null
+
+  const syncUrl = query => {
+    try {
+      const url = new URL(window.location.href)
+      if (query) url.searchParams.set('q', query)
+      else url.searchParams.delete('q')
+      history.replaceState(history.state, '', url.pathname + url.search)
+    } catch (_) {}
+  }
+
+  const renderEmpty = message => {
+    resultsEl.innerHTML = `<li class="search-empty">${escapeText(message)}</li>`
+  }
+
+  const runSearch = async rawQuery => {
+    const query = rawQuery.trim()
+    clearBtn.classList.toggle('is-visible', query.length > 0)
+    syncUrl(query)
+
+    if (!query) {
+      statusEl.textContent = ''
+      resultsEl.innerHTML = ''
+      return
+    }
+
+    const seq = ++lastSearchSeq
+    statusEl.textContent = '搜索中…'
+
+    try {
+      const index = await getSearchIndex(modulePath)
+      const searchOptions = currentFilter === 'all'
+        ? undefined
+        : { filters: { collection: [currentFilter] } }
+      const response = await index.search(query, searchOptions)
+      if (seq !== lastSearchSeq) return
+
+      const rawHits = response?.results || []
+      const loaded = await Promise.all(rawHits.slice(0, 30).map(item => item.data()))
+      if (seq !== lastSearchSeq) return
+
+      const filtered = currentFilter === 'all'
+        ? loaded
+        : loaded.filter(item => item.meta?.collection === currentFilter)
+
+      statusEl.innerHTML = `<span class="search-status__count">${filtered.length}</span>篇匹配`
+
+      if (!filtered.length) {
+        renderEmpty(`未找到与「${query}」相关的内容。`)
+        return
+      }
+
+      resultsEl.innerHTML = filtered.map(item => {
+        const title = escapeText(item.meta?.title || '无标题')
+        const collection = escapeText(item.meta?.collection || '')
+        const date = escapeText(item.meta?.date || '')
+        const sections = Array.isArray(item.sub_results) && item.sub_results.length
+          ? item.sub_results.slice(0, 5)
+          : [{ title: '文章开头', url: item.url, excerpt: item.excerpt || '' }]
+
+        const sectionsHtml = sections.map(sec => {
+          const href = escapeText(normalizeUrl(sec.url || item.url, baseUrl))
+          const secTitle = escapeText(sec.title || '文章开头')
+          const excerpt = sec.excerpt || ''
+          return `<li><a href="${href}" class="search-section-link"><span class="search-section-link__title">${secTitle}</span><span class="search-section-link__excerpt">${excerpt}</span></a></li>`
+        }).join('')
+
+        return `
+          <li class="search-card">
+            <div class="search-card__head">
+              <h2 class="search-card__title">${title}</h2>
+              <div class="search-card__meta">
+                ${collection ? `<span class="label-tag">${collection}</span>` : ''}
+                ${date ? `<time datetime="${date}">${date}</time>` : ''}
+              </div>
+            </div>
+            <ul class="search-sections">${sectionsHtml}</ul>
+          </li>`
+      }).join('')
+    } catch (error) {
+      if (seq !== lastSearchSeq) return
+      statusEl.textContent = '索引加载失败'
+      renderEmpty('无法加载 Pagefind 搜索索引，请确认已通过构建或预览脚本启动站点。')
+      console.warn('[minimalist-flat] Search failed:', error)
+    }
+  }
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => runSearch(input.value), 160)
+  })
+
+  clearBtn.addEventListener('click', () => {
+    input.value = ''
+    input.focus()
+    runSearch('')
+  })
+
+  filterBtns.forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentFilter = btn.dataset.filter || 'all'
+      filterBtns.forEach(b => b.classList.toggle('is-active', b === btn))
+      runSearch(input.value)
+    })
+  })
+
+  const initialQuery = new URLSearchParams(window.location.search).get('q') || ''
+  if (initialQuery) {
+    input.value = initialQuery
+    runSearch(initialQuery)
+  } else {
+    input.focus()
+  }
+}
+
+/* ---------------- Page Init Lifecycle ---------------- */
+function initPage() {
+  updateActiveNav()
+  const main = document.getElementById('main-content')
+  if (!main) return
+
+  bindSmoothDetails(main)
+  const article = document.getElementById('article-body')
+  if (article) {
+    enhanceCodeBlocks(article)
+    enhanceTables(article)
+    enhanceImages(article)
+    renderMermaidBoxes(article)
+  }
+  initReadingProgress()
+  initTocSpy()
+  initSearchPage()
+  mountGiscus()
+}
+
+/* ---------------- Lightweight PJAX Router + Prefetch ---------------- */
+function isInternalNavigable(anchor) {
+  if (!anchor || anchor.tagName !== 'A') return false
+  if (anchor.hasAttribute('download') || anchor.getAttribute('target') === '_blank') return false
+  const href = anchor.getAttribute('href')
+  if (!href || href.startsWith('#') || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('javascript:')) {
+    return false
+  }
+  let url
+  try {
+    url = new URL(anchor.href, window.location.href)
+  } catch (_) {
+    return false
+  }
+  if (url.origin !== window.location.origin) return false
+  if (/\.(png|jpe?g|gif|webp|svg|pdf|zip|json|xml|txt)$/i.test(url.pathname)) return false
+  return true
+}
+
+function fetchPageHtml(url) {
+  const key = url.split('#')[0]
+  if (pageCache.has(key)) return pageCache.get(key)
+  const promise = fetch(key, { credentials: 'same-origin' })
+    .then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      return res.text()
+    })
+    .catch(err => {
+      pageCache.delete(key)
+      throw err
+    })
+  pageCache.set(key, promise)
+  if (pageCache.size > 40) {
+    const firstKey = pageCache.keys().next().value
+    pageCache.delete(firstKey)
+  }
+  return promise
+}
+
+async function navigateTo(targetUrl, options = {}) {
+  const { push = true, scrollTop = null } = options
+  let url
+  try {
+    url = new URL(targetUrl, window.location.href)
+  } catch (_) {
+    window.location.href = targetUrl
+    return
+  }
+
+  // Same-document hash jump
+  if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) {
+    const target = document.getElementById(decodeURIComponent(url.hash.slice(1)))
+    if (target) {
+      target.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+      if (push) history.pushState({ scrollTop: window.scrollY }, '', url.href)
+    }
+    return
+  }
+
+  closeMobileDrawer()
+  closeLightbox()
+
+  if (activeRouteController) activeRouteController.abort()
+  const controller = new AbortController()
+  activeRouteController = controller
+
+  const root = document.documentElement
+  root.classList.remove('is-route-complete')
+  root.classList.add('is-route-loading')
+
+  try {
+    const html = await fetchPageHtml(url.href)
+    if (controller.signal.aborted) return
+
+    const parser = new DOMParser()
+    const doc = parser.parseFromString(html, 'text/html')
+    const incomingMain = doc.getElementById('main-content')
+    const currentMain = document.getElementById('main-content')
+    if (!incomingMain || !currentMain) {
+      window.location.href = url.href
+      return
+    }
+
+    const swap = () => {
+      if (push) {
+        history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+        history.pushState({ scrollTop: 0 }, '', url.href)
+      }
+      document.title = doc.title || document.title
+      currentMain.replaceWith(incomingMain)
+      initPage()
+
+      if (url.hash) {
+        const anchor = document.getElementById(decodeURIComponent(url.hash.slice(1)))
+        if (anchor) {
+          anchor.scrollIntoView({ behavior: 'auto' })
+        } else {
+          window.scrollTo(0, 0)
+        }
+      } else if (typeof scrollTop === 'number') {
+        window.scrollTo(0, scrollTop)
+      } else {
+        window.scrollTo(0, 0)
+      }
+
+      if (!reducedMotion.matches && typeof incomingMain.animate === 'function') {
+        incomingMain.animate(
+          [
+            { opacity: 0, transform: 'translate3d(0, 8px, 0)' },
+            { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+          ],
+          { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+        )
+      }
+    }
+
+    if (!reducedMotion.matches && typeof currentMain.animate === 'function') {
+      const fadeOut = currentMain.animate(
+        [
+          { opacity: 1 },
+          { opacity: 0 }
+        ],
+        { duration: 100, easing: 'linear' }
+      )
+      await fadeOut.finished.catch(() => {})
+      if (controller.signal.aborted) return
+    }
+
+    swap()
+  } catch (error) {
+    if (!controller.signal.aborted) {
+      window.location.href = url.href
+    }
+  } finally {
+    if (activeRouteController === controller) {
+      root.classList.remove('is-route-loading')
+      root.classList.add('is-route-complete')
+      window.setTimeout(() => root.classList.remove('is-route-complete'), 320)
+    }
+  }
+}
+
+function initRouter() {
+  document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return
+    }
+    const anchor = event.target.closest('a')
+    if (!isInternalNavigable(anchor)) return
+    event.preventDefault()
+    navigateTo(anchor.href, { push: true })
+  })
+
+  document.addEventListener('pointerenter', event => {
+    const anchor = event.target?.closest?.('a')
+    if (!isInternalNavigable(anchor)) return
+    const key = anchor.href.split('#')[0]
+    if (key === window.location.href.split('#')[0]) return
+    fetchPageHtml(key).catch(() => {})
+  }, { capture: true, passive: true })
+
+  window.addEventListener('popstate', event => {
+    const savedTop = typeof event.state?.scrollTop === 'number' ? event.state.scrollTop : 0
+    navigateTo(window.location.href, { push: false, scrollTop: savedTop })
+  })
+}
+
+/* ---------------- Boot ---------------- */
+window.addEventListener('site:themechange', event => {
+  const nextTheme = event.detail?.theme || getTheme()
+  syncGiscusTheme(nextTheme)
+  renderMermaidBoxes(document)
+})
+
+initHeaderControls()
+initLightboxControls()
+initRouter()
+initPage()

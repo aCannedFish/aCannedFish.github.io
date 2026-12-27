@@ -1,198 +1,237 @@
-<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>现代游戏引擎-09：高级角色动画 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="上一讲我们解决了“如何播放一段孤立的骨骼动画”，但在真实游戏中，角色需要在毫秒之间流畅地从静止加速到慢走、冲刺、急转弯、一边奔跑一边挥剑、在崎岖的楼梯上稳稳踩实每级台阶，甚至展现细腻的面部喜怒哀乐。本讲深入现代游戏引擎的高级动画系统，全面剖析动画混合与混合空间、动作状态机与混合树、逆向运动学（IK）、FACS 面部表情系统以及大幅节约制作成本的**动画重定向（Retargeting）**技术。 动">
-<meta property="og:type" content="article">
-<meta property="og:title" content="现代游戏引擎-09：高级角色动画">
-<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/GAMES104_09/index.html">
-<meta property="og:site_name" content="aCannedFish&#39;s Home">
-<meta property="og:description" content="上一讲我们解决了“如何播放一段孤立的骨骼动画”，但在真实游戏中，角色需要在毫秒之间流畅地从静止加速到慢走、冲刺、急转弯、一边奔跑一边挥剑、在崎岖的楼梯上稳稳踩实每级台阶，甚至展现细腻的面部喜怒哀乐。本讲深入现代游戏引擎的高级动画系统，全面剖析动画混合与混合空间、动作状态机与混合树、逆向运动学（IK）、FACS 面部表情系统以及大幅节约制作成本的**动画重定向（Retargeting）**技术。 动">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:image" content="https://acannedfish.github.io/img/background9.png">
-<meta property="article:published_time" content="2026-12-18T02:30:09.000Z">
-<meta property="article:modified_time" content="2026-12-18T04:32:09.618Z">
-<meta property="article:author" content="aCannedFish">
-<meta property="article:tag" content="角色动画">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://acannedfish.github.io/img/background9.png"><script type="application/ld+json">{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "现代游戏引擎-09：高级角色动画",
-  "url": "https://acannedfish.github.io/2026/12/18/GAMES104_09/",
-  "image": "https://acannedfish.github.io/img/background9.png",
-  "datePublished": "2026-12-18T02:30:09.000Z",
-  "dateModified": "2026-12-18T04:32:09.618Z",
-  "author": [
-    {
-      "@type": "Person",
-      "name": "aCannedFish",
-      "url": "https://aCannedFish.github.io"
-    }
-  ]
-}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/GAMES104_09/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
-    (() => {
-      
-    const saveToLocal = {
-      set: (key, value, ttl) => {
-        if (!ttl) return
-        const expiry = Date.now() + ttl * 86400000
-        localStorage.setItem(key, JSON.stringify({ value, expiry }))
-      },
-      get: key => {
-        const itemStr = localStorage.getItem(key)
-        if (!itemStr) return undefined
-        const { value, expiry } = JSON.parse(itemStr)
-        if (Date.now() > expiry) {
-          localStorage.removeItem(key)
-          return undefined
-        }
-        return value
-      }
-    }
-
-    window.btf = {
-      saveToLocal,
-      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
-        const script = document.createElement('script')
-        script.src = url
-        script.async = true
-        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
-        script.onload = script.onreadystatechange = () => {
-          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
-        }
-        script.onerror = reject
-        document.head.appendChild(script)
-      }),
-      getCSS: (url, id) => new Promise((resolve, reject) => {
-        const link = document.createElement('link')
-        link.rel = 'stylesheet'
-        link.href = url
-        if (id) link.id = id
-        link.onload = link.onreadystatechange = () => {
-          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
-        }
-        link.onerror = reject
-        document.head.appendChild(link)
-      }),
-      addGlobalFn: (key, fn, name = false, parent = window) => {
-        if (!true && key.startsWith('pjax')) return
-        const globalFn = parent.globalFn || {}
-        globalFn[key] = globalFn[key] || {}
-        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
-        parent.globalFn = globalFn
-      }
-    }
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   
+  <title>现代游戏引擎-09：高级角色动画 | aCannedFish&#39;s Home</title>
+  <link rel="icon" href="/img/favicon.png">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="description" content="aCannedFish&#39;s Home">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mf-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var next = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = next;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+  <link rel="stylesheet" href="/lib/katex/katex.min.css">
+  <style data-katex-display>
+    .katex .katex-mathml { display: none !important; }
+    .katex { display: inline !important; }
+    .katex-display > .katex { display: block !important; }
+  </style>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/base.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/layout.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/prose.css?v=e8aa5106581a">
+<meta name="generator" content="Hexo 7.3.0"></head>
+<body>
+  <div id="route-progress" aria-hidden="true"></div>
+  <div id="read-progress" aria-hidden="true"></div>
+
+  
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a href="/" class="site-brand" aria-label="返回主页">
+      <span>aCannedFish</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
       
-      const activateDarkMode = () => {
-        document.documentElement.setAttribute('data-theme', 'dark')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
-        }
-      }
-      const activateLightMode = () => {
-        document.documentElement.setAttribute('data-theme', 'light')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
-        }
-      }
-
-      btf.activateDarkMode = activateDarkMode
-      btf.activateLightMode = activateLightMode
-
-      const theme = saveToLocal.get('theme')
-    
-          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
         
+        
+        <a href="/" class="site-nav__link" data-nav-path="/">主页</a>
       
-      const asideStatus = saveToLocal.get('aside-status')
-      if (asideStatus !== undefined) {
-        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
-      }
+        
+        
+        <a href="/notes/" class="site-nav__link is-active" data-nav-path="/notes/" aria-current="page">笔记</a>
+      
+        
+        
+        <a href="/blogs/" class="site-nav__link" data-nav-path="/blogs/">博客</a>
+      
+        
+        
+        <a href="/about/" class="site-nav__link" data-nav-path="/about/">关于</a>
+      
+        
+        
+        <a href="/friends/" class="site-nav__link" data-nav-path="/friends/">友链</a>
+      
+        
+        
+        <a href="/search/" class="site-nav__link" data-nav-path="/search/">搜索</a>
+      
+    </nav>
+
+    <div class="site-actions">
+      <a href="/search/" class="icon-btn" aria-label="搜索 (快捷键 /)" title="搜索 (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span class="search-shortcut__kbd" aria-hidden="true">/</span>
+      </a>
+
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题" title="切换深浅色">
+        <span class="theme-toggle__moon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </span>
+        <span class="theme-toggle__sun" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"></line>
+            <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"></line>
+            <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"></line>
+            <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"></line>
+          </svg>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="mobile-drawer" id="mobile-drawer" aria-label="移动端导航" aria-hidden="true">
+  <ul class="mobile-drawer__list">
     
       
-    const detectApple = () => {
-      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
-        document.documentElement.classList.add('apple')
-      }
-    }
-    detectApple()
+      
+      <li>
+        <a href="/" class="mobile-drawer__link" data-nav-path="/">
+          <span>主页</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/notes/" class="mobile-drawer__link is-active" data-nav-path="/notes/" aria-current="page">
+          <span>笔记</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/blogs/" class="mobile-drawer__link" data-nav-path="/blogs/">
+          <span>博客</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/about/" class="mobile-drawer__link" data-nav-path="/about/">
+          <span>关于</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/friends/" class="mobile-drawer__link" data-nav-path="/friends/">
+          <span>友链</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/search/" class="mobile-drawer__link" data-nav-path="/search/">
+          <span>搜索</span>
+        </a>
+      </li>
+    
+  </ul>
+</nav>
+
+
   
-    })()
-  </script><script>const GLOBAL_CONFIG = {
-  root: '/',
-  algolia: undefined,
-  localSearch: undefined,
-  translate: undefined,
-  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
-  copy: {
-    success: '复制成功',
-    error: '复制失败',
-    noSupport: '浏览器不支持'
-  },
-  relativeDate: {
-    homepage: false,
-    post: false
-  },
-  runtime: '',
-  dateSuffix: {
-    just: '刚刚',
-    min: '分钟前',
-    hour: '小时前',
-    day: '天前',
-    month: '个月前'
-  },
-  copyright: undefined,
-  lightbox: 'null',
-  Snackbar: undefined,
-  infinitegrid: {
-    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
-    buttonText: '加载更多'
-  },
-  isPhotoFigcaption: false,
-  islazyloadPlugin: false,
-  isAnchor: false,
-  percent: {
-    toc: true,
-    rightside: false,
-  },
-  autoDarkmode: false
-}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
-  title: '现代游戏引擎-09：高级角色动画',
-  isHighlightShrink: false,
-  isToc: true,
-  pageType: 'post'
-}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
-<style data-katex-display>
-/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
-#article-container .katex .katex-mathml {
-  display: none !important;
-}
+  <main id="main-content" class="site-main" data-nav-active="/notes/" data-page-kind="post">
+    <div class="container">
+      
 
-/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
-#article-container .katex {
-  display: inline !important;
-}
+<article class="post-shell" data-has-toc="true" data-has-mermaid="false" data-mermaid-cdn="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs">
+  <header class="post-header">
+    <h1 class="post-header__title">现代游戏引擎-09：高级角色动画</h1>
+    <div class="post-header__meta">
+      
+        <a href="/notes/" class="label-tag" title="现代游戏引擎">GAMES104</a>
+      
+      <span>发布 <time datetime="2026-12-18T02:30:09.000Z">2026-12-18</time></span>
+      
+      <span>约 17 分钟</span>
+    </div>
+  </header>
 
-#article-container .katex-display > .katex {
-  display: block !important;
-}
-</style>
-</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;现代游戏引擎-09：高级角色动画&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">现代游戏引擎-09：高级角色动画</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T02:30:09.000Z" title="发表于 2026-12-18 10:30:09">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T04:32:09.618Z" title="更新于 2026-12-18 12:32:09">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E7%8E%B0%E4%BB%A3%E6%B8%B8%E6%88%8F%E5%BC%95%E6%93%8E/">现代游戏引擎</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>上一讲我们解决了“如何播放一段孤立的骨骼动画”，但在真实游戏中，角色需要在毫秒之间流畅地从静止加速到慢走、冲刺、急转弯、一边奔跑一边挥剑、在崎岖的楼梯上稳稳踩实每级台阶，甚至展现细腻的面部喜怒哀乐。本讲深入现代游戏引擎的高级动画系统，全面剖析<strong>动画混合与混合空间、动作状态机与混合树、逆向运动学（IK）、FACS 面部表情系统</strong>以及大幅节约制作成本的**动画重定向（Retargeting）**技术。</p>
+  
+    <div class="mobile-toc-sentinel" aria-hidden="true"></div>
+    <div class="mobile-toc-dock" id="mobile-toc-dock">
+      <details class="mobile-toc" id="mobile-toc">
+        <summary class="mobile-toc__summary" aria-expanded="false">
+          <span class="mobile-toc__meta">
+            <span class="mobile-toc__badge">目录</span>
+            <span class="mobile-toc__current" id="mobile-toc-current"></span>
+          </span>
+          <span class="mobile-toc__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="mobile-toc__body">
+          <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E6%B7%B7%E5%90%88">动画混合</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%B6%E9%97%B4%E8%BD%B4%E5%AF%B9%E9%BD%90">时间轴对齐</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B7%B7%E5%90%88%E7%A9%BA%E9%97%B4">混合空间</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%81%AE%E7%BD%A9%E4%B8%8E%E5%8F%A0%E5%8A%A0">遮罩与叠加</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E6%9C%BA%E4%B8%8E%E6%A0%91">状态机与树</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E4%B8%8E%E8%BF%87%E6%B8%A1">状态与过渡</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E6%B7%B7%E5%90%88%E6%A0%91">动画混合树</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%80%86%E5%90%91%E8%BF%90%E5%8A%A8%E5%AD%A6">逆向运动学</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%8C%E9%AA%A8%E9%AA%BC%E8%A7%A3%E6%9E%90">双骨骼解析</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%AF%E5%8F%91%E5%BC%8F%E6%B1%82%E8%A7%A3">启发式求解</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9B%85%E5%8F%AF%E6%AF%94%E6%B3%95">雅可比法</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%9D%A2%E9%83%A8%E5%8A%A8%E7%94%BB">面部动画</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E9%87%8D%E5%AE%9A%E5%90%91">动画重定向</a></li></ul>
+        </div>
+      </details>
+    </div>
+  
+
+  <div class="post-layout">
+    <div class="post-main">
+      <div class="prose" id="article-body">
+        <p>上一讲我们解决了“如何播放一段孤立的骨骼动画”，但在真实游戏中，角色需要在毫秒之间流畅地从静止加速到慢走、冲刺、急转弯、一边奔跑一边挥剑、在崎岖的楼梯上稳稳踩实每级台阶，甚至展现细腻的面部喜怒哀乐。本讲深入现代游戏引擎的高级动画系统，全面剖析<strong>动画混合与混合空间、动作状态机与混合树、逆向运动学（IK）、FACS 面部表情系统</strong>以及大幅节约制作成本的<strong>动画重定向（Retargeting）</strong>技术。</p>
 <h2 id="动画混合">动画混合</h2>
 <p>单个动画片段（Animation Clip）只能表现一段固定不变的动作。为了让有限的美术资源演化出无穷连续的动态响应，游戏引擎引入了<strong>动画混合（Animation Blending）</strong>——在任意时刻，允许两个或多个动画片段按权重同时影响角色骨骼，逐关节对局部平移/缩放执行 LERP、对局部四元数旋转执行 SLERP/NLERP，融合出全新的中间姿态。</p>
 <h3 id="时间轴对齐">时间轴对齐</h3>
 <p>设想一个最常见的游戏场景：玩家轻轻推动手柄摇杆，角色从<strong>行走</strong>（速度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.5</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">/</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">1.5\,\mathrm{m/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1.5</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">m/s</span></span></span></span></span>）逐渐加速到<strong>奔跑</strong>（速度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3.0</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">/</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">3.0\,\mathrm{m/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">3.0</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">m/s</span></span></span></span></span>）。当当前速度为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2.25</mn><mtext> </mtext><mrow><mi mathvariant="normal">m</mi><mi mathvariant="normal">/</mi><mi mathvariant="normal">s</mi></mrow></mrow><annotation encoding="application/x-tex">2.25\,\mathrm{m/s}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">2.25</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathrm">m/s</span></span></span></span></span> 时，行走与奔跑的混合权重各占 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.5</mn></mrow><annotation encoding="application/x-tex">0.5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.5</span></span></span></span>。</p>
 <p><strong>如果不做特殊处理，直接混合会发生什么灾难？</strong><br>
-行走走完一整个左右脚循环可能需要 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.2</mn></mrow><annotation encoding="application/x-tex">1.2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.2</span></span></span></span> 秒，而奔跑跑完一个循环只需 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.6</mn></mrow><annotation encoding="application/x-tex">0.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.6</span></span></span></span> 秒。由于两者的<strong>步频周期不同</strong>，到了第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.6</mn></mrow><annotation encoding="application/x-tex">0.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.6</span></span></span></span> 秒时，行走动画里角色刚刚迈出左脚，而奔跑动画里角色正好迈出右脚！把“左脚在前”和“右脚在前”按 50%-50% 强行混合，双脚就会在半空中互相扯平抵消，角色像踩在冰面上一样疯狂打滑抽搐——这就是游戏开发中臭名昭著的**滑步（Sliding Step / Foot Skating）**现象。</p>
+行走走完一整个左右脚循环可能需要 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1.2</mn></mrow><annotation encoding="application/x-tex">1.2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1.2</span></span></span></span> 秒，而奔跑跑完一个循环只需 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.6</mn></mrow><annotation encoding="application/x-tex">0.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.6</span></span></span></span> 秒。由于两者的<strong>步频周期不同</strong>，到了第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>0.6</mn></mrow><annotation encoding="application/x-tex">0.6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.6</span></span></span></span> 秒时，行走动画里角色刚刚迈出左脚，而奔跑动画里角色正好迈出右脚！把“左脚在前”和“右脚在前”按 50%-50% 强行混合，双脚就会在半空中互相扯平抵消，角色像踩在冰面上一样疯狂打滑抽搐——这就是游戏开发中臭名昭著的<strong>滑步（Sliding Step / Foot Skating）</strong>现象。</p>
 <p><strong>核心解法：归一化时间轴对齐（Align Blend Timeline）</strong></p>
 <ol>
 <li><strong>相位归一化</strong>：不再用绝对秒数控制播放进度，而是将所有循环步态动画的一个完整周期统一映射到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mn>0</mn><mo separator="true">,</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[0, 1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span> 的<strong>归一化相位（Normalized Time / Phase）</strong>（例如 <code>0.0</code> 对应左脚落地、<code>0.5</code> 对应右脚落地）。</li>
-<li><strong>动态混合周期</strong>：根据当前混合权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>w</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>w</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">w_1, w_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，实时算出当前混合步态的等效总周期：<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>cur</mtext></msub><mo>=</mo><msub><mi>w</mi><mn>1</mn></msub><msub><mi>L</mi><mn>1</mn></msub><mo>+</mo><msub><mi>w</mi><mn>2</mn></msub><msub><mi>L</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">L_{\text{cur}} = w_1 L_1 + w_2 L_2
+<li><strong>动态混合周期</strong>：根据当前混合权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>w</mi><mn>1</mn></msub><mo separator="true">,</mo><msub><mi>w</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">w_1, w_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，实时算出当前混合步态的等效总周期：<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>L</mi><mtext>cur</mtext></msub><mo>=</mo><msub><mi>w</mi><mn>1</mn></msub><msub><mi>L</mi><mn>1</mn></msub><mo>+</mo><msub><mi>w</mi><mn>2</mn></msub><msub><mi>L</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">L_{\text{cur&#125;&#125; = w_1 L_1 + w_2 L_2
 </annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">cur</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span></span></p>
 </li>
-<li><strong>同步推进</strong>：每帧按 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi><mi mathvariant="normal">/</mi><msub><mi>L</mi><mtext>cur</mtext></msub></mrow><annotation encoding="application/x-tex">\Delta t / L_{\text{cur}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">Δ</span><span class="mord mathnormal">t</span><span class="mord">/</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">cur</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 推进同一个共享相位指针，确保无论玩家怎么变速，行走与奔跑两段动画的左脚与右脚始终步调完全一致！</li>
+<li><strong>同步推进</strong>：每帧按 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi><mi mathvariant="normal">/</mi><msub><mi>L</mi><mtext>cur</mtext></msub></mrow><annotation encoding="application/x-tex">\Delta t / L_{\text{cur&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">Δ</span><span class="mord mathnormal">t</span><span class="mord">/</span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">cur</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 推进同一个共享相位指针，确保无论玩家怎么变速，行走与奔跑两段动画的左脚与右脚始终步调完全一致！</li>
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104616345.png" alt="对齐行走与奔跑的时间轴相位以消除混合时的滑步现象"></p>
 <h3 id="混合空间">混合空间</h3>
-<p>如果角色不仅要变速，还要向 360° 任意方向斜跑、侧滑步，难道要让动画师把每个速度、每个角度都单独做一遍动画吗？**混合空间（Blend Space）**用参数化插值彻底解放了动画师：</p>
+<p>如果角色不仅要变速，还要向 360° 任意方向斜跑、侧滑步，难道要让动画师把每个速度、每个角度都单独做一遍动画吗？<strong>混合空间（Blend Space）</strong>用参数化插值彻底解放了动画师：</p>
 <ul>
 <li><strong>1D 混合空间</strong>：沿单一控制参数轴（如移动速度 <code>0 → 6 m/s</code>，或转向角度 <code>-180° → +180°</code>）摆放若干核心样本片段（如待机、慢走、快跑、冲刺）。运行时只需找到当前参数落入哪两个相邻样本之间，按线性距离算权重即可自动插值出任意中间速度。</li>
 <li><strong>2D 混合空间</strong>：将两个正交控制参数（例如横轴为移动方向角、纵轴为移动速度）展开成一个二维参数平面。
@@ -217,8 +256,8 @@
 <ol start="2">
 <li><strong>叠加混合（Additive Blending）</strong>：
 <ul>
-<li><strong>原理</strong>：普通混合是“求加权平均”（如果把“奔跑”和“中弹后仰”做平均，奔跑幅度会被稀释减半），而叠加混合是做**“相对增量叠加”**！</li>
-<li><strong>做法</strong>：先离线用<strong>目标姿态（Target Pose）减去参考姿态（Reference Pose，通常是标准站姿）</strong>，得到一段只记录“关节旋转差值”的<strong>差异片段（Difference Clip）</strong>；运行时，按权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> 将这段差值直接叠乘（四元数乘法）到任意基础姿态上：<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>P</mi><mtext>final</mtext></msub><mo>=</mo><msub><mi>P</mi><mtext>base</mtext></msub><mo>+</mo><mi>α</mi><mo>⋅</mo><mo stretchy="false">(</mo><msub><mi>P</mi><mtext>target</mtext></msub><mo>−</mo><msub><mi>P</mi><mtext>ref</mtext></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">P_{\text{final}} = P_{\text{base}} + \alpha \cdot (P_{\text{target}} - P_{\text{ref}})
+<li><strong>原理</strong>：普通混合是“求加权平均”（如果把“奔跑”和“中弹后仰”做平均，奔跑幅度会被稀释减半），而叠加混合是做<strong>“相对增量叠加”</strong>！</li>
+<li><strong>做法</strong>：先离线用<strong>目标姿态（Target Pose）减去参考姿态（Reference Pose，通常是标准站姿）</strong>，得到一段只记录“关节旋转差值”的<strong>差异片段（Difference Clip）</strong>；运行时，按权重 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>α</mi></mrow><annotation encoding="application/x-tex">\alpha</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span></span></span></span> 将这段差值直接叠乘（四元数乘法）到任意基础姿态上：<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>P</mi><mtext>final</mtext></msub><mo>=</mo><msub><mi>P</mi><mtext>base</mtext></msub><mo>+</mo><mi>α</mi><mo>⋅</mo><mo stretchy="false">(</mo><msub><mi>P</mi><mtext>target</mtext></msub><mo>−</mo><msub><mi>P</mi><mtext>ref</mtext></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">P_{\text{final&#125;&#125; = P_{\text{base&#125;&#125; + \alpha \cdot (P_{\text{target&#125;&#125; - P_{\text{ref&#125;&#125;)
 </annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">final</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">base</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.4445em;"></span><span class="mord mathnormal" style="margin-right:0.0037em;">α</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">⋅</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.2806em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">target</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">P</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.1389em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">ref</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span></span></p>
 </li>
 <li><strong>典型应用</strong>：角色一边奔跑/持枪一边喘息呼吸、受击瞬间的微颤后仰、根据上下坡倾斜上半身、疲惫时微微弯腰驼背。</li>
@@ -227,14 +266,14 @@
 </li>
 </ol>
 <h2 id="状态机与树">状态机与树</h2>
-<p>Blend Space 擅长处理连续、可同步的循环移动，但游戏里大量动作具有明确的<strong>先后阶段与触发条件</strong>——例如“起跳蓄力 → 腾空上升 → 滞空下落 → 着地缓冲”，或者“普攻第一段 → 连招第二段 → 收刀硬直”。这类离散逻辑必须交给**动作状态机（Action State Machine, ASM）**来管理。</p>
+<p>Blend Space 擅长处理连续、可同步的循环移动，但游戏里大量动作具有明确的<strong>先后阶段与触发条件</strong>——例如“起跳蓄力 → 腾空上升 → 滞空下落 → 着地缓冲”，或者“普攻第一段 → 连招第二段 → 收刀硬直”。这类离散逻辑必须交给<strong>动作状态机（Action State Machine, ASM）</strong>来管理。</p>
 <h3 id="状态与过渡">状态与过渡</h3>
 <p>ASM 本质上是一个<strong>有限状态机（Finite State Machine, FSM）</strong>：</p>
 <ul>
 <li><strong>状态节点（State Node）</strong>：代表角色当前处于某种行为模式（内部可挂载单个 Clip，也可以直接嵌套一整个 2D Blend Space），并标记该状态是否循环播放。</li>
 <li><strong>有向过渡边（Transition）</strong>：定义了状态之间允许的跳转路径以及触发条件（如 <code>isGrounded == false</code> 触发进入下落状态）。</li>
 </ul>
-<p>当状态从 A 切换到 B 时，如何避免画面瞬间闪现生硬跳切（Pop）？引擎提供了多种**淡入淡出（Cross Fade）**过渡策略：</p>
+<p>当状态从 A 切换到 B 时，如何避免画面瞬间闪现生硬跳切（Pop）？引擎提供了多种<strong>淡入淡出（Cross Fade）</strong>过渡策略：</p>
 <ol>
 <li><strong>平滑同步过渡（Smooth Transition）</strong>：在过渡时间窗口（如 0.2 秒）内，A 和 B 同时继续向前播放，权重从 <code>1→0</code> 与 <code>0→1</code> 按缓动曲线平滑交替。适用于两者都是循环动作且步态时间轴可同步的场景（如慢走转潜行）。</li>
 <li><strong>冻结过渡（Frozen Transition）</strong>：切换瞬间立刻<strong>定格</strong> A 动画的当前最后一帧姿态，然后从这帧定格姿态向 B 动画的起始帧平滑插值。非常适合非循环动作或节奏完全不匹配的切换（如奔跑中突然被重击击飞、起跳瞬间）。</li>
@@ -248,17 +287,17 @@
 <ul>
 <li><strong>叶节点（Terminal / Source Nodes）</strong>：产出原始局部姿态的数据源（单个 Clip、Blend Space 或子 ASM）。</li>
 <li><strong>中间节点（Non-Terminal / Operator Nodes）</strong>：对输入姿态进行加工运算的算子（二元/多元 LERP 节点、骨骼遮罩节点、Additive 叠加节点、局部惯性化节点等）。</li>
-<li><strong>数据驱动解耦</strong>：每帧计算从叶节点自底向上逐层求值，直到根节点输出最终的全身局部姿态。上层玩法逻辑代码只需通过<strong>命名变量</strong>或统一的**控制参数结构体（Control Structure）**把速度、朝向、是否在空中、开火信号喂给混合树，完全不需要关心底层动画如何拼接！</li>
+<li><strong>数据驱动解耦</strong>：每帧计算从叶节点自底向上逐层求值，直到根节点输出最终的全身局部姿态。上层玩法逻辑代码只需通过<strong>命名变量</strong>或统一的<strong>控制参数结构体（Control Structure）</strong>把速度、朝向、是否在空中、开火信号喂给混合树，完全不需要关心底层动画如何拼接！</li>
 </ul>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104619471.png" alt="将分层状态机与叠加混合组织为清晰的动画混合树"></p>
 <h2 id="逆向运动学">逆向运动学</h2>
 <p>前面的动画技术全都是<strong>正向运动学（Forward Kinematics, FK）</strong>——给定肩、肘、腕每个关节的旋转角度，从根到叶正向算出手掌最终停在哪里。FK 无法感知真实环境变化：当角色走上斜坡或楼梯时，纯 FK 动画必然导致一只脚踩进台阶里穿模，另一只脚悬空在半空！</p>
-<p>**逆向运动学（Inverse Kinematics, IK）**恰好反过来：<strong>先指定末端执行器（End-Effector，如脚掌、手掌、眼球）必须精准触达的世界目标位置，再反向求解出整条骨骼链上各个中间关节应当旋转多少角度！</strong> 典型应用包括踩实台阶斜坡（<strong>Foot IK</strong>）、手部精准推门攀岩（<strong>Hand IK</strong>）、头部自然转头注视 NPC（<strong>Look-At IK</strong>）以及全身动态姿态调整（<strong>Full Body IK</strong>）。</p>
+<p><strong>逆向运动学（Inverse Kinematics, IK）</strong>恰好反过来：<strong>先指定末端执行器（End-Effector，如脚掌、手掌、眼球）必须精准触达的世界目标位置，再反向求解出整条骨骼链上各个中间关节应当旋转多少角度！</strong> 典型应用包括踩实台阶斜坡（<strong>Foot IK</strong>）、手部精准推门攀岩（<strong>Hand IK</strong>）、头部自然转头注视 NPC（<strong>Look-At IK</strong>）以及全身动态姿态调整（<strong>Full Body IK</strong>）。</p>
 <h3 id="双骨骼解析">双骨骼解析</h3>
-<p>人体最常需要做 IK 的部位——<strong>手臂（大臂+小臂）<strong>和</strong>腿部（大腿+小腿）</strong>——都恰好由两段刚性骨骼组成（<strong>Two-Bone IK</strong>）。因为只有两根骨头，它拥有极快的<strong>闭式解析解（Analytical Solution）</strong>，无需迭代，几条三角函数就能瞬间算完：</p>
+<p>人体最常需要做 IK 的部位——<strong>手臂（大臂+小臂）</strong>和<strong>腿部（大腿+小腿）</strong>——都恰好由两段刚性骨骼组成（<strong>Two-Bone IK</strong>）。因为只有两根骨头，它拥有极快的<strong>闭式解析解（Analytical Solution）</strong>，无需迭代，几条三角函数就能瞬间算完：</p>
 <ol>
 <li><strong>平面几何直觉</strong>：把肩膀（根关节）、手肘（中间关节）和手掌目标点连成一个三角形！三条边的长度全是已知的（大臂长度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">L_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>、小臂长度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">L_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal">L</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>、肩膀到目标的直线距离 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi></mrow><annotation encoding="application/x-tex">D</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">D</span></span></span></span>），直接套用初中数学的<strong>余弦定理</strong>，就能瞬间算出肩膀和手肘的唯一弯曲角度。</li>
-<li><strong>三维空间的极向量约束（Pole Vector / Reference Vector）</strong>：在三维空间中，即使固定了肩膀和手掌的位置，手肘依然可以绕着“肩-手连线”像跳绳一样 360° 自由甩动（存在无穷多解）。因此必须额外指定一个**参考向量（极向量）**指向手肘/膝盖自然朝向的方向（例如膝盖永远朝正前方、手肘朝斜后下方），从而唯一锁定这个三角形所在的弯曲平面！</li>
+<li><strong>三维空间的极向量约束（Pole Vector / Reference Vector）</strong>：在三维空间中，即使固定了肩膀和手掌的位置，手肘依然可以绕着“肩-手连线”像跳绳一样 360° 自由甩动（存在无穷多解）。因此必须额外指定一个<strong>参考向量（极向量）</strong>指向手肘/膝盖自然朝向的方向（例如膝盖永远朝正前方、手肘朝斜后下方），从而唯一锁定这个三角形所在的弯曲平面！</li>
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104620128.png" alt="三维双骨骼IK借助参考向量唯一确定弯曲平面与解析解"></p>
 <h3 id="启发式求解">启发式求解</h3>
@@ -289,7 +328,7 @@
 <p>此时需要引入基于多元微积分的<strong>雅可比矩阵（Jacobian Matrix）方法</strong>：</p>
 <ul>
 <li><strong>数学直觉</strong>：把所有末端执行器的三维坐标拼成一个大向量 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">s</mi></mrow><annotation encoding="application/x-tex">\mathbf s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4444em;"></span><span class="mord mathbf">s</span></span></span></span>，把全身所有关节的旋转角拼成一个大向量 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold-italic">θ</mi></mrow><annotation encoding="application/x-tex">\boldsymbol\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord"><span class="mord"><span class="mord boldsymbol" style="margin-right:0.03194em;">θ</span></span></span></span></span></span>。雅可比矩阵 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>J</mi><mo>=</mo><mfrac><mrow><mi mathvariant="normal">∂</mi><mi mathvariant="bold">s</mi></mrow><mrow><mi mathvariant="normal">∂</mi><mi mathvariant="bold-italic">θ</mi></mrow></mfrac></mrow><annotation encoding="application/x-tex">J = \frac{\partial \mathbf s}{\partial \boldsymbol\theta}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.09618em;">J</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.2251em;vertical-align:-0.345em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8801em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight" style="margin-right:0.05556em;">∂</span><span class="mord mtight"><span class="mord mtight"><span class="mord boldsymbol mtight" style="margin-right:0.03194em;">θ</span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight" style="margin-right:0.05556em;">∂</span><span class="mord mathbf mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.345em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span> 记录了“<strong>每转动一点点第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>j</mi></mrow><annotation encoding="application/x-tex">j</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.854em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.05724em;">j</span></span></span></span> 个关节，第 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>i</mi></mrow><annotation encoding="application/x-tex">i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6595em;"></span><span class="mord mathnormal">i</span></span></span></span> 个手脚会朝哪个方向移动多少</strong>”（即一阶偏导灵敏度）。</li>
-<li>由此建立线性映射关系：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="bold">s</mi><mo>≈</mo><mi>J</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi mathvariant="bold-italic">θ</mi></mrow><annotation encoding="application/x-tex">\Delta \mathbf s \approx J \, \Delta \boldsymbol\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mord mathbf">s</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.09618em;">J</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">Δ</span><span class="mord"><span class="mord"><span class="mord boldsymbol" style="margin-right:0.03194em;">θ</span></span></span></span></span></span>。已知末端离各自目标的误差向量 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="bold">s</mi></mrow><annotation encoding="application/x-tex">\Delta \mathbf s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mord mathbf">s</span></span></span></span>，只需通过矩阵<strong>伪逆（Pseudoinverse）</strong>、**转置法（Jacobian Transpose）<strong>或稳定性极佳的</strong>阻尼最小二乘法（Damped Least Squares, DLS，彻底避免手臂伸直奇异点引发的剧烈抖动）**反解出最优的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="bold-italic">θ</mi></mrow><annotation encoding="application/x-tex">\Delta \boldsymbol\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">Δ</span><span class="mord"><span class="mord"><span class="mord boldsymbol" style="margin-right:0.03194em;">θ</span></span></span></span></span></span>，即可一步同步协调全身所有关节共同逼近全部目标！</li>
+<li>由此建立线性映射关系：<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="bold">s</mi><mo>≈</mo><mi>J</mi><mtext> </mtext><mi mathvariant="normal">Δ</mi><mi mathvariant="bold-italic">θ</mi></mrow><annotation encoding="application/x-tex">\Delta \mathbf s \approx J \, \Delta \boldsymbol\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mord mathbf">s</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.09618em;">J</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">Δ</span><span class="mord"><span class="mord"><span class="mord boldsymbol" style="margin-right:0.03194em;">θ</span></span></span></span></span></span>。已知末端离各自目标的误差向量 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="bold">s</mi></mrow><annotation encoding="application/x-tex">\Delta \mathbf s</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mord mathbf">s</span></span></span></span>，只需通过矩阵<strong>伪逆（Pseudoinverse）</strong>、<strong>转置法（Jacobian Transpose）</strong>或稳定性极佳的<strong>阻尼最小二乘法（Damped Least Squares, DLS，彻底避免手臂伸直奇异点引发的剧烈抖动）</strong>反解出最优的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi mathvariant="bold-italic">θ</mi></mrow><annotation encoding="application/x-tex">\Delta \boldsymbol\theta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord">Δ</span><span class="mord"><span class="mord"><span class="mord boldsymbol" style="margin-right:0.03194em;">θ</span></span></span></span></span></span>，即可一步同步协调全身所有关节共同逼近全部目标！</li>
 </ul>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104622045.png" alt="多末端执行器IK中联系关节角增量与末端位移的雅可比矩阵"></p>
 <p><em>前沿趋势：近年来 <strong>基于位置的动力学（PBD / XPBD）</strong>（如 UE5 的 Full Body IK）大放异彩，它将骨长保持、关节角度限位、重心平衡甚至软组织弹性全部统一转化为位置约束求解，算力低廉且具备浑然天成的物理厚重感。</em></p>
@@ -308,7 +347,7 @@
 <li><strong>变形目标叠加（Morph Target / Blend Shape + FACS）</strong>：
 <ul>
 <li>美术师离线为每个 AU 雕刻出对应的面部变形网格，引擎只存储它相对于标准面无表情脸（Neutral Face）的<strong>逐顶点位移差值（Delta）</strong>。</li>
-<li><em>为什么必须用“叠加差值”而不是普通“加权平均”？</em> 假设“张嘴”权重 1.0、“闭眼”权重 1.0，如果做普通线性平均，嘴只能张开一半、眼也只能闭上一半！使用叠加差值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">V</mi><mo>=</mo><msub><mi mathvariant="bold">V</mi><mtext>neutral</mtext></msub><mo>+</mo><mo>∑</mo><msub><mi>w</mi><mi>i</mi></msub><mi mathvariant="normal">Δ</mi><msub><mi mathvariant="bold">V</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf V = \mathbf V_{\text{neutral}} + \sum w_i \Delta \mathbf V_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6861em;"></span><span class="mord mathbf" style="margin-right:0.01597em;">V</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf" style="margin-right:0.01597em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.016em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">neutral</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">Δ</span><span class="mord"><span class="mord mathbf" style="margin-right:0.01597em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.016em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，才能让所有独立的五官肌肉互不干扰地自由组合（针对同时触发的冲突组合如微笑+张嘴，还会额外制作<strong>纠偏表情 Corrective Shapes</strong>）。</li>
+<li><em>为什么必须用“叠加差值”而不是普通“加权平均”？</em> 假设“张嘴”权重 1.0、“闭眼”权重 1.0，如果做普通线性平均，嘴只能张开一半、眼也只能闭上一半！使用叠加差值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="bold">V</mi><mo>=</mo><msub><mi mathvariant="bold">V</mi><mtext>neutral</mtext></msub><mo>+</mo><mo>∑</mo><msub><mi>w</mi><mi>i</mi></msub><mi mathvariant="normal">Δ</mi><msub><mi mathvariant="bold">V</mi><mi>i</mi></msub></mrow><annotation encoding="application/x-tex">\mathbf V = \mathbf V_{\text{neutral&#125;&#125; + \sum w_i \Delta \mathbf V_i</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6861em;"></span><span class="mord mathbf" style="margin-right:0.01597em;">V</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8361em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathbf" style="margin-right:0.01597em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.016em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">neutral</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop op-symbol small-op" style="position:relative;top:0em;">∑</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02691em;">w</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.0269em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mord">Δ</span><span class="mord"><span class="mord mathbf" style="margin-right:0.01597em;">V</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3117em;"><span style="top:-2.55em;margin-left:-0.016em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight">i</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，才能让所有独立的五官肌肉互不干扰地自由组合（针对同时触发的冲突组合如微笑+张嘴，还会额外制作<strong>纠偏表情 Corrective Shapes</strong>）。</li>
 </ul>
 </li>
 <li><strong>高密度面部骨骼（Joint-Based Rig）</strong>：
@@ -329,7 +368,7 @@
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104624265.png" alt="基于FACS的Morph Target仅存储相对中性脸的顶点偏移叠加"></p>
 <h2 id="动画重定向">动画重定向</h2>
-<p>在一个拥有几十个不同身高、胖瘦、体型角色（如高大壮汉、纤细精灵、矮人战士）的 RPG 或开放世界游戏中，如果为每个体型都请动捕演员重新录一遍走路、攀爬、挥剑动作，制作预算会瞬间爆炸。**动画重定向（Animation Retargeting）**正是解决“<strong>一套动画，全员复用</strong>”的核心工程利器。</p>
+<p>在一个拥有几十个不同身高、胖瘦、体型角色（如高大壮汉、纤细精灵、矮人战士）的 RPG 或开放世界游戏中，如果为每个体型都请动捕演员重新录一遍走路、攀爬、挥剑动作，制作预算会瞬间爆炸。<strong>动画重定向（Animation Retargeting）</strong>正是解决“<strong>一套动画，全员复用</strong>”的核心工程利器。</p>
 <p>将源角色（Source）的动画精准迁移到体型、比例甚至骨骼段数不同的目标角色（Target）上，需严格执行四个关键步骤：</p>
 <ol>
 <li><strong>对齐重定向基准姿态（Retargeting Pose）</strong>：
@@ -357,472 +396,89 @@
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104624987.png" alt="重定向后利用Foot IK修正因腿部比例差异引起的悬空与穿地"></p>
 <p><em>拓展与前沿挑战</em>：同理，在拓扑结构相近的不同人脸之间也能执行 <strong>Morph 面部动画重定向</strong>（但因不同角色嘴唇厚薄、眼眶大小各异，直接照搬顶点位移容易导致闭眼漏缝或嘴唇穿模，常需引入局部形变校正）。至今，<strong>体型差异导致的肢体自穿插</strong>（胖子抱胸时手臂插进肚子）、<strong>双手鼓掌或持长杆武器时的双端精准接触</strong>，以及<strong>动态重心平衡保持</strong>，仍是动画重定向领域持续演进的前沿课题。</p>
-</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/GAMES104_09/">https://acannedfish.github.io/2026/12/18/GAMES104_09/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background9.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_08/" title="现代游戏引擎-08：角色动画基础"><img class="cover" src="/img/background8.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">现代游戏引擎-08：角色动画基础</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_10/" title="现代游戏引擎-10：物理系统基础"><img class="cover" src="/img/background10.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">现代游戏引擎-10：物理系统基础</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/12/18/GAMES104_08/" title="现代游戏引擎-08：角色动画基础"><img class="cover" src="/img/background8.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-12-18</div><div class="info-item-2">现代游戏引擎-08：角色动画基础</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E6%B7%B7%E5%90%88"><span class="toc-number">1.</span> <span class="toc-text">动画混合</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%B6%E9%97%B4%E8%BD%B4%E5%AF%B9%E9%BD%90"><span class="toc-number">1.1.</span> <span class="toc-text">时间轴对齐</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B7%B7%E5%90%88%E7%A9%BA%E9%97%B4"><span class="toc-number">1.2.</span> <span class="toc-text">混合空间</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%81%AE%E7%BD%A9%E4%B8%8E%E5%8F%A0%E5%8A%A0"><span class="toc-number">1.3.</span> <span class="toc-text">遮罩与叠加</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E6%9C%BA%E4%B8%8E%E6%A0%91"><span class="toc-number">2.</span> <span class="toc-text">状态机与树</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E4%B8%8E%E8%BF%87%E6%B8%A1"><span class="toc-number">2.1.</span> <span class="toc-text">状态与过渡</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E6%B7%B7%E5%90%88%E6%A0%91"><span class="toc-number">2.2.</span> <span class="toc-text">动画混合树</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%80%86%E5%90%91%E8%BF%90%E5%8A%A8%E5%AD%A6"><span class="toc-number">3.</span> <span class="toc-text">逆向运动学</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%8C%E9%AA%A8%E9%AA%BC%E8%A7%A3%E6%9E%90"><span class="toc-number">3.1.</span> <span class="toc-text">双骨骼解析</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%AF%E5%8F%91%E5%BC%8F%E6%B1%82%E8%A7%A3"><span class="toc-number">3.2.</span> <span class="toc-text">启发式求解</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9B%85%E5%8F%AF%E6%AF%94%E6%B3%95"><span class="toc-number">3.3.</span> <span class="toc-text">雅可比法</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%9D%A2%E9%83%A8%E5%8A%A8%E7%94%BB"><span class="toc-number">4.</span> <span class="toc-text">面部动画</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E9%87%8D%E5%AE%9A%E5%90%91"><span class="toc-number">5.</span> <span class="toc-text">动画重定向</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
-  const showKatex = () => {
-    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
-  }
 
-  if (!window.katex_js_css) {
-    window.katex_js_css = true
-    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
-    if (false) {
-      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
-    }
-  }
-
-  showKatex()
-})()</script><script>(() => {
-  const parseViewBox = viewBox => {
-    if (!viewBox) return null
-    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
-    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
-    return parts
-  }
-
-  const getSvgViewBox = svg => {
-    const attr = parseViewBox(svg.getAttribute('viewBox'))
-    if (attr) return attr
-
-    // Fallback: use bbox to build a viewBox
-    try {
-      const bbox = svg.getBBox()
-      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
-    } catch (e) {
-      // getBBox may fail on some edge cases; ignore
-    }
-
-    const w = Number(svg.getAttribute('width')) || 0
-    const h = Number(svg.getAttribute('height')) || 0
-    if (w > 0 && h > 0) return [0, 0, w, h]
-    return [0, 0, 100, 100]
-  }
-
-  const setSvgViewBox = (svg, vb) => {
-    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
-  }
-
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
-
-  const openSvgInNewTab = ({ source, initViewBox }) => {
-    const getClonedSvg = () => {
-      if (typeof source === 'string') {
-        const template = document.createElement('template')
-        template.innerHTML = source.trim()
-        const svg = template.content.querySelector('svg')
-        return svg ? svg.cloneNode(true) : null
-      }
-      if (source && typeof source.cloneNode === 'function') {
-        return source.cloneNode(true)
-      }
-      return null
-    }
-
-    const clone = getClonedSvg()
-    if (!clone) return
-    if (initViewBox && initViewBox.length === 4) {
-      clone.setAttribute('viewBox', initViewBox.join(' '))
-    }
-    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
-      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
-    }
-    // inject background to match current theme
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
-    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
-    if (!clone.style.background) clone.style.background = bg
-
-    const serializer = new XMLSerializer()
-    const svgSource = serializer.serializeToString(clone)
-    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
-      <style>
-        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
-        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
-      </style>
-      </head><body>${svgSource}</body></html>`
-    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank', 'noopener')
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
-  }
-
-  const attachMermaidViewerButton = wrap => {
-    let btn = wrap.querySelector('.mermaid-open-btn')
-    if (!btn) {
-      btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'mermaid-open-btn'
-      wrap.appendChild(btn)
-    }
-
-    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
-
-    if (!btn.__mermaidViewerBound) {
-      btn.addEventListener('click', e => {
-        e.preventDefault()
-        e.stopPropagation()
-        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
-        if (!svg) return
-        const initViewBox = wrap.__mermaidInitViewBox
-        if (typeof svg === 'string') {
-          openSvgInNewTab({ source: svg, initViewBox })
-          return
-        }
-        openSvgInNewTab({ source: svg, initViewBox })
-      })
-      btn.__mermaidViewerBound = true
-    }
-  }
-
-  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
-  const zoomAtPoint = (vb, factor, px, py) => {
-    const w = vb[2] * factor
-    const h = vb[3] * factor
-    const nx = px - (px - vb[0]) * factor
-    const ny = py - (py - vb[1]) * factor
-    return [nx, ny, w, h]
-  }
-
-  const initMermaidGestures = wrap => {
-    const svg = wrap.querySelector('svg')
-    if (!svg) return
-
-    // Ensure viewBox exists so gestures always work
-    const initVb = getSvgViewBox(svg)
-    wrap.__mermaidInitViewBox = initVb
-    wrap.__mermaidCurViewBox = initVb.slice()
-    setSvgViewBox(svg, initVb)
-
-    // Avoid binding multiple times on themeChange/pjax
-    if (wrap.__mermaidGestureBound) return
-    wrap.__mermaidGestureBound = true
-
-    // Helper: map client (viewport) coordinate -> viewBox coordinate
-    const clientToViewBox = (clientX, clientY) => {
-      const rect = svg.getBoundingClientRect()
-      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
-      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
-      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
-      return { x, y, rect, vb }
-    }
-
-    const state = {
-      pointers: new Map(),
-      startVb: null,
-      startDist: 0,
-      startCenter: null
-    }
-
-    const clampVb = vb => {
-      const init = wrap.__mermaidInitViewBox || vb
-      const minW = init[2] * 0.1
-      const maxW = init[2] * 10
-      const minH = init[3] * 0.1
-      const maxH = init[3] * 10
-      vb[2] = clamp(vb[2], minW, maxW)
-      vb[3] = clamp(vb[3], minH, maxH)
-      return vb
-    }
-
-    const setCurVb = vb => {
-      vb = clampVb(vb)
-      wrap.__mermaidCurViewBox = vb
-      setSvgViewBox(svg, vb)
-    }
-
-    const onPointerDown = e => {
-      // Allow only primary button for mouse
-      if (e.pointerType === 'mouse' && e.button !== 0) return
-      svg.setPointerCapture(e.pointerId)
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      if (state.pointers.size === 1) {
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      } else if (state.pointers.size === 2) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        state.startDist = Math.hypot(dx, dy)
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
-      }
-    }
-
-    const onPointerMove = e => {
-      if (!state.pointers.has(e.pointerId)) return
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      // Pan with 1 pointer
-      if (state.pointers.size === 1 && state.startVb) {
-        const p = [...state.pointers.values()][0]
-        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
-        // movementX/Y unreliable on touch, compute from stored last position
-        const last = wrap.__mermaidLastSinglePointer || p
-        const dxClient = p.x - last.x
-        const dyClient = p.y - last.y
-        wrap.__mermaidLastSinglePointer = p
-
-        const { rect } = clientToViewBox(p.x, p.y)
-        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        const dx = dxClient * (vb[2] / rect.width)
-        const dy = dyClient * (vb[3] / rect.height)
-        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
-        return
-      }
-
-      // Pinch zoom with 2 pointers
-      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        const dist = Math.hypot(dx, dy)
-        if (!dist) return
-        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
-
-        const cx = (pts[0].x + pts[1].x) / 2
-        const cy = (pts[0].y + pts[1].y) / 2
-        const centerClient = { x: cx, y: cy }
-
-        const pxy = clientToViewBox(centerClient.x, centerClient.y)
-        const cpx = pxy.x
-        const cpy = pxy.y
-
-        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
-        setCurVb(vb)
-      }
-    }
-
-    const onPointerUpOrCancel = e => {
-      state.pointers.delete(e.pointerId)
-      if (state.pointers.size === 0) {
-        state.startVb = null
-        state.startDist = 0
-        state.startCenter = null
-        wrap.__mermaidLastSinglePointer = null
-      } else if (state.pointers.size === 1) {
-        // reset single pointer baseline to avoid jump
-        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
-      }
-    }
-
-    // Wheel zoom (mouse/trackpad)
-    const onWheel = e => {
-      // ctrlKey on mac trackpad pinch; we treat both as zoom
-      e.preventDefault()
-      const delta = e.deltaY
-      const zoomFactor = delta > 0 ? 1.1 : 0.9
-      const { x, y } = clientToViewBox(e.clientX, e.clientY)
-      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
-    }
-
-    const onDblClick = () => {
-      const init = wrap.__mermaidInitViewBox
-      if (!init) return
-      wrap.__mermaidCurViewBox = init.slice()
-      setSvgViewBox(svg, init)
-    }
-
-    svg.addEventListener('pointerdown', onPointerDown)
-    svg.addEventListener('pointermove', onPointerMove)
-    svg.addEventListener('pointerup', onPointerUpOrCancel)
-    svg.addEventListener('pointercancel', onPointerUpOrCancel)
-    svg.addEventListener('wheel', onWheel, { passive: false })
-    svg.addEventListener('dblclick', onDblClick)
-  }
-
-  const runMermaid = ele => {
-    window.loadMermaid = true
-    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
-
-    ele.forEach((item, index) => {
-      const mermaidSrc = item.firstElementChild
-
-      // Clear old render (themeChange/pjax will rerun)
-      const oldSvg = item.querySelector('svg')
-      if (oldSvg) oldSvg.remove()
-      item.__mermaidGestureBound = false
-
-      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
-      if (!config.theme) {
-        config.theme = theme
-      }
-      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
-      const mermaidID = `mermaid-${index}`
-      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
-
-      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
-      const renderMermaid = svg => {
-        mermaidSrc.insertAdjacentHTML('afterend', svg)
-        if (false) initMermaidGestures(item)
-        item.__mermaidOriginalSvg = svg
-        if (false) attachMermaidViewerButton(item)
-      }
-
-
-      // mermaid v9 and v10 compatibility
-      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
-    })
-  }
-
-  const codeToMermaid = () => {
-    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
-    if (codeMermaidEle.length === 0) return
-
-    codeMermaidEle.forEach(ele => {
-      const preEle = document.createElement('pre')
-      preEle.className = 'mermaid-src'
-      preEle.hidden = true
-      preEle.textContent = ele.textContent
-      const newEle = document.createElement('div')
-      newEle.className = 'mermaid-wrap'
-      newEle.appendChild(preEle)
-      ele.parentNode.replaceWith(newEle)
-    })
-  }
-
-  const loadMermaid = () => {
-    if (true) codeToMermaid()
-    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
-    if ($mermaid.length === 0) return
-
-    const runMermaidFn = () => runMermaid($mermaid)
-    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
-    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
-  }
-
-  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
-  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
-})()</script><script>(() => {
-  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
-  const option = null
-
-  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
-
-  const createScriptElement = config => {
-    const ele = document.createElement('script')
-    Object.entries(config).forEach(([key, value]) => {
-      ele.setAttribute(key, value)
-    })
-    return ele
-  }
-
-  const loadGiscus = (el = document, key) => {
-    const mappingConfig = isShuoshuo
-      ? { 'data-mapping': 'specific', 'data-term': key }
-      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
-
-    const giscusConfig = {
-      src: 'https://giscus.app/client.js',
-      'data-repo': 'aCannedFish/giscus',
-      'data-repo-id': 'R_kgDOTFuj9Q',
-      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
-      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
-      'data-reactions-enabled': '1',
-      crossorigin: 'anonymous',
-      async: true,
-      ...option,
-      ...mappingConfig
-    }
-
-    const scriptElement = createScriptElement(giscusConfig)
-
-    el.querySelector('#giscus-wrap').appendChild(scriptElement)
-
-    if (isShuoshuo) {
-      window.shuoshuoComment.destroyGiscus = () => {
-        if (el.children.length) {
-          el.innerHTML = ''
-          el.classList.add('no-comment')
-        }
-      }
-    }
-  }
-
-  const changeGiscusTheme = theme => {
-    const iframe = document.querySelector('#giscus-wrap iframe')
-    if (iframe) {
-      const message = {
-        giscus: {
-          setConfig: {
-            theme: getGiscusTheme(theme)
-          }
-        }
-      }
-      iframe.contentWindow.postMessage(message, 'https://giscus.app')
-    }
-  }
-
-  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
-
-  if (isShuoshuo) {
-    'Giscus' === 'Giscus'
-      ? window.shuoshuoComment = { loadComment: loadGiscus }
-      : window.loadOtherComment = loadGiscus
-    return
-  }
-
-  if ('Giscus' === 'Giscus' || !false) {
-    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
-    else loadGiscus()
-  } else {
-    window.loadOtherComment = loadGiscus
-  }
-})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
-  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
-  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
-
-  window.pjax = new Pjax({
-    elements: 'a:not([target="_blank"])',
-    selectors: pjaxSelectors,
-    switches: navigationSwitches,
-    cacheBust: false,
-    analytics: false,
-    scrollRestoration: true,
-    // Route switches position new pages before their first painted frame.
-    scrollTo: false
-  })
-
-  const triggerPjaxFn = (val) => {
-    if (!val) return
-    Object.values(val).forEach(fn => {
-      try {
-        fn()
-      } catch (err) {
-        console.debug('Pjax callback failed:', err)
-      }
-    })
-  }
-
-  document.addEventListener('pjax:send', () => {
-    // removeEventListener
-    btf.removeGlobalFnEvent('pjaxSendOnce')
-    btf.removeGlobalFnEvent('themeChange')
-
-    // reset readmode
-    const $bodyClassList = document.body.classList
-    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
-
-    triggerPjaxFn(window.globalFn.pjaxSend)
-  })
-
-  document.addEventListener('pjax:complete', () => {
-    btf.removeGlobalFnEvent('pjaxCompleteOnce')
-    document.querySelectorAll('script[data-pjax]').forEach(item => {
-      const newScript = document.createElement('script')
-      const content = item.text || item.textContent || item.innerHTML || ""
-      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
-      newScript.appendChild(document.createTextNode(content))
-      item.parentNode.replaceChild(newScript, item)
-    })
-
-    triggerPjaxFn(window.globalFn.pjaxComplete)
-  })
-
-  document.addEventListener('pjax:error', e => {
-    if (e.request.status === 404) {
-      false
-        ? pjax.loadUrl('/404.html')
-        : window.location.href = e.request.responseURL
-    }
-  })
-})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
+      </div>
+
+      
+        <aside class="post-copyright" aria-label="版权信息">
+          <div>作者：aCannedFish</div>
+          <div>许可：<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></div>
+        </aside>
+      
+
+      
+        <nav class="post-nav" aria-label="同系列章节导航">
+          
+            <a href="/2026/12/18/GAMES104_08/" class="post-nav__card">
+              <span class="post-nav__label">← 上一篇</span>
+              <span class="post-nav__title">现代游戏引擎-08：角色动画基础</span>
+            </a>
+          
+
+          
+            <a href="/2026/12/18/GAMES104_10/" class="post-nav__card post-nav__card--next">
+              <span class="post-nav__label">下一篇 →</span>
+              <span class="post-nav__title">现代游戏引擎-10：物理系统基础</span>
+            </a>
+          
+        </nav>
+      
+
+      
+<section class="giscus-section" aria-label="评论区">
+  <h2 class="giscus-section__title">COMMENTS</h2>
+  <div
+    id="giscus-container"
+    data-giscus="true"
+    data-repo="aCannedFish/giscus"
+    data-repo-id="R_kgDOTFuj9Q"
+    data-category-id="DIC_kwDOTFuj9c4C_64q"
+    data-mapping="pathname"
+    data-reactions-enabled="1"
+    data-light-theme="light"
+    data-dark-theme="dark"
+    data-lang="zh-CN"
+  ></div>
+</section>
+
+
+    </div>
+
+    
+      <aside class="post-toc" id="desktop-toc" aria-label="文章目录">
+        <p class="post-toc__label">目录</p>
+        <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E6%B7%B7%E5%90%88">动画混合</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%97%B6%E9%97%B4%E8%BD%B4%E5%AF%B9%E9%BD%90">时间轴对齐</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%B7%B7%E5%90%88%E7%A9%BA%E9%97%B4">混合空间</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%81%AE%E7%BD%A9%E4%B8%8E%E5%8F%A0%E5%8A%A0">遮罩与叠加</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E6%9C%BA%E4%B8%8E%E6%A0%91">状态机与树</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%8A%B6%E6%80%81%E4%B8%8E%E8%BF%87%E6%B8%A1">状态与过渡</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E6%B7%B7%E5%90%88%E6%A0%91">动画混合树</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%80%86%E5%90%91%E8%BF%90%E5%8A%A8%E5%AD%A6">逆向运动学</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8F%8C%E9%AA%A8%E9%AA%BC%E8%A7%A3%E6%9E%90">双骨骼解析</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%90%AF%E5%8F%91%E5%BC%8F%E6%B1%82%E8%A7%A3">启发式求解</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9B%85%E5%8F%AF%E6%AF%94%E6%B3%95">雅可比法</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%9D%A2%E9%83%A8%E5%8A%A8%E7%94%BB">面部动画</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8A%A8%E7%94%BB%E9%87%8D%E5%AE%9A%E5%90%91">动画重定向</a></li></ul>
+      </aside>
+    
+  </div>
+</article>
+
+    </div>
+  </main>
+
+  
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <span>© 2026 aCannedFish</span>
+    <div class="site-footer__links">
+      
+        <a href="https://github.com/aCannedFish" class="site-footer__link" target="_blank" rel="noopener noreferrer">GITHUB ↗</a>
+      
+      
+        <a href="mailto:yuguanting@sjtu.edu.cn" class="site-footer__link">EMAIL</a>
+      
+      <button type="button" class="site-footer__link" id="back-to-top">TOP ↑</button>
+    </div>
+  </div>
+</footer>
+
+
+  <div id="flat-lightbox" class="flat-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" aria-hidden="true">
+    <button type="button" class="flat-lightbox__close" id="flat-lightbox-close" aria-label="关闭图片预览">ESC ×</button>
+    <img id="flat-lightbox-img" class="flat-lightbox__img" alt="">
+    <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=e8aa5106581a"></script>
+</body>
+</html>

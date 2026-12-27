@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+  <title>计算机系统工程-14：端到端层与拥塞控制 | aCannedFish&#39;s Home</title>
+  <link rel="icon" href="/img/favicon.png">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="description" content="aCannedFish&#39;s Home">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mf-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var next = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = next;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+  <link rel="stylesheet" href="/lib/katex/katex.min.css">
+  <style data-katex-display>
+    .katex .katex-mathml { display: none !important; }
+    .katex { display: inline !important; }
+    .katex-display > .katex { display: block !important; }
+  </style>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/base.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/layout.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/prose.css?v=e8aa5106581a">
+<meta name="generator" content="Hexo 7.3.0"></head>
+<body>
+  <div id="route-progress" aria-hidden="true"></div>
+  <div id="read-progress" aria-hidden="true"></div>
+
+  
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a href="/" class="site-brand" aria-label="返回主页">
+      <span>aCannedFish</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
+      
+        
+        
+        <a href="/" class="site-nav__link" data-nav-path="/">主页</a>
+      
+        
+        
+        <a href="/notes/" class="site-nav__link is-active" data-nav-path="/notes/" aria-current="page">笔记</a>
+      
+        
+        
+        <a href="/blogs/" class="site-nav__link" data-nav-path="/blogs/">博客</a>
+      
+        
+        
+        <a href="/about/" class="site-nav__link" data-nav-path="/about/">关于</a>
+      
+        
+        
+        <a href="/friends/" class="site-nav__link" data-nav-path="/friends/">友链</a>
+      
+        
+        
+        <a href="/search/" class="site-nav__link" data-nav-path="/search/">搜索</a>
+      
+    </nav>
+
+    <div class="site-actions">
+      <a href="/search/" class="icon-btn" aria-label="搜索 (快捷键 /)" title="搜索 (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span class="search-shortcut__kbd" aria-hidden="true">/</span>
+      </a>
+
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题" title="切换深浅色">
+        <span class="theme-toggle__moon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </span>
+        <span class="theme-toggle__sun" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"></line>
+            <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"></line>
+            <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"></line>
+            <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"></line>
+          </svg>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="mobile-drawer" id="mobile-drawer" aria-label="移动端导航" aria-hidden="true">
+  <ul class="mobile-drawer__list">
+    
+      
+      
+      <li>
+        <a href="/" class="mobile-drawer__link" data-nav-path="/">
+          <span>主页</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/notes/" class="mobile-drawer__link is-active" data-nav-path="/notes/" aria-current="page">
+          <span>笔记</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/blogs/" class="mobile-drawer__link" data-nav-path="/blogs/">
+          <span>博客</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/about/" class="mobile-drawer__link" data-nav-path="/about/">
+          <span>关于</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/friends/" class="mobile-drawer__link" data-nav-path="/friends/">
+          <span>友链</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/search/" class="mobile-drawer__link" data-nav-path="/search/">
+          <span>搜索</span>
+        </a>
+      </li>
+    
+  </ul>
+</nav>
+
+
+  
+  <main id="main-content" class="site-main" data-nav-active="/notes/" data-page-kind="post">
+    <div class="container">
+      
+
+<article class="post-shell" data-has-toc="true" data-has-mermaid="false" data-mermaid-cdn="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs">
+  <header class="post-header">
+    <h1 class="post-header__title">计算机系统工程-14：端到端层与拥塞控制</h1>
+    <div class="post-header__meta">
+      
+        <a href="/notes/" class="label-tag" title="计算机系统工程">SE3331</a>
+      
+      <span>发布 <time datetime="2026-11-05T06:02:00.000Z">2026-11-05</time></span>
+      
+        <span>更新 <time datetime="2026-12-27T14:33:39.722Z">2026-12-27</time></span>
+      
+      <span>约 24 分钟</span>
+    </div>
+  </header>
+
+  
+    <div class="mobile-toc-sentinel" aria-hidden="true"></div>
+    <div class="mobile-toc-dock" id="mobile-toc-dock">
+      <details class="mobile-toc" id="mobile-toc">
+        <summary class="mobile-toc__summary" aria-expanded="false">
+          <span class="mobile-toc__meta">
+            <span class="mobile-toc__badge">目录</span>
+            <span class="mobile-toc__current" id="mobile-toc-current"></span>
+          </span>
+          <span class="mobile-toc__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="mobile-toc__body">
+          <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%AB%AF%E5%88%B0%E7%AB%AF%E5%B1%82%E6%A6%82%E8%BF%B0">端到端层概述</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%B3%E5%B0%91%E4%B8%80%E6%AC%A1%E6%8A%95%E9%80%92">至少一次投递</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%BA%E5%AE%9A%E5%AE%9A%E6%97%B6%E5%99%A8%E7%9A%84%E9%9A%90%E6%82%A3">固定定时器的隐患</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E9%80%82%E5%BA%94%E5%AE%9A%E6%97%B6%E4%B8%8E-NAK">自适应定时与 NAK</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%B3%E5%A4%9A%E4%B8%80%E6%AC%A1%E4%B8%8E%E5%AE%8C%E6%95%B4%E6%80%A7">至多一次与完整性</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%87%8D%E5%A4%8D%E6%8A%91%E5%88%B6%E4%B8%8E%E5%A2%93%E7%A2%91">重复抑制与墓碑</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AB%AF%E5%88%B0%E7%AB%AF%E6%95%B0%E6%8D%AE%E5%AE%8C%E6%95%B4%E6%80%A7">端到端数据完整性</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%88%86%E6%AE%B5%E4%B8%8E%E8%BF%9E%E6%8E%A5%E5%85%B3%E9%97%AD">分段与连接关闭</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E6%AE%B5%E9%87%8D%E7%BB%84%E4%B8%8E%E4%B9%B1%E5%BA%8F">分段重组与乱序</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%9E%E6%8E%A5%E5%85%B3%E9%97%AD%E6%B5%81%E7%A8%8B">连接关闭流程</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8A%96%E5%8A%A8%E6%8E%A7%E5%88%B6%E4%B8%8E%E5%AE%89%E5%85%A8">抖动控制与安全</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E6%97%B6%E6%B5%81%E6%8A%96%E5%8A%A8%E6%8E%A7%E5%88%B6">实时流抖动控制</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%9C%9F%E5%AE%9E%E6%80%A7%E4%B8%8E%E6%9C%BA%E5%AF%86%E6%80%A7">真实性与机密性</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B5%81%E6%B0%B4%E7%BA%BF%E4%B8%8E%E6%BB%91%E5%8A%A8%E7%AA%97%E5%8F%A3">流水线与滑动窗口</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%81%9C%E7%AD%89%E4%B8%8E%E6%B5%81%E6%B0%B4%E7%BA%BF">停等与流水线</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%BA%E5%AE%9A%E4%B8%8E%E6%BB%91%E5%8A%A8%E7%AA%97%E5%8F%A3">固定与滑动窗口</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AA%97%E5%8F%A3%E5%A4%A7%E5%B0%8F%E4%B8%8E%E8%87%AA%E5%AE%9A%E9%80%9F">窗口大小与自定速</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#TCP-%E6%8B%A5%E5%A1%9E%E6%8E%A7%E5%88%B6">TCP 拥塞控制</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8B%A5%E5%A1%9E%E5%B4%A9%E6%BA%83%E4%B8%8E%E7%BC%93%E5%86%B2%E5%8C%BA">拥塞崩溃与缓冲区</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#AIMD-%E4%B8%8E%E6%85%A2%E5%90%AF%E5%8A%A8">AIMD 与慢启动</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%AC%E5%B9%B3%E6%80%A7%E4%B8%8E-TCP-%E5%B1%80%E9%99%90">公平性与 TCP 局限</a></li></ul>
+        </div>
+      </details>
+    </div>
+  
+
+  <div class="post-layout">
+    <div class="post-main">
+      <div class="prose" id="article-body">
+        <h2 id="端到端层概述">端到端层概述</h2>
+<p>前两节介绍的网络层只提供尽力而为（best-effort）的数据包转发服务。它对以下五项性质均不做任何保证：传输延迟、数据包是否一定到达、是否准确投递到正确位置、到达顺序是否与发送顺序一致，以及内容是否在途中被破坏。路由器在队列拥塞或路由变动时随时可能丢包、重排或转发迟到的副本。</p>
+<p>由于不同应用程序对可靠性和时延的权衡截然不同，不存在一种放之四海而皆准（one size fits all）的端到端传输协议。系统需要面向不同类别的应用提供相应的传输层协议：</p>
+<table>
+<thead>
+<tr>
+<th>协议</th>
+<th>特点</th>
+<th>典型用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UDP（用户数据报协议）</td>
+<td>极简封装，不保证可靠性与顺序</td>
+<td>简单请求响应应用直接使用，或作为其他上层协议的基础组件</td>
+</tr>
+<tr>
+<td>TCP（传输控制协议）</td>
+<td>保证字节流按序、无丢失、无重复，并提供流量与拥塞控制</td>
+<td>网页浏览、文件传输、远程登录等需要可靠字节流的应用</td>
+</tr>
+<tr>
+<td>RTP（实时传输协议）</td>
+<td>构建在 UDP 之上，强调时序与实时播放</td>
+<td>音视频流媒体、网络语音通话</td>
+</tr>
+</tbody>
+</table>
+<p>为了把不可靠的网络层改造成对应用友好的通信通道，端到端协议通常围绕七项核心保证展开设计：</p>
+<ol>
+<li>至少一次投递（at-least-once delivery）。</li>
+<li>至多一次投递（at-most-once delivery）。</li>
+<li>数据完整性（data integrity）。</li>
+<li>流顺序维护与连接关闭（stream order and closing of connections）。</li>
+<li>抖动控制（jitter control）。</li>
+<li>真实性与机密性（authenticity and privacy）。</li>
+<li>端到端性能（end-to-end performance）。</li>
+</ol>
+<h2 id="至少一次投递">至少一次投递</h2>
+<p>在尽力而为的网络上实现“至少一次投递”，基本机制是超时重传与确认。先明确往返时间（RTT，Round-Trip Time）的组成：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>RTT</mtext><mo>=</mo><mtext>to_time</mtext><mo>+</mo><mtext>process_time</mtext><mo>+</mo><mtext>back_time(ack)</mtext><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\text{RTT} = \text{to\_time} + \text{process\_time} + \text{back\_time(ack)}.
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">RTT</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.9779em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">to_time</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.9779em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">process_time</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">back_time(ack)</span></span><span class="mord">.</span></span></span></span></span></p>
+<p>发送端发出数据包时附带一个唯一标识 <code>nonce</code>，并在本地保留该包的副本，同时启动超时定时器；接收端收到后，在确认报文（ACK）中回传同一个 <code>nonce</code>。如果超时前未收到对应的 ACK，发送端就重发副本；持续重试达到上限 <code>limit</code> 次后仍未确认，则返回错误通知上层应用。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190811514.png" alt="至少一次投递中数据丢失与确认延迟的两种无法区分情形"></p>
+<p>超时重传天然面临一个两难困境。对照上图中的两种时序：上方情形里，<code>Data 1</code> 在半路丢失（红叉），发送端超时后重发 <code>Data 1</code> 才真正把数据送达；下方情形里，<code>Data 1</code> 其实已经成功送达接收端，但 <code>ACK 1</code> 在超时之后才回到发送端，发送端同样触发超时并重发了一份重复的 <code>Data 1</code>。站在发送端视角，在超时那一刻根本无法分辨究竟是数据没到，还是确认丢了或迟到了。</p>
+<p>因此，“至少一次投递”并不是绝对保证数据必达，它的准确语义是：只要底层网络仍然存在通路，消息最终一定能送达；如果始终无法确认送达，应用程序一定会收到失败通知；但它不保证接收端不会收到重复数据包。</p>
+<h3 id="固定定时器的隐患">固定定时器的隐患</h3>
+<p>超时定时器怎么设，直接影响协议的稳定性。采用固定定时器会陷入两难：设得太短，正常在途的数据包会被反复误判丢失，造成大量无谓重传；设得太长，真正丢包后要等待很久才能察觉，拉低响应速度。</p>
+<p>工程历史上，固定定时器曾引发过多次严重事故：</p>
+<ol>
+<li>NFS 拥塞崩溃：早期网络文件系统（NFS）使用固定超时的重传机制，一旦网络轻度拥堵导致响应变慢，客户端集体超时重发，进一步塞满网络和服务端队列，最终引发雪崩式拥塞崩溃。</li>
+<li>周期协议的涌现相位同步（emergent phase synchronization）：假设局域网内每台工作站每 5 分钟发送一次周期广播（例如检查邮件或发送 <code>&quot;are-you-there?&quot;</code> 探测）并采用固定定时器。即使各台机器最初启动时间完全错开，由于共享网络或服务器的排队延迟耦合，原本不同步的周期活动也会逐渐同步到同一时刻集体发出广播，形成周期性流量尖峰。这说明工程中绝不能假设原本不同步的周期活动会一直保持不同步。</li>
+<li>威斯康星大学时间服务器雪崩（Wisconsin Time Server Meltdown）：NETGEAR 曾为无线路由器增加报文日志时间戳功能，路由器通过 SNTP 名称解析将时间查询发往威斯康星大学的固定服务器 <code>128.105.39.11</code>。固件逻辑写死为“只要未收到回复就每秒重试一次”，收到回复后才降为每分钟或每天一次。2003 年 5 月 14 日上午 8 点左右起，该服务器的请求量从每秒 20,000 次骤增至 60,000 次（即便过滤掉 23,457 次仍不堪重负），一周后飙升至每秒 270,000 次，流量高达 150 Mbps。这起事故集中暴露了三个设计失误：滥用固定定时器、硬编码固定公网 IP 地址，以及客户端只实现了部分协议而忽略了 SNTP 规范中的 <code>&quot;go away&quot;</code> 限流退避响应。</li>
+</ol>
+<h3 id="自适应定时与-NAK">自适应定时与 NAK</h3>
+<p>为了摆脱固定定时器的弊端，现代协议普遍采用自适应定时器（adaptive timer）：一方面根据当前观测到的 RTT 动态调整超时值（例如设为观测 RTT 的 150%），另一方面在连续超时时执行指数退避（exponential back-off），每次把超时时长翻倍，避免在拥塞期持续施压。</p>
+<p>然而真实网络中的 RTT 波动幅度往往极大。下图记录了一条广域无线链路上 TCP 连接的 20 个 RTT 样本：平均 RTT 为 0.25 秒，而标准差高达 0.11 秒，样本在不到 100 毫秒与超过 450 毫秒之间剧烈起伏。如果直接把单次观测样本作为超时阈值，误重传率会居高不下，因此超时计算必须同时考虑均值与波动幅度。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190812471.png" alt="广域无线链路上 TCP 往返时间的剧烈波动样本"></p>
+<p>TCP 采用指数加权移动平均（EWMA）同时跟踪平均往返时间 <code>rtt_avg</code> 和平均偏差 <code>rtt_dev</code>，并在均值之上预留 4 倍偏差作为安全余量：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">procedure calc_rtt(rtt_sample):</span><br><span class="line">    rtt_avg ← a * rtt_sample + (1 - a) * rtt_avg    /* 通常取 a = 1/8 */</span><br><span class="line">    dev     ← absolute(rtt_sample - rtt_avg)</span><br><span class="line">    rtt_dev ← b * dev + (1 - b) * rtt_dev           /* 通常取 b = 1/4 */</span><br><span class="line"></span><br><span class="line">procedure calc_timeout(rtt_avg, rtt_dev):</span><br><span class="line">    return rtt_avg + 4 * rtt_dev</span><br></pre></td></tr></table></figure>
+<p>除了由发送端依赖定时器等待正面确认（ACK），另一种思路是采用否定确认（NAK，Negative Acknowledgment）：发送端正常发包后默认传输成功，接收端通过统计到达分段编号发现空洞，主动发回 NAK 列出缺失项，从而不必等定时器超时即可触发重传。采用 NAK 时，发送端无需为每一个数据包单独维护定时器，只需对整条数据流保留一个兜底定时器（only once per stream），防止整段通信静默挂起而无限期等待。</p>
+<h2 id="至多一次与完整性">至多一次与完整性</h2>
+<h3 id="重复抑制与墓碑">重复抑制与墓碑</h3>
+<p>前面提到，至少一次投递要求发送端记住未确认状态并可能产生重复数据包。如果要进一步提供“至多一次投递”（at-most-once delivery），接收端就必须过滤掉重复请求，最直接的做法是在接收端维护一张已收到 <code>nonce</code> 的历史表。</p>
+<p>但历史表会带来空间占用与查找开销无限增长的问题：如果一条记录一旦删除，将来某个迟到的重复包再次抵达时接收端就会误判它是新请求。这类为了防重而永远不能删除的状态称为墓碑（tombstones）。常见改进方案依然绕不开墓碑的本质：</p>
+<ol>
+<li>单调递增序号：要求每个发送端按严格递增顺序分配 <code>nonce</code>，接收端只需为每个发送端保存最近收到的最大 <code>nonce</code>，凡是不大于该值的包一律丢弃。这大幅压缩了每个发送端的存储空间，但发送端最新记录本身依然是不能轻易删除的墓碑。</li>
+<li>每次新请求使用新端口：避免复用旧端口号，但旧端口号同样变成了永久占用命名空间的墓碑。</li>
+</ol>
+<p>为了真正摆脱无限增长的墓碑，系统通常需要在以下三种工程策略之间取舍：</p>
+<ul>
+<li>接受极小概率出错：例如约定发送端最多只重试 5 个 RTT（这意味着放弃严格的至少一次语义），接收端便可安全回收超过 5 个 RTT 的旧 <code>nonce</code>。如果网络中仍存在极端延迟后才冒出来的旧包，只能通过拉长等待回收时间来压低出错概率。</li>
+<li>应对接收端崩溃重启：一旦接收端宕机重启，内存中的 <code>nonce</code> 表会全部丢失。一种办法是重启后启用全新的端口号隔离旧请求；另一种办法是在发送端重试次数有限的前提下，让刚重启的接收端先静默忽略所有数据包，直到超过发送端可能重试的总时长后再开始受理新请求。</li>
+<li>将应用操作设计为幂等（idempotent）：保证同一请求执行多次与执行一次产生完全相同的最终状态，从而减轻传输层去重负担。不过结合前述 NFS 崩溃案例也需看到，即便应用逻辑容忍重复，服务端反复执行重复请求仍会白白消耗 CPU 和 I/O 资源。归根结底，重复抑制必然显著增加系统复杂度。</li>
+</ul>
+<h3 id="端到端数据完整性">端到端数据完整性</h3>
+<p>数据完整性要求接收端拿到的数据内容与发送端发出的比特完全一致。可靠传输协议的做法是在发送端为端到端报文段计算校验和并写入首部，接收端收到后重新计算，不匹配则直接丢弃。</p>
+<p>既然链路层（如以太网 FCS 和 PPP CRC）已经提供了校验和，端到端层为什么还要再做一次？原因在于链路层校验只保护数据包在单跳物理线路上传输的这一段过程，无法发现在路由器内部总线、交换机缓存或主机内存拷贝期间发生的比特翻转。只有通信两端在最外层进行端到端校验，才能覆盖整条路径上的所有故障点。当然，端到端校验和也不是绝对保证——例如数据包在网络层被误投递到错误主机且对方恰好返回了 ACK，仅靠校验和仍无法单方面杜绝。</p>
+<h2 id="分段与连接关闭">分段与连接关闭</h2>
+<h3 id="分段重组与乱序">分段重组与乱序</h3>
+<p>应用程序单次发送的消息长度由业务自身决定，而底层网络单帧能承载的最大传输单元（MTU）受链路协议限制。端到端层需要把长消息拆分成适合 MTU 的多个分段（segment），每个分段携带标明自身归属和偏移的标识（例如 <code>&quot;message 914, segment 3 of 7&quot;</code>），这一标识同时也能直接复用于至少一次和至多一次投递控制。</p>
+<p>接收端收到分段后需要将其重组为完整消息，实际运行中这些分段不仅可能乱序到达，还可能与其他消息的分段交替混杂，接收端也必须为整条消息预留足够的重组缓冲区。针对乱序到达的分段，存在三种经典处理策略：</p>
+<table>
+<thead>
+<tr>
+<th>策略</th>
+<th>做法</th>
+<th>局限</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>方案 1</td>
+<td>只确认按序到达的包，直接丢弃所有乱序包</td>
+<td>后续已完好到达的包会被反复重传，浪费带宽</td>
+</tr>
+<tr>
+<td>方案 2</td>
+<td>确认每个到达的包，把早到的乱序包暂存在缓冲区，凑齐后按序交付上层</td>
+<td>若某个靠前的包丢失或久未到达，需要占用很大的缓冲区</td>
+</tr>
+<tr>
+<td>方案 3</td>
+<td>结合前两者：先缓存早到的乱序包，缓冲区满时再丢弃</td>
+<td>引出“缓冲区究竟应设多大”的新配置难题</td>
+</tr>
+</tbody>
+</table>
+<p>在常见丢包情形下，接收端还可以发出 NAK 提示缺失分段以跳过超时等待；但如果网络乱序严重导致 NAK 反而触发过多重复重传，就应当停止发送 NAK。需要强调的是，TCP 是基于累计 ACK 而不是基于 NAK 构建的协议。</p>
+<h3 id="连接关闭流程">连接关闭流程</h3>
+<p>面向流的传输协议在打开一条流时，会在两端创建流记录（stream record），用来追踪哪些数据元素已发送、已接收以及已确认。当所有数据传输完毕需要关闭连接时，发送端必须通告流结束（end-of-stream），并且双方都要确认最后一个数据元素无误后才能彻底释放记录。完整的关闭握手分为五步：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br></pre></td><td class="code"><pre><span class="line">Alice                                                  Bob</span><br><span class="line">  |  1. close request (带 stream record ID)             |</span><br><span class="line">  |----------------------------------------------------&gt;|</span><br><span class="line">  |                                      2. 检查最后元素无误，</span><br><span class="line">  |  2. close ACK                        同意关闭        |</span><br><span class="line">  |&lt;----------------------------------------------------|</span><br><span class="line">  |  3. 收到 ACK，关闭发送端并丢弃本地记录                 |</span><br><span class="line">  |     [问题：若此时收到重复的旧包怎么办？]               |</span><br><span class="line">  |  4. &quot;all done&quot;                                      |</span><br><span class="line">  |----------------------------------------------------&gt;|</span><br><span class="line">  |                                      5. 收到 &quot;all done&quot;，</span><br><span class="line">  |                                      丢弃本地流记录  |</span><br></pre></td></tr></table></figure>
+<p>第 3 步标出的隐患非常关键：如果 Alice 在收到 <code>close ACK</code> 后立刻销毁所有流记录，此时网络中若还滞留着重复的旧数据包或重复的 <code>close ACK</code>（或者第 4 步的 <code>&quot;all done&quot;</code> 在半路丢失导致 Bob 重发 <code>close ACK</code>），Alice 就无法正确识别并响应它们。这也是为什么真实协议（如 TCP）在最后一步不会立刻删除连接状态，而是需要保留一段等待时间来消化网络中残余的重复报文。</p>
+<h2 id="抖动控制与安全">抖动控制与安全</h2>
+<h3 id="实时流抖动控制">实时流抖动控制</h3>
+<p>对于实时语音和视频播放，按时交付往往比绝对不丢包更重要——视频画面中偶发一两个比特错误观众未必察觉，但频繁卡顿会严重破坏体验。实时传输面临的主要干扰是抖动（jitter），即不同数据包在网络中经历的端到端延迟长短不一。</p>
+<p>控制抖动的基本策略是在接收端引入播放缓冲，把早到达的分段统一延迟一小段时间，使所有分段以平稳的节奏交付给播放器。确定缓冲区大小时，先测量网络延迟的频率分布图（横轴为延迟时间，纵轴为出现频次），根据业务容忍度选定可接受的投递失败比例（例如允许 1% 的极端迟到包被丢弃），据此读出高于 99% 延迟样本的上界 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mtext>long</mtext></msub></mrow><annotation encoding="application/x-tex">D_{\text{long&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">long</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span> 以及最短延迟 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mtext>short</mtext></msub></mrow><annotation encoding="application/x-tex">D_{\text{short&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">short</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>。设相邻到达分段之间的平均时间间隔为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mtext>headway</mtext></msub></mrow><annotation encoding="application/x-tex">D_{\text{headway&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">headway</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span></span>，所需分段缓冲区的数量为：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>Number of segment buffers</mtext><mo>=</mo><mfrac><mrow><msub><mi>D</mi><mtext>long</mtext></msub><mo>−</mo><msub><mi>D</mi><mtext>short</mtext></msub></mrow><msub><mi>D</mi><mtext>headway</mtext></msub></mfrac><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\text{Number of segment buffers} = \frac{D_{\text{long&#125;&#125; - D_{\text{short&#125;&#125;}{D_{\text{headway&#125;&#125;}.
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">Number of segment buffers</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.3324em;vertical-align:-0.9721em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">headway</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">long</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">short</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.9721em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mord">.</span></span></span></span></span></p>
+<p>当某个分段经历最短延迟 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mtext>short</mtext></msub></mrow><annotation encoding="application/x-tex">D_{\text{short&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">short</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 到达时，它会在缓冲队列中等待约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mtext>long</mtext></msub><mo>−</mo><msub><mi>D</mi><mtext>short</mtext></msub></mrow><annotation encoding="application/x-tex">D_{\text{long&#125;&#125; - D_{\text{short&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.9694em;vertical-align:-0.2861em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">long</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">short</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 后再播放，从而把绝大部分到达时间落在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><msub><mi>D</mi><mtext>short</mtext></msub><mo separator="true">,</mo><msub><mi>D</mi><mtext>long</mtext></msub><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[D_{\text{short&#125;&#125;, D_{\text{long&#125;&#125;]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0361em;vertical-align:-0.2861em;"></span><span class="mopen">[</span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">short</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3361em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">long</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.2861em;"><span></span></span></span></span></span></span><span class="mclose">]</span></span></span></span> 区间内的分段拉齐到同一播放延迟线上。</p>
+<h3 id="真实性与机密性">真实性与机密性</h3>
+<p>前面的机制应对的都是链路噪声、拥塞丢包和主机故障，而真实互联网还存在主动攻击者：攻击者可以截获并恶意篡改数据包，或者故意违反协议规则。端到端层通过基于密钥的数学变换提供两类安全保障：签名与验签（sign and verify）用于证实消息来源的真实性与内容未被篡改；加密与解密（encrypt and decrypt）用于保护传输内容的机密性。在安全工程中必须保持审慎——存在漏洞的“虚假安全感”往往比完全没有安全保证更加危险。</p>
+<p>在非对称加密体系中，公钥与私钥承担对称但不同的角色：</p>
+<ul>
+<li>公钥加密用于限定“读者”身份（只有持有对应私钥的接收方才能解密阅读）。</li>
+<li>私钥加密（即数字签名）用于证明“作者”身份（任何人用公开的公钥都能验证确系私钥持有者所写）。</li>
+</ul>
+<p>由于非对称加密的计算开销远高于对称加密，实际协议（如 HTTPS 和 SSH）通常只用非对称加密完成身份验证并协商出一把临时的对称会话密钥，后续大量应用数据全部使用高速对称加密传输。至于数字证书是什么、为何需要证书颁发机构（CA）、HTTPS/SSH 具体如何交换对称密钥以及整个信任链的信任根如何建立，将在后续安全专题中展开。</p>
+<h2 id="流水线与滑动窗口">流水线与滑动窗口</h2>
+<h3 id="停等与流水线">停等与流水线</h3>
+<p>当一条长消息被拆分成 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 个分段传输时，端到端层需要在协议复杂度与传输性能之间做出权衡。最简单的做法是停等（锁步，lock-step）协议：发送端发出第 1 个分段后停下来等待，直到收到 <code>Acknowledgment 1</code> 才发第 2 个分段，依次重复 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 次。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190813076.png" alt="停等协议逐段发送并等待确认的时序"></p>
+<p>从上图可以看出，发送端绝大部分时间都在空等一个完整 RTT，带宽利用率极低。为了提高吞吐量，可以引入重叠传输（overlapping transmissions），即流水线技术（pipelining）：发送端不必等待前一段的 ACK 返回，而是连续发出分段 1、2、3，使去程数据段与返程确认报文在网络中同时在途。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190813678.png" alt="流水线技术允许连续发送多段并与确认报文重叠"></p>
+<p>流水线模式下同样可能发生数据包或 ACK 丢失。发送端只需维护一张“已发送但未确认的分段清单”，每收到一个 ACK 就将其划掉，并为最后发出的分段设置一个基于 RTT 的定时器。如果在定时器到期前缺失清单已经清空，则整批传输成功；如果定时器超时仍有未确认分段，则重传缺失分段并重启定时器。</p>
+<h3 id="固定与滑动窗口">固定与滑动窗口</h3>
+<p>无节制地连续发送会瞬间压垮接收端缓冲区和网络链路，因此需要用窗口（window）限制同时在途的最大分段数。先看固定窗口（fixed window）的工作方式：发送端先询问 <code>&quot;May I Send?&quot;</code>，接收端根据自身接收能力回复窗口大小 <code>&quot;OK, 3 pkts&quot;</code>；发送端一口气发出窗口 <code>W = 1-3</code> 内的三个包，然后必须等待这 3 个包的 ACK 全部返回，窗口才会整体推进到 <code>W = 4-6</code>。对照下图中右侧红色标注的 <code>Idle</code> 区间，发送端在等待整批确认期间仍存在明显的空闲停顿。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190814296.png" alt="固定窗口在整批确认返回前存在明显空闲等待"></p>
+<p>滑动窗口（sliding window）把流水线思想贯彻到了窗口推进上：发送端不必等整个窗口全部确认，每收到一个按序到达的 ACK，就把窗口向前滑动 1 格并立刻发出下一个新包。观察下图中左侧的窗口演进，收到第 1、2、3 个 ACK 时窗口分别即时滑向 <code>W = 2-4</code>、<code>W = 3-5</code>、<code>W = 4-6</code>，右侧红色 <code>Idle</code> 间隔被大幅压缩。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190815029.png" alt="滑动窗口在每次收到按序确认时即时推进一格"></p>
+<p>滑动窗口遇到丢包时如何运转？对照下图：当前窗口覆盖分组 <code>2</code> 到 <code>6</code>，分组 <code>2</code> 在途中丢失（红叉），而后续分组 <code>3</code>、<code>4</code>、<code>5</code>、<code>6</code> 均正常抵达接收端并分别返回确认 <code>a3</code>、<code>a4</code>、<code>a5</code>、<code>a6</code>。因为发送端只能在收到按序确认时才能推进窗口左边界，所以在收到 <code>a3</code> 时窗口不能前移，只能停留在 <code>2-6</code>；直到 <code>d2</code> 超时，发送端重传分组 <code>2</code> 并收到 <code>a2</code> 后，由于 <code>3</code> 到 <code>6</code> 早已被接收端收妥，窗口一次性向前推进到 <code>7-11</code>，恢复连续发送。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190815694.png" alt="滑动窗口中分组 2 丢失导致窗口停滞直至超时重传"></p>
+<h3 id="窗口大小与自定速">窗口大小与自定速</h3>
+<p>滑动窗口的取值需要精准拿捏：窗口太小会导致发送端长时间空闲、网络带宽利用不足；窗口太大则会向网络注入超过承载能力的流量，引发拥塞丢包。要跑满链路瓶颈带宽，窗口大小必须至少覆盖一个完整往返时间内能够塞满整条管道的数据量（即带宽时延积）：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mtext>window size</mtext><mo>≥</mo><mtext>RTT</mtext><mo>×</mo><mtext>bottleneck data rate</mtext><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">\text{window size} \ge \text{RTT} \times \text{bottleneck data rate}.
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord text"><span class="mord">window size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">RTT</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">bottleneck data rate</span></span><span class="mord">.</span></span></span></span></span></p>
+<p>当滑动窗口只有 1 个分段时，发送速率为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>window size</mtext><mi mathvariant="normal">/</mi><mtext>RTT</mtext></mrow><annotation encoding="application/x-tex">\text{window size} / \text{RTT}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">window size</span></span><span class="mord">/</span><span class="mord text"><span class="mord">RTT</span></span></span></span></span>；随着窗口逐渐增大，发送速率按 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>window size</mtext><mi mathvariant="normal">/</mi><mtext>RTT</mtext></mrow><annotation encoding="application/x-tex">\text{window size} / \text{RTT}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">window size</span></span><span class="mord">/</span><span class="mord text"><span class="mord">RTT</span></span></span></span></span> 线性提升；一旦窗口达到上述带宽时延积，吞吐率已经触及瓶颈上限，继续盲目增大窗口不会带来任何额外吞吐，只会增加排队延迟与丢包风险。</p>
+<p>以课件中的数值为例：假设发送端网卡速率为 1 MB/s，接收端处理速率为 500 KB/s，往返时间 RTT 为 70 ms，每个分段携带 0.5 KB 载荷。整条路径的瓶颈速率为 500 KB/s，因此恰好跑满瓶颈所需的滑动窗口大小为：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mn>500</mn><mtext> KB/s</mtext><mo>×</mo><mn>0.07</mn><mtext> s</mtext><mo>=</mo><mn>35</mn><mtext> KB</mtext><mo separator="true">,</mo><mspace width="2em"/><mfrac><mrow><mn>35</mn><mtext> KB</mtext></mrow><mrow><mn>0.5</mn><mtext> KB/segment</mtext></mrow></mfrac><mo>=</mo><mn>70</mn><mtext> segments</mtext><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">500\text{ KB/s} \times 0.07\text{ s} = 35\text{ KB}, \qquad \frac{35\text{ KB&#125;&#125;{0.5\text{ KB/segment&#125;&#125; = 70\text{ segments}.
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">500</span><span class="mord text"><span class="mord"> KB/s</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">0.07</span><span class="mord text"><span class="mord"> s</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:2.2963em;vertical-align:-0.936em;"></span><span class="mord">35</span><span class="mord text"><span class="mord"> KB</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:2em;"></span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:1.3603em;"><span style="top:-2.314em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">0.5</span><span class="mord text"><span class="mord"> KB/segment</span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.677em;"><span class="pstrut" style="height:3em;"></span><span class="mord"><span class="mord">35</span><span class="mord text"><span class="mord"> KB</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.936em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">70</span><span class="mord text"><span class="mord"> segments</span></span><span class="mord">.</span></span></span></span></span></p>
+<p>滑动窗口还天然具备自定速（self-pacing）特性：即便发送端事先并不知道瓶颈带宽的确切数值，一旦窗口被填满，发送端就必须等到窗口里最老数据的 ACK 返回才能发送下一段；而接收端产生 ACK 的速率不可能超过网络将分段交付给它的速率。结果就是 ACK 返回的节奏自动牵引发送端贴合瓶颈带宽发送（不过发送端依然需要持续估计 RTT 来维护超时定时器）。</p>
+<h2 id="TCP-拥塞控制">TCP 拥塞控制</h2>
+<h3 id="拥塞崩溃与缓冲区">拥塞崩溃与缓冲区</h3>
+<p>当网络局部同时滞留了过多数据包时，排队延迟激增并伴随大量丢包，导致整体性能恶化，这一现象称为拥塞（congestion）。处理拥塞需要网络层与端到端层共同分担责任：网络层路由器直接感知队列溢出，最终决定如何处置多余的数据包（例如丢包）；端到端层则负责调低发送速率，这也是缓解拥塞最有效的手段。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190816272.png" alt="施加负载与有效吞吐关系曲线及拥塞崩溃现象"></p>
+<p>对照上面的负载—吞吐曲线（横轴为施加负载 Offered load，纵轴为有效吞吐 Goodput）：在网络容量（Capacity of the network）以内，吞吐随负载线性上升；进入灰色阴影所示的拥塞起始区（Onset of congestion）后，理想情况（Ideal）与期望响应（Desirable response）都希望吞吐平稳贴近网络容量上限；但如果没有有效的拥塞控制，负载继续攀升就会落入右下方的拥塞崩溃（Congestion collapse）曲线——有效吞吐断崖式暴跌。</p>
+<p>为什么单纯给路由器扩容内存无法根治拥塞？当三四条输入链路突发流量同时涌向同一条输出链路时，输出队列迅速堆积，缓冲耗尽便发生丢包。John Nagle 在 1987 年指出，假如给路由器配置无限大的内存，拥塞反而会变得更糟：数据包在超长队列里排队等候太久，还没排到队头发送端就已经反复超时并注入了多份重传副本，路由器宝贵的出站带宽全被拿来转发早已过期的重复数据包，有效吞吐随之崩溃。</p>
+<p>因此，发送端在设置发送窗口时必须同时兼顾性能与防拥塞两套约束：为了吃满性能，需要 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>window size</mtext><mo>≥</mo><mtext>RTT</mtext><mo>×</mo><mtext>bottleneck data rate</mtext></mrow><annotation encoding="application/x-tex">\text{window size} \ge \text{RTT} \times \text{bottleneck data rate}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord text"><span class="mord">window size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≥</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">RTT</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">bottleneck data rate</span></span></span></span></span>；为了避免淹没网络或撑爆接收端，需要 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>window size</mtext><mo>≤</mo><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>RTT</mtext><mo>×</mo><mtext>bottleneck data rate</mtext><mo separator="true">,</mo><mtext>Receiver buffer</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">\text{window size} \le \min(\text{RTT} \times \text{bottleneck data rate}, \text{Receiver buffer})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8304em;vertical-align:-0.136em;"></span><span class="mord text"><span class="mord">window size</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≤</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord text"><span class="mord">RTT</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord">bottleneck data rate</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">Receiver buffer</span></span><span class="mclose">)</span></span></span></span>。TCP 引入拥塞窗口（congestion window，记作 <code>cwnd</code>）来动态追踪网络容量，最终把接收端流控窗口与网络拥塞窗口合二为一：</p>
+<p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>W</mi><mo>=</mo><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>Receiver_buffer</mtext><mo separator="true">,</mo><mtext>cwnd</mtext><mo stretchy="false">)</mo><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">W = \min(\text{Receiver\_buffer}, \text{cwnd}).
+</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord text"><span class="mord">Receiver_buffer</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">cwnd</span></span><span class="mclose">)</span><span class="mord">.</span></span></span></span></span></p>
+<h3 id="AIMD-与慢启动">AIMD 与慢启动</h3>
+<p>端到端拥塞控制采用一种分布式探测思路：发送端缓慢增大 <code>cwnd</code> 试探可用带宽，只要没有发生丢包就认为网络尚未拥塞；一旦检测到丢包，立刻大幅削减 <code>cwnd</code>。分布式协议需要同时达成两项宏观目标：效率（efficiency，充分利用瓶颈链路容量）和公平性（fairness，共享同一瓶颈的多个发送方在均有发送需求时获得均等吞吐）。</p>
+<p>TCP 稳定期采用加性增、乘性减（AIMD，Additive Increase, Multiplicative Decrease）策略：</p>
+<ul>
+<li>每个 RTT 内若无丢包：<code>cwnd = cwnd + 1</code>（线性试探）。</li>
+<li>一旦发生丢包：<code>cwnd = cwnd / 2</code>（快速退让）。</li>
+</ul>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190816850.png" alt="AIMD 中拥塞窗口按每往返时间加一逐步增长的时序"></p>
+<p>观察上图中的时序节奏：第 1 个 RTT 发送 1 个数据包（<code>cwnd = 1</code>），收到 ACK 后增大到 <code>cwnd = 2</code> 发出 2 个数据包；收到这 2 个 ACK 后增大到 <code>cwnd = 3</code>，再下一轮增至 <code>cwnd = 4</code>。</p>
+<p>但如果连接刚建立时初始窗口只有 1，完全依赖每次加 1 爬升到高速链路容量会非常缓慢。因此 TCP 在初始阶段引入了慢启动（slow start）：从 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>cwnd</mtext><mtext>init</mtext></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">\text{cwnd}_{\text{init&#125;&#125; = 1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3175em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord text mtight"><span class="mord mtight">init</span></span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> 起步，每个 RTT 将窗口乘性翻倍（<code>cwnd ← 2 * cwnd</code>）直到触及拥塞或上限。虽然名字叫“慢启动”，它的增长速度实际上是指数级的。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190817445.png" alt="TCP 窗口随时间演变的慢启动、重复确认减半、加性增与超时重启曲线"></p>
+<p>结合上图中的窗口—时间锯齿曲线，完整的 TCP 拥塞控制包含四个阶段：</p>
+<ol>
+<li>慢启动（Slow start）：从 1 个数据包起每个 RTT 翻倍增长，直到满足以下任一条件为止——达到接收端通告的窗口上限、应用所有待发数据均已发出，或检测到数据包被丢弃。</li>
+<li>重复 ACK（Duplicate ACK）：当接收端收到乱序数据包时，会回发最新按序 ACK 的副本；发送端借此提前察觉丢包，立即触发乘性减半（multiplicative decrease），将窗口砍半。</li>
+<li>平衡期（Equilibrium）：进入加性增（additive increase）与乘性减交替出现的稳态锯齿震荡，围绕瓶颈容量微调。</li>
+<li>超时重启（Restart）：如果发生严重拥塞导致重传定时器彻底超时（timer expires），发送端停止发送并在经历一段延迟（delay）后，把窗口重置并重新开始慢启动（slow start, again）。</li>
+</ol>
+<h3 id="公平性与-TCP-局限">公平性与 TCP 局限</h3>
+<p>当多条连接共享同一条瓶颈链路时，AIMD 如何在没有中心协调器的前提下自动收敛到既高效又公平的状态？先看下图所示的共享瓶颈模型：两个发送方 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">S_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">S_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8333em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.05764em;">S</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:-0.0576em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 经由容量无限的接入链路汇入同一台路由器，共用一个输出队列去竞争速率为 <code>10 packets/s</code> 的瓶颈链路到达目的地 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>D</mi></mrow><annotation encoding="application/x-tex">D</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.02778em;">D</span></span></span></span>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190818049.png" alt="两条发送流经由路由器共享同一瓶颈链路与队列"></p>
+<p>假设两个用户拥有相同的 RTT，把它们各自的拥塞窗口画成二维坐标平面上的点 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><msub><mtext>cwnd</mtext><mn>1</mn></msub><mo separator="true">,</mo><msub><mtext>cwnd</mtext><mn>2</mn></msub><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(\text{cwnd}_1, \text{cwnd}_2)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span>，就能用几何方式看清 AIMD 的收敛轨迹：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226190818779.png" alt="二维拥塞窗口平面上 AIMD 向效率线与公平线交点收敛的轨迹"></p>
+<p>图中有两条核心参考线：蓝色实线是效率线（Efficiency line），满足 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>cwnd</mtext><mn>1</mn></msub><mo>+</mo><msub><mtext>cwnd</mtext><mn>2</mn></msub><mo>=</mo><mtext>RTT</mtext><mo>×</mo><mtext>bottleneck_cap</mtext></mrow><annotation encoding="application/x-tex">\text{cwnd}_1 + \text{cwnd}_2 = \text{RTT} \times \text{bottleneck\_cap}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord text"><span class="mord">RTT</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0044em;vertical-align:-0.31em;"></span><span class="mord text"><span class="mord">bottleneck_cap</span></span></span></span></span>，落在该线上代表瓶颈带宽恰好被 100% 利用；蓝色虚线是公平线（Fairness line），满足 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mtext>cwnd</mtext><mn>1</mn></msub><mo>=</mo><msub><mtext>cwnd</mtext><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">\text{cwnd}_1 = \text{cwnd}_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8444em;vertical-align:-0.15em;"></span><span class="mord"><span class="mord text"><span class="mord">cwnd</span></span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span>，落在该线上代表两个用户平分带宽。从任意不公平的初始点出发：</p>
+<ul>
+<li>执行加性增（AI）时，两者每个 RTT 同增 1，坐标点沿平行于公平线的 45° 斜线向右上方移动，两人的绝对差值不变，直到越过效率线引发丢包。</li>
+<li>执行乘性减（MD）时，两者窗口同时减半，坐标点沿穿过原点的虚射线向原点收缩，不仅把总负载拉回容量以内，还把两人的窗口差值也按比例砍掉了一半。</li>
+</ul>
+<p>如此交替执行 AI 与 MD，轨迹呈锯齿状不断逼近效率线与公平线的唯一交点，最终同时实现高效与公平。相比之下，如果把乘性减换成加性减（Additive Decrease，在拥塞点 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><msup><mi>x</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo separator="true">,</mo><msup><mi>y</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x&#x27;, y&#x27;)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0019em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord"><span class="mord mathnormal">x</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mclose">)</span></span></span></span> 处两者各减 1），坐标点只会沿着同一条平行于公平线的直线原路退回，绝对差值丝毫不减、相对比例差距反而恶化，永远无法收敛到公平状态。</p>
+<p>尽管经典 TCP 拥塞控制极其成功，在现代网络环境中仍暴露出五项主要局限：</p>
+<ol>
+<li>路由器缓冲过大会带来高延迟：过度配置队列内存（bufferbloat）会延迟丢包信号的出现，使数据包长期滞留在队列中。</li>
+<li>丢包未必由拥塞引起：例如无线链路常因信号干扰或衰落随机丢包，此时按拥塞处理贸然将窗口减半反而会严重拖累吞吐，甚至在非拥塞丢包场景下本不应减速。</li>
+<li>在数据中心环境下表现不佳：数据中心具备极高带宽与极低微秒级延迟，传统基于丢包与毫秒级超时的 TCP 控制节奏难以匹配（这也是第 15 节引入数据中心网络优化与 RDMA 的重要背景）。</li>
+<li>对长 RTT 流存在不公平偏差：由于发送速率满足 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Tx Rate</mtext><mo>=</mo><mi>W</mi><mi mathvariant="normal">/</mi><mtext>RTT</mtext></mrow><annotation encoding="application/x-tex">\text{Tx Rate} = W / \text{RTT}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">Tx Rate</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="mord">/</span><span class="mord text"><span class="mord">RTT</span></span></span></span></span> 且窗口按 RTT 周期推进，吞吐率与 RTT 成反比，跨远距离通信的连接在与近距离流竞争瓶颈时处于明显劣势。</li>
+<li>依赖发送方自觉合作：AIMD 假设所有终端都遵守丢包降速的礼貌规则，面对故意不降速甚至改用激进策略的恶意发送方时缺乏强制约束。</li>
+</ol>
+<p>最后用三条核心关系总结拥塞窗口机制：基于滑动窗口的可靠传输速率为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>Tx Rate</mtext><mo>=</mo><mi>W</mi><mi mathvariant="normal">/</mi><mtext>RTT</mtext></mrow><annotation encoding="application/x-tex">\text{Tx Rate} = W / \text{RTT}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord text"><span class="mord">Tx Rate</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="mord">/</span><span class="mord text"><span class="mord">RTT</span></span></span></span></span>；实际生效窗口受限于接收端缓存与网络拥塞窗口的较小值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>W</mi><mo>=</mo><mi>min</mi><mo>⁡</mo><mo stretchy="false">(</mo><mtext>Receiver_buffer</mtext><mo separator="true">,</mo><mtext>cwnd</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">W = \min(\text{Receiver\_buffer}, \text{cwnd})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.13889em;">W</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.06em;vertical-align:-0.31em;"></span><span class="mop">min</span><span class="mopen">(</span><span class="mord text"><span class="mord">Receiver_buffer</span></span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">cwnd</span></span><span class="mclose">)</span></span></span></span>；TCP 通过分布式 AIMD 动态调整 <code>cwnd</code>，在无中心调度的互联网上同时兼顾链路利用率与带宽公平性。</p>
+
+      </div>
+
+      
+        <aside class="post-copyright" aria-label="版权信息">
+          <div>作者：aCannedFish</div>
+          <div>许可：<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></div>
+        </aside>
+      
+
+      
+        <nav class="post-nav" aria-label="同系列章节导航">
+          
+            <a href="/2026/11/05/SE3331_13/" class="post-nav__card">
+              <span class="post-nav__label">← 上一篇</span>
+              <span class="post-nav__title">计算机系统工程-13：IP 路由与转发</span>
+            </a>
+          
+
+          
+            <a href="/2026/11/22/SE3331_15/" class="post-nav__card post-nav__card--next">
+              <span class="post-nav__label">下一篇 →</span>
+              <span class="post-nav__title">计算机系统工程-15：数据中心网络与 RDMA</span>
+            </a>
+          
+        </nav>
+      
+
+      
+<section class="giscus-section" aria-label="评论区">
+  <h2 class="giscus-section__title">COMMENTS</h2>
+  <div
+    id="giscus-container"
+    data-giscus="true"
+    data-repo="aCannedFish/giscus"
+    data-repo-id="R_kgDOTFuj9Q"
+    data-category-id="DIC_kwDOTFuj9c4C_64q"
+    data-mapping="pathname"
+    data-reactions-enabled="1"
+    data-light-theme="light"
+    data-dark-theme="dark"
+    data-lang="zh-CN"
+  ></div>
+</section>
+
+
+    </div>
+
+    
+      <aside class="post-toc" id="desktop-toc" aria-label="文章目录">
+        <p class="post-toc__label">目录</p>
+        <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E7%AB%AF%E5%88%B0%E7%AB%AF%E5%B1%82%E6%A6%82%E8%BF%B0">端到端层概述</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%B3%E5%B0%91%E4%B8%80%E6%AC%A1%E6%8A%95%E9%80%92">至少一次投递</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%BA%E5%AE%9A%E5%AE%9A%E6%97%B6%E5%99%A8%E7%9A%84%E9%9A%90%E6%82%A3">固定定时器的隐患</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E9%80%82%E5%BA%94%E5%AE%9A%E6%97%B6%E4%B8%8E-NAK">自适应定时与 NAK</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%B3%E5%A4%9A%E4%B8%80%E6%AC%A1%E4%B8%8E%E5%AE%8C%E6%95%B4%E6%80%A7">至多一次与完整性</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%87%8D%E5%A4%8D%E6%8A%91%E5%88%B6%E4%B8%8E%E5%A2%93%E7%A2%91">重复抑制与墓碑</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AB%AF%E5%88%B0%E7%AB%AF%E6%95%B0%E6%8D%AE%E5%AE%8C%E6%95%B4%E6%80%A7">端到端数据完整性</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%88%86%E6%AE%B5%E4%B8%8E%E8%BF%9E%E6%8E%A5%E5%85%B3%E9%97%AD">分段与连接关闭</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%88%86%E6%AE%B5%E9%87%8D%E7%BB%84%E4%B8%8E%E4%B9%B1%E5%BA%8F">分段重组与乱序</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%9E%E6%8E%A5%E5%85%B3%E9%97%AD%E6%B5%81%E7%A8%8B">连接关闭流程</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8A%96%E5%8A%A8%E6%8E%A7%E5%88%B6%E4%B8%8E%E5%AE%89%E5%85%A8">抖动控制与安全</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E6%97%B6%E6%B5%81%E6%8A%96%E5%8A%A8%E6%8E%A7%E5%88%B6">实时流抖动控制</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%9C%9F%E5%AE%9E%E6%80%A7%E4%B8%8E%E6%9C%BA%E5%AF%86%E6%80%A7">真实性与机密性</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B5%81%E6%B0%B4%E7%BA%BF%E4%B8%8E%E6%BB%91%E5%8A%A8%E7%AA%97%E5%8F%A3">流水线与滑动窗口</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%81%9C%E7%AD%89%E4%B8%8E%E6%B5%81%E6%B0%B4%E7%BA%BF">停等与流水线</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9B%BA%E5%AE%9A%E4%B8%8E%E6%BB%91%E5%8A%A8%E7%AA%97%E5%8F%A3">固定与滑动窗口</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%AA%97%E5%8F%A3%E5%A4%A7%E5%B0%8F%E4%B8%8E%E8%87%AA%E5%AE%9A%E9%80%9F">窗口大小与自定速</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#TCP-%E6%8B%A5%E5%A1%9E%E6%8E%A7%E5%88%B6">TCP 拥塞控制</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8B%A5%E5%A1%9E%E5%B4%A9%E6%BA%83%E4%B8%8E%E7%BC%93%E5%86%B2%E5%8C%BA">拥塞崩溃与缓冲区</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#AIMD-%E4%B8%8E%E6%85%A2%E5%90%AF%E5%8A%A8">AIMD 与慢启动</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%AC%E5%B9%B3%E6%80%A7%E4%B8%8E-TCP-%E5%B1%80%E9%99%90">公平性与 TCP 局限</a></li></ul>
+      </aside>
+    
+  </div>
+</article>
+
+    </div>
+  </main>
+
+  
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <span>© 2026 aCannedFish</span>
+    <div class="site-footer__links">
+      
+        <a href="https://github.com/aCannedFish" class="site-footer__link" target="_blank" rel="noopener noreferrer">GITHUB ↗</a>
+      
+      
+        <a href="mailto:yuguanting@sjtu.edu.cn" class="site-footer__link">EMAIL</a>
+      
+      <button type="button" class="site-footer__link" id="back-to-top">TOP ↑</button>
+    </div>
+  </div>
+</footer>
+
+
+  <div id="flat-lightbox" class="flat-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" aria-hidden="true">
+    <button type="button" class="flat-lightbox__close" id="flat-lightbox-close" aria-label="关闭图片预览">ESC ×</button>
+    <img id="flat-lightbox-img" class="flat-lightbox__img" alt="">
+    <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=e8aa5106581a"></script>
+</body>
+</html>

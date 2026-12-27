@@ -1,181 +1,220 @@
-<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>现代游戏引擎-06：自然环境渲染 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="构建一个令人信服的开放世界游戏，仅靠精致的室内建筑和角色模型远远不够——绵延数十公里的连绵山脉、随高度和坡度自然过渡的地表植被、随太阳东升西落变幻色彩的蔚蓝天空与翻涌云海，构成了玩家对虚拟世界的第一印象。本讲深入剖析现代游戏引擎渲染自然环境的三大核心支柱：大规模地形渲染、物理大气散射与实时体积云。 自然挑战 相比室内房间或单个角色模型，渲染广袤的自然环境面临三个量级完全不同的技术挑战：  尺度跨度">
-<meta property="og:type" content="article">
-<meta property="og:title" content="现代游戏引擎-06：自然环境渲染">
-<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/GAMES104_06/index.html">
-<meta property="og:site_name" content="aCannedFish&#39;s Home">
-<meta property="og:description" content="构建一个令人信服的开放世界游戏，仅靠精致的室内建筑和角色模型远远不够——绵延数十公里的连绵山脉、随高度和坡度自然过渡的地表植被、随太阳东升西落变幻色彩的蔚蓝天空与翻涌云海，构成了玩家对虚拟世界的第一印象。本讲深入剖析现代游戏引擎渲染自然环境的三大核心支柱：大规模地形渲染、物理大气散射与实时体积云。 自然挑战 相比室内房间或单个角色模型，渲染广袤的自然环境面临三个量级完全不同的技术挑战：  尺度跨度">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:image" content="https://acannedfish.github.io/img/background6.png">
-<meta property="article:published_time" content="2026-12-18T02:30:06.000Z">
-<meta property="article:modified_time" content="2026-12-18T04:32:07.806Z">
-<meta property="article:author" content="aCannedFish">
-<meta property="article:tag" content="自然渲染">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://acannedfish.github.io/img/background6.png"><script type="application/ld+json">{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "现代游戏引擎-06：自然环境渲染",
-  "url": "https://acannedfish.github.io/2026/12/18/GAMES104_06/",
-  "image": "https://acannedfish.github.io/img/background6.png",
-  "datePublished": "2026-12-18T02:30:06.000Z",
-  "dateModified": "2026-12-18T04:32:07.806Z",
-  "author": [
-    {
-      "@type": "Person",
-      "name": "aCannedFish",
-      "url": "https://aCannedFish.github.io"
-    }
-  ]
-}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/GAMES104_06/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
-    (() => {
-      
-    const saveToLocal = {
-      set: (key, value, ttl) => {
-        if (!ttl) return
-        const expiry = Date.now() + ttl * 86400000
-        localStorage.setItem(key, JSON.stringify({ value, expiry }))
-      },
-      get: key => {
-        const itemStr = localStorage.getItem(key)
-        if (!itemStr) return undefined
-        const { value, expiry } = JSON.parse(itemStr)
-        if (Date.now() > expiry) {
-          localStorage.removeItem(key)
-          return undefined
-        }
-        return value
-      }
-    }
-
-    window.btf = {
-      saveToLocal,
-      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
-        const script = document.createElement('script')
-        script.src = url
-        script.async = true
-        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
-        script.onload = script.onreadystatechange = () => {
-          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
-        }
-        script.onerror = reject
-        document.head.appendChild(script)
-      }),
-      getCSS: (url, id) => new Promise((resolve, reject) => {
-        const link = document.createElement('link')
-        link.rel = 'stylesheet'
-        link.href = url
-        if (id) link.id = id
-        link.onload = link.onreadystatechange = () => {
-          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
-        }
-        link.onerror = reject
-        document.head.appendChild(link)
-      }),
-      addGlobalFn: (key, fn, name = false, parent = window) => {
-        if (!true && key.startsWith('pjax')) return
-        const globalFn = parent.globalFn || {}
-        globalFn[key] = globalFn[key] || {}
-        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
-        parent.globalFn = globalFn
-      }
-    }
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   
+  <title>现代游戏引擎-06：自然环境渲染 | aCannedFish&#39;s Home</title>
+  <link rel="icon" href="/img/favicon.png">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="description" content="aCannedFish&#39;s Home">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mf-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var next = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = next;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+  <link rel="stylesheet" href="/lib/katex/katex.min.css">
+  <style data-katex-display>
+    .katex .katex-mathml { display: none !important; }
+    .katex { display: inline !important; }
+    .katex-display > .katex { display: block !important; }
+  </style>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/base.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/layout.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/prose.css?v=e8aa5106581a">
+<meta name="generator" content="Hexo 7.3.0"></head>
+<body>
+  <div id="route-progress" aria-hidden="true"></div>
+  <div id="read-progress" aria-hidden="true"></div>
+
+  
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a href="/" class="site-brand" aria-label="返回主页">
+      <span>aCannedFish</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
       
-      const activateDarkMode = () => {
-        document.documentElement.setAttribute('data-theme', 'dark')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
-        }
-      }
-      const activateLightMode = () => {
-        document.documentElement.setAttribute('data-theme', 'light')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
-        }
-      }
-
-      btf.activateDarkMode = activateDarkMode
-      btf.activateLightMode = activateLightMode
-
-      const theme = saveToLocal.get('theme')
-    
-          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
         
+        
+        <a href="/" class="site-nav__link" data-nav-path="/">主页</a>
       
-      const asideStatus = saveToLocal.get('aside-status')
-      if (asideStatus !== undefined) {
-        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
-      }
+        
+        
+        <a href="/notes/" class="site-nav__link is-active" data-nav-path="/notes/" aria-current="page">笔记</a>
+      
+        
+        
+        <a href="/blogs/" class="site-nav__link" data-nav-path="/blogs/">博客</a>
+      
+        
+        
+        <a href="/about/" class="site-nav__link" data-nav-path="/about/">关于</a>
+      
+        
+        
+        <a href="/friends/" class="site-nav__link" data-nav-path="/friends/">友链</a>
+      
+        
+        
+        <a href="/search/" class="site-nav__link" data-nav-path="/search/">搜索</a>
+      
+    </nav>
+
+    <div class="site-actions">
+      <a href="/search/" class="icon-btn" aria-label="搜索 (快捷键 /)" title="搜索 (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span class="search-shortcut__kbd" aria-hidden="true">/</span>
+      </a>
+
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题" title="切换深浅色">
+        <span class="theme-toggle__moon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </span>
+        <span class="theme-toggle__sun" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"></line>
+            <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"></line>
+            <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"></line>
+            <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"></line>
+          </svg>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="mobile-drawer" id="mobile-drawer" aria-label="移动端导航" aria-hidden="true">
+  <ul class="mobile-drawer__list">
     
       
-    const detectApple = () => {
-      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
-        document.documentElement.classList.add('apple')
-      }
-    }
-    detectApple()
+      
+      <li>
+        <a href="/" class="mobile-drawer__link" data-nav-path="/">
+          <span>主页</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/notes/" class="mobile-drawer__link is-active" data-nav-path="/notes/" aria-current="page">
+          <span>笔记</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/blogs/" class="mobile-drawer__link" data-nav-path="/blogs/">
+          <span>博客</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/about/" class="mobile-drawer__link" data-nav-path="/about/">
+          <span>关于</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/friends/" class="mobile-drawer__link" data-nav-path="/friends/">
+          <span>友链</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/search/" class="mobile-drawer__link" data-nav-path="/search/">
+          <span>搜索</span>
+        </a>
+      </li>
+    
+  </ul>
+</nav>
+
+
   
-    })()
-  </script><script>const GLOBAL_CONFIG = {
-  root: '/',
-  algolia: undefined,
-  localSearch: undefined,
-  translate: undefined,
-  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
-  copy: {
-    success: '复制成功',
-    error: '复制失败',
-    noSupport: '浏览器不支持'
-  },
-  relativeDate: {
-    homepage: false,
-    post: false
-  },
-  runtime: '',
-  dateSuffix: {
-    just: '刚刚',
-    min: '分钟前',
-    hour: '小时前',
-    day: '天前',
-    month: '个月前'
-  },
-  copyright: undefined,
-  lightbox: 'null',
-  Snackbar: undefined,
-  infinitegrid: {
-    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
-    buttonText: '加载更多'
-  },
-  isPhotoFigcaption: false,
-  islazyloadPlugin: false,
-  isAnchor: false,
-  percent: {
-    toc: true,
-    rightside: false,
-  },
-  autoDarkmode: false
-}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
-  title: '现代游戏引擎-06：自然环境渲染',
-  isHighlightShrink: false,
-  isToc: true,
-  pageType: 'post'
-}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
-<style data-katex-display>
-/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
-#article-container .katex .katex-mathml {
-  display: none !important;
-}
+  <main id="main-content" class="site-main" data-nav-active="/notes/" data-page-kind="post">
+    <div class="container">
+      
 
-/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
-#article-container .katex {
-  display: inline !important;
-}
+<article class="post-shell" data-has-toc="true" data-has-mermaid="false" data-mermaid-cdn="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs">
+  <header class="post-header">
+    <h1 class="post-header__title">现代游戏引擎-06：自然环境渲染</h1>
+    <div class="post-header__meta">
+      
+        <a href="/notes/" class="label-tag" title="现代游戏引擎">GAMES104</a>
+      
+      <span>发布 <time datetime="2026-12-18T02:30:06.000Z">2026-12-18</time></span>
+      
+      <span>约 20 分钟</span>
+    </div>
+  </header>
 
-#article-container .katex-display > .katex {
-  display: block !important;
-}
-</style>
-</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;现代游戏引擎-06：自然环境渲染&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">现代游戏引擎-06：自然环境渲染</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T02:30:06.000Z" title="发表于 2026-12-18 10:30:06">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T04:32:07.806Z" title="更新于 2026-12-18 12:32:07">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E7%8E%B0%E4%BB%A3%E6%B8%B8%E6%88%8F%E5%BC%95%E6%93%8E/">现代游戏引擎</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>构建一个令人信服的开放世界游戏，仅靠精致的室内建筑和角色模型远远不够——绵延数十公里的连绵山脉、随高度和坡度自然过渡的地表植被、随太阳东升西落变幻色彩的蔚蓝天空与翻涌云海，构成了玩家对虚拟世界的第一印象。本讲深入剖析现代游戏引擎渲染自然环境的三大核心支柱：<strong>大规模地形渲染</strong>、<strong>物理大气散射</strong>与<strong>实时体积云</strong>。</p>
+  
+    <div class="mobile-toc-sentinel" aria-hidden="true"></div>
+    <div class="mobile-toc-dock" id="mobile-toc-dock">
+      <details class="mobile-toc" id="mobile-toc">
+        <summary class="mobile-toc__summary" aria-expanded="false">
+          <span class="mobile-toc__meta">
+            <span class="mobile-toc__badge">目录</span>
+            <span class="mobile-toc__current" id="mobile-toc-current"></span>
+          </span>
+          <span class="mobile-toc__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="mobile-toc__body">
+          <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%AA%E7%84%B6%E6%8C%91%E6%88%98">自然挑战</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%B0%E5%BD%A2%E7%BD%91%E6%A0%BC">地形网格</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%AB%98%E5%BA%A6%E5%9C%BA%E8%A1%A8%E7%A4%BA">高度场表示</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E9%80%82%E5%BA%94%E7%BB%86%E5%88%86">自适应细分</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A1%AC%E4%BB%B6%E7%BB%86%E5%88%86">硬件细分</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9D%9E%E9%AB%98%E5%BA%A6%E5%9C%BA%E5%9C%B0%E5%BD%A2">非高度场地形</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%B0%E5%BD%A2%E6%9D%90%E8%B4%A8">地形材质</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BA%B9%E7%90%86%E6%B7%B7%E5%90%88">纹理混合</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E7%BA%B9%E7%90%86">虚拟纹理</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E4%B8%96%E7%95%8C%E7%B2%BE%E5%BA%A6">大世界精度</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%A4%A7%E6%B0%94%E6%95%A3%E5%B0%84">大气散射</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%90%E5%B0%84%E4%BC%A0%E8%BE%93">辐射传输</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%91%9E%E5%88%A9%E4%B8%8E%E7%B1%B3%E6%B0%8F">瑞利与米氏</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E6%97%B6%E5%A4%A7%E6%B0%94%E7%AE%A1%E7%BA%BF">实时大气管线</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BD%93%E7%A7%AF%E4%BA%91%E6%B8%B2%E6%9F%93">体积云渲染</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%91%E5%B1%82%E5%BB%BA%E6%A8%A1">云层建模</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%91%E5%B1%82%E5%85%89%E7%85%A7">云层光照</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%89%E7%BA%BF%E6%AD%A5%E8%BF%9B">光线步进</a></li></ul>
+        </div>
+      </details>
+    </div>
+  
+
+  <div class="post-layout">
+    <div class="post-main">
+      <div class="prose" id="article-body">
+        <p>构建一个令人信服的开放世界游戏，仅靠精致的室内建筑和角色模型远远不够——绵延数十公里的连绵山脉、随高度和坡度自然过渡的地表植被、随太阳东升西落变幻色彩的蔚蓝天空与翻涌云海，构成了玩家对虚拟世界的第一印象。本讲深入剖析现代游戏引擎渲染自然环境的三大核心支柱：<strong>大规模地形渲染</strong>、<strong>物理大气散射</strong>与<strong>实时体积云</strong>。</p>
 <h2 id="自然挑战">自然挑战</h2>
 <p>相比室内房间或单个角色模型，渲染广袤的自然环境面临三个量级完全不同的技术挑战：</p>
 <ol>
@@ -187,7 +226,7 @@
 <p>如何在有限的多边形预算下，流畅地渲染出绵延几十公里、近处崎岖细腻而远处轮廓完整的地形？游戏引擎演化出了一套高度特化的地形几何表示与动态细节层次（<strong>LOD, Level of Detail</strong>）技术。</p>
 <h3 id="高度场表示">高度场表示</h3>
 <p>如果把一片 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>10</mn><mo>×</mo><mn>10</mn></mrow><annotation encoding="application/x-tex">10 \times 10</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">10</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">10</span></span></span></span> 公里的地形当作普通 3D 模型（<code>.obj</code> / <code>.fbx</code>），存储每个顶点的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>y</mi><mo separator="true">,</mo><mi>z</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, y, z)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="mclose">)</span></span></span></span> 坐标、法线和索引，文件体积和内存占用将极其庞大。</p>
-<p><strong>高度场（Heightfield / Heightmap）<strong>是地形压缩的基石：既然绝大多数地表在任意水平坐标 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>z</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, z)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="mclose">)</span></span></span></span> 处只有一个唯一的高度值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span>，我们就不需要存储完整的三维网格，只需保存一张</strong>单通道二维灰度图</strong>！</p>
+<p><strong>高度场（Heightfield / Heightmap）</strong>是地形压缩的基石：既然绝大多数地表在任意水平坐标 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>z</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, z)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="mclose">)</span></span></span></span> 处只有一个唯一的高度值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span>，我们就不需要存储完整的三维网格，只需保存一张<strong>单通道二维灰度图</strong>！</p>
 <ul>
 <li>图像的像素坐标 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>u</mi><mo separator="true">,</mo><mi>v</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(u, v)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="mclose">)</span></span></span></span> 直接对应地面的水平位置 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>z</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, z)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="mclose">)</span></span></span></span>；</li>
 <li>像素的亮度值（通常为 16 位无符号整数 <code>0~65535</code>，避免 8 位灰度仅 256 级高度导致的“梯田状断层”）直接代表海拔高度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span>。</li>
@@ -200,7 +239,7 @@
 <ul>
 <li><strong>原理</strong>：将正方形地形沿对角线切成两个直角等腰三角形，每次细分时，只需在斜边中点插入一个新顶点，就能将一个三角形一分为二。</li>
 <li><strong>致命问题——T 型裂缝（T-Junction）</strong>：如果相邻的两个大三角形处于不同的细分深度（左边切了一刀、右边没切），新插入的中点在高度图抬升后，与对面未切分的长斜边之间就会扯开一道明显的三角形破洞，透过破洞能直接看到地底下的天空盒！</li>
-<li><strong>解决办法</strong>：采用**强制分裂（Forced Splitting）**规则——每当一个三角形细分斜边时，强制把共享这条斜边的邻居三角形也一并细分，保证相邻区域深度差不超过 1，彻底消除裂缝。</li>
+<li><strong>解决办法</strong>：采用<strong>强制分裂（Forced Splitting）</strong>规则——每当一个三角形细分斜边时，强制把共享这条斜边的邻居三角形也一并细分，保证相邻区域深度差不超过 1，彻底消除裂缝。</li>
 </ul>
 </li>
 </ol>
@@ -219,10 +258,10 @@
 </ul>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104549350.png" alt="不同LOD地形块边缘网格缝合"></p>
 <ul>
-<li><strong>补充：CDLOD 与几何形态过渡（Morphing）</strong>：当地块在玩家走近时突然从 LOD 2 切换到 LOD 1，山峰轮廓会发生肉眼可见的“突然跳变（Popping）”。**CDLOD（Continuous Distance-Dependent LOD）**通过在顶点着色器中引入一个平滑的插值因子，在切换临界区将新顶点从低精网格位置逐渐“生长”到高精高度，实现丝般顺滑的无感过渡。</li>
+<li><strong>补充：CDLOD 与几何形态过渡（Morphing）</strong>：当地块在玩家走近时突然从 LOD 2 切换到 LOD 1，山峰轮廓会发生肉眼可见的“突然跳变（Popping）”。<strong>CDLOD（Continuous Distance-Dependent LOD）</strong>通过在顶点着色器中引入一个平滑的插值因子，在切换临界区将新顶点从低精网格位置逐渐“生长”到高精高度，实现丝般顺滑的无感过渡。</li>
 </ul>
 <h3 id="硬件细分">硬件细分</h3>
-<p>除了在 CPU 端维护四叉树，现代 GPU 还在渲染管线中直接内置了**硬件曲面细分（Hardware Tessellation）**阶段，允许 GPU 自己根据屏幕空间大小动态“凭空捏造”出海量精细三角形。</p>
+<p>除了在 CPU 端维护四叉树，现代 GPU 还在渲染管线中直接内置了<strong>硬件曲面细分（Hardware Tessellation）</strong>阶段，允许 GPU 自己根据屏幕空间大小动态“凭空捏造”出海量精细三角形。</p>
 <p>硬件曲面细分在顶点着色器（VS）和几何着色器之间插入了三个阶段：</p>
 <ol>
 <li><strong>外壳着色器（Hull Shader, HS）</strong>：可编程阶段。根据每个地形块到摄像机的距离、是否在视锥体内（顺便做视锥剔除和背面剔除），计算出该地块四条边和内部的<strong>细分因子（Tessellation Factor）</strong>。</li>
@@ -230,7 +269,7 @@
 <li><strong>域着色器（Domain Shader, DS）</strong>：可编程阶段。为新生成的每一个顶点采样高精度高度图（位移贴图），把它们真正抬升到对应的三维高度上。</li>
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104550063.png" alt="GPU硬件曲面细分管线三阶段"></p>
-<p><strong>工程现状提醒</strong>：虽然硬件曲面细分非常灵活，但在极细碎三角形（每个三角形小于 2×2 像素）时会引发严重的 GPU <strong>Quad Overdraw（2×2 像素块辅助计算浪费）</strong>。因此在新一代管线（如 UE5 Nanite、Mesh Shader）中，更多采用**计算着色器（Compute Shader）或网格着色器（Mesh Shader）**来执行更可控的 GPU 驱动细分。</p>
+<p><strong>工程现状提醒</strong>：虽然硬件曲面细分非常灵活，但在极细碎三角形（每个三角形小于 2×2 像素）时会引发严重的 GPU <strong>Quad Overdraw（2×2 像素块辅助计算浪费）</strong>。因此在新一代管线（如 UE5 Nanite、Mesh Shader）中，更多采用<strong>计算着色器（Compute Shader）或网格着色器（Mesh Shader）</strong>来执行更可控的 GPU 驱动细分。</p>
 <h3 id="非高度场地形">非高度场地形</h3>
 <p>高度场有一个天生的数学局限：<strong>每个 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>x</mi><mo separator="true">,</mo><mi>z</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(x, z)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">x</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.04398em;">z</span><span class="mclose">)</span></span></span></span> 坐标只能对应一个高度 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span></strong>。这意味着纯高度场永远无法直接表达<strong>山洞、悬崖内凹（Overhang）、天然石拱门</strong>等同一水平位置存在多个高度层的复杂地貌。</p>
 <p>引擎中主要有两种突破方案：</p>
@@ -238,7 +277,7 @@
 <li><strong>挖洞 + 静态网格拼装（主流游戏常用）</strong>：在高度图上为洞口区域标记一个 <code>Hole Mask</code>（挖洞遮罩），渲染地形时直接 <code>discard</code> 丢弃洞口像素，然后由美术师制作精细的 3D 洞穴或悬崖岩石模型严丝合缝地嵌进去。优点是性能极高、美术可控性强。</li>
 <li><strong>体素地形（Voxel Terrain）与 Marching Cubes（移动立方体算法）</strong>：
 <ul>
-<li>如果游戏允许玩家随时随地挖掘地道、炸出弹坑（如《无人深空》、《深岩银河》），就必须用三维网格数组——<strong>体素（Voxel）<strong>来存储空间的</strong>有向距离场（SDF，正值代表空气，负值代表实心泥土，0 代表地表）</strong>。</li>
+<li>如果游戏允许玩家随时随地挖掘地道、炸出弹坑（如《无人深空》、《深岩银河》），就必须用三维网格数组——<strong>体素（Voxel）</strong>来存储空间的<strong>有向距离场（SDF，正值代表空气，负值代表实心泥土，0 代表地表）</strong>。</li>
 <li><strong>Marching Cubes 算法原理</strong>：将三维空间划分为无数小立方体网格，检查每个小立方体 8 个顶点的正负号（处于地表内还是地表外）。8 个顶点共有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>2</mn><mn>8</mn></msup><mo>=</mo><mn>256</mn></mrow><annotation encoding="application/x-tex">2^8 = 256</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">8</span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">256</span></span></span></span> 种组合（利用旋转和对称性可归约为 15 种基础拓扑构型）。通过查表，算法可以直接在穿过零等值面的立方体棱边上插值出三角形面片，从而将体素数据无缝重建为任意包含洞穴、悬崖和隧道的连续 3D 网格！</li>
 </ul>
 </li>
@@ -263,7 +302,7 @@
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104552277.png" alt="法线贴图、视差贴图与置换贴图效果递进"></p>
 <h3 id="虚拟纹理">虚拟纹理</h3>
 <p>当一个开放世界地形混合了 8~16 种材质层时，每个地表像素都需要同时采样几十张贴图（漫反射、法线、粗糙度、高度），像素着色器的带宽开销会瞬间压垮 GPU。</p>
-<p>**虚拟纹理（Virtual Texture, VT，又称 MegaTexture）<strong>借鉴了操作系统中</strong>虚拟内存（Virtual Memory）**的绝妙思想来解决这一瓶颈：</p>
+<p><strong>虚拟纹理（Virtual Texture, VT，又称 MegaTexture）</strong>借鉴了操作系统中<strong>虚拟内存（Virtual Memory）</strong>的绝妙思想来解决这一瓶颈：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104553109.png" alt="虚拟纹理页表映射机制"></p>
 <ul>
 <li><strong>核心思想</strong>：逻辑上假装整张几十平方公里的地形只有一张超巨型贴图（例如 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>131072</mn><mo>×</mo><mn>131072</mn></mrow><annotation encoding="application/x-tex">131072 \times 131072</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">131072</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">131072</span></span></span></span> 分辨率），但它并不真的存在于显存中，而是被切分成无数个 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>128</mn><mo>×</mo><mn>128</mn></mrow><annotation encoding="application/x-tex">128 \times 128</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">128</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">128</span></span></span></span> 的小页块（<strong>Page / Tile</strong>）。</li>
@@ -273,7 +312,7 @@
 </ul>
 <h3 id="大世界精度">大世界精度</h3>
 <p>在超大开放世界（如几十公里甚至星际尺度）中，还有一个初学者极易忽视的底层数学陷阱——<strong>32 位单精度浮点数（FP32）的精度丢失</strong>。</p>
-<p>IEEE 754 单精度浮点数只有 23 位尾数（约 7 位有效十进制数字）。在世界坐标原点 <code>(0, 0, 0)</code> 附近，精度高达亚微米级；但当玩家走出 <strong>10 公里（10,000 米）</strong> 以外时，最小可表示的步长就恶化到了毫米级；走到 100 公里外时，步长恶化到厘米级！此时摄像机轻微移动，远处的模型顶点、阴影和动画就会出现剧烈的**位置抖动（Jittering）**与模型撕裂。</p>
+<p>IEEE 754 单精度浮点数只有 23 位尾数（约 7 位有效十进制数字）。在世界坐标原点 <code>(0, 0, 0)</code> 附近，精度高达亚微米级；但当玩家走出 <strong>10 公里（10,000 米）</strong> 以外时，最小可表示的步长就恶化到了毫米级；走到 100 公里外时，步长恶化到厘米级！此时摄像机轻微移动，远处的模型顶点、阴影和动画就会出现剧烈的<strong>位置抖动（Jittering）</strong>与模型撕裂。</p>
 <p><strong>两大主流工程解法</strong>：</p>
 <ol>
 <li><strong>摄像机相对渲染（Camera-Relative Rendering）</strong>：在 CPU 端用 64 位双精度浮点数（<code>double</code>）维护所有物体的绝对世界坐标；但在送入 GPU 渲染前，先用双精度减去摄像机自身的世界坐标，让摄像机永远处于局部坐标原点 <code>(0, 0, 0)</code>，再转成 32 位浮点数交给 GPU。因为离玩家越近的物体坐标值越小，精度永远最高！</li>
@@ -282,7 +321,7 @@
 <h2 id="大气散射">大气散射</h2>
 <p>早期的游戏常用一张静态的贴图盒子（<strong>天空盒，Skybox</strong>）来画天空。但现代 3A 开放世界要求太阳从清晨升起到黄昏落下，天空能自然呈现出湛蓝的穹顶、橙红的晚霞、地平线处柔和的薄雾以及高空俯瞰地球时的蓝色大气光晕。这一切都源于<strong>物理大气散射（Atmospheric Scattering）</strong>。</p>
 <h3 id="辐射传输">辐射传输</h3>
-<p>当阳光穿过地球大气层时，光子会不断与空气中的氮气、氧气分子以及灰尘、水汽等气溶胶颗粒发生碰撞。物理学用**辐射传输方程（Radiative Transfer Equation, RTE）**描述光束穿过参与介质时发生的四种能量变化：</p>
+<p>当阳光穿过地球大气层时，光子会不断与空气中的氮气、氧气分子以及灰尘、水汽等气溶胶颗粒发生碰撞。物理学用<strong>辐射传输方程（Radiative Transfer Equation, RTE）</strong>描述光束穿过参与介质时发生的四种能量变化：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104553852.png" alt="辐射传输方程RTE四种物理过程"></p>
 <ol>
 <li><strong>吸收（Absorption）</strong>：光子被介质（如臭氧层吸收红橙光、黑烟吸收光线）吞噬转化为热能，导致光束变暗。</li>
@@ -331,7 +370,7 @@
 </li>
 <li><strong>Multi-Scattering LUT（多重散射表，2D，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>32</mn><mo>×</mo><mn>32</mn></mrow><annotation encoding="application/x-tex">32 \times 32</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">32</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">32</span></span></span></span>）</strong>：
 <ul>
-<li>真实阳光会在大气中弹射两次、三次甚至无数次（如果只算单次散射，背对太阳的天空和阴影处会偏暗发死）。该表假设高阶散射近似各向同性，利用几何级数收敛公式 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><msub><mi>f</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo>+</mo><msubsup><mi>f</mi><mrow><mi>m</mi><mi>s</mi></mrow><mn>2</mn></msubsup><mo>+</mo><mo>⋯</mo><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>−</mo><msub><mi>f</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub></mrow></mfrac></mrow><annotation encoding="application/x-tex">1 + f_{ms} + f_{ms}^2 + \dots = \frac{1}{1 - f_{ms}}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mord mathnormal mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0611em;vertical-align:-0.247em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-2.453em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mord mathnormal mtight">s</span></span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.3262em;vertical-align:-0.4811em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1645em;"><span style="top:-2.357em;margin-left:-0.1076em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mord mathnormal mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4811em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span>，极低成本地还原出无限次弹射的柔和天光。</li>
+<li>真实阳光会在大气中弹射两次、三次甚至无数次（如果只算单次散射，背对太阳的天空和阴影处会偏暗发死）。该表假设高阶散射近似各向同性，利用几何级数收敛公式 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><msub><mi>f</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub><mo>+</mo><msubsup><mi>f</mi><mrow><mi>m</mi><mi>s</mi></mrow><mn>2</mn></msubsup><mo>+</mo><mo>⋯</mo><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>−</mo><msub><mi>f</mi><mrow><mi>m</mi><mi>s</mi></mrow></msub></mrow></mfrac></mrow><annotation encoding="application/x-tex">1 + f_{ms} + f_{ms}^2 + \dots = \frac{1}{1 - f_{ms&#125;&#125;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mord mathnormal mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0611em;vertical-align:-0.247em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-2.453em;margin-left:-0.1076em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mord mathnormal mtight">s</span></span></span></span><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.247em;"><span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.3669em;"></span><span class="minner">⋯</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.3262em;vertical-align:-0.4811em;"></span><span class="mord"><span class="mopen nulldelimiter"></span><span class="mfrac"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.8451em;"><span style="top:-2.655em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span><span class="mbin mtight">−</span><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.10764em;">f</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1645em;"><span style="top:-2.357em;margin-left:-0.1076em;margin-right:0.0714em;"><span class="pstrut" style="height:2.5em;"></span><span class="sizing reset-size3 size1 mtight"><span class="mord mtight"><span class="mord mathnormal mtight">m</span><span class="mord mathnormal mtight">s</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.143em;"><span></span></span></span></span></span></span></span></span></span><span style="top:-3.23em;"><span class="pstrut" style="height:3em;"></span><span class="frac-line" style="border-bottom-width:0.04em;"></span></span><span style="top:-3.394em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">1</span></span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.4811em;"><span></span></span></span></span></span><span class="mclose nulldelimiter"></span></span></span></span></span>，极低成本地还原出无限次弹射的柔和天光。</li>
 </ul>
 </li>
 <li><strong>Sky-View LUT（天空视角表，2D，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>192</mn><mo>×</mo><mn>108</mn></mrow><annotation encoding="application/x-tex">192 \times 108</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">192</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">108</span></span></span></span>）</strong>：
@@ -346,9 +385,9 @@
 </li>
 </ol>
 <h2 id="体积云渲染">体积云渲染</h2>
-<p>早期游戏常用贴图公告板（Billboard）或天空盒画云，但玩家一旦开着飞机穿云而过，或者太阳移动改变光影角度，假云立刻穿帮。以《地平线：零之曙光》（Horizon Zero Dawn）和《荒野大镖客 2》为里程碑，**基于物理的实时体积云（Volumetric Clouds）**成为了现代大作的标配。</p>
+<p>早期游戏常用贴图公告板（Billboard）或天空盒画云，但玩家一旦开着飞机穿云而过，或者太阳移动改变光影角度，假云立刻穿帮。以《地平线：零之曙光》（Horizon Zero Dawn）和《荒野大镖客 2》为里程碑，<strong>基于物理的实时体积云（Volumetric Clouds）</strong>成为了现代大作的标配。</p>
 <h3 id="云层建模">云层建模</h3>
-<p>如何用极少的内存，在几十公里宽的天空中凭空生成形态万千、既有宏伟积云轮廓又有蓬松绒毛边缘的云海？答案是**“宏观天气图 + 三维程序化噪声”的混合建模**：</p>
+<p>如何用极少的内存，在几十公里宽的天空中凭空生成形态万千、既有宏伟积云轮廓又有蓬松绒毛边缘的云海？答案是<strong>“宏观天气图 + 三维程序化噪声”的混合建模</strong>：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104556654.png" alt="体积云宏观气象图与3D噪声密度模型"></p>
 <ol>
 <li><strong>宏观控制——2D 天气图（Weather Map）</strong>：<br>
@@ -356,13 +395,13 @@
 <ul>
 <li><strong>R 通道（覆盖率 Coverage）</strong>：决定该区域是万里无云还是乌云密布；</li>
 <li><strong>G 通道（湿度/降水 Precipitation）</strong>：决定云层的吸光暗度（白绵云 vs 乌黑雷雨云）；</li>
-<li><strong>B 通道（云型 Type）</strong>：控制云的高度剖面曲线，平滑切换低空平坦的<strong>层云（Stratus）</strong>、团状蓬松的<strong>积云（Cumulus）<strong>与高耸如塔的</strong>积雨云（Cumulonimbus）</strong>。</li>
+<li><strong>B 通道（云型 Type）</strong>：控制云的高度剖面曲线，平滑切换低空平坦的<strong>层云（Stratus）</strong>、团状蓬松的<strong>积云（Cumulus）</strong>与高耸如塔的<strong>积雨云（Cumulonimbus）</strong>。</li>
 </ul>
 </li>
 <li><strong>中观主体——Perlin-Worley 3D 噪声（低频，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>128</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">128^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">12</span><span class="mord"><span class="mord">8</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>）</strong>：
 <ul>
 <li><strong>Perlin 噪声</strong>平滑连续，适合塑造云团整体的自然起伏；</li>
-<li>**Worley 噪声（细胞噪声 / Voronoi 噪声）**由无数气泡状的球体堆叠而成，翻转后极像现实中积云圆滚滚的“花椰菜”轮廓！将两者融合，就构成了云朵的主体骨架。</li>
+<li><strong>Worley 噪声（细胞噪声 / Voronoi 噪声）</strong>由无数气泡状的球体堆叠而成，翻转后极像现实中积云圆滚滚的“花椰菜”轮廓！将两者融合，就构成了云朵的主体骨架。</li>
 </ul>
 </li>
 <li><strong>微观细节——高频 Worley 3D 噪声（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mn>32</mn><mn>3</mn></msup></mrow><annotation encoding="application/x-tex">32^3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8141em;"></span><span class="mord">3</span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">3</span></span></span></span></span></span></span></span></span></span></span>）</strong>：
@@ -383,476 +422,93 @@
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104557409.png" alt="体积云光线步进与光照步进渲染流程"></p>
 <p>如果直接对 4K 屏幕的 800 万个像素每帧都做上百次 3D 纹理步进，哪怕顶级显卡也会不堪重负。现代引擎依赖三项“降维打击”级的性能优化，将体积云压缩到 <strong>1~2 毫秒</strong>：</p>
 <ol>
-<li><strong>分帧时间重投影（Temporal Reprojection）</strong>：云的运动相对缓慢，不需要每帧更新全部像素！引擎通常将云层渲染在**四分之一分辨率（长宽各减半）**上，并且把一个 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">4 \times 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span> 的像素块拆成 <strong>16 帧</strong>轮流更新——每帧只真正计算其中 1 个像素，其余 15 个像素直接利用上一帧的运动向量重投影复用！</li>
+<li><strong>分帧时间重投影（Temporal Reprojection）</strong>：云的运动相对缓慢，不需要每帧更新全部像素！引擎通常将云层渲染在<strong>四分之一分辨率（长宽各减半）</strong>上，并且把一个 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>4</mn><mo>×</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">4 \times 4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span> 的像素块拆成 <strong>16 帧</strong>轮流更新——每帧只真正计算其中 1 个像素，其余 15 个像素直接利用上一帧的运动向量重投影复用！</li>
 <li><strong>自适应步长（Adaptive Step Size）</strong>：在空旷的蓝天里（采样密度为 0），用极长的“大跨步”飞速前进；一旦撞到云团边缘，立刻退回一步切换为“小碎步”精细采样，大幅减少无效的 3D 纹理读取。</li>
 <li><strong>蓝噪声抖动（Blue Noise Dithering）</strong>：受限于步长，粗步进容易在云层上产生难看的“等高线状分层条纹（Banding）”。在每条射线的起始位置加上一个基于<strong>蓝噪声</strong>的微小随机偏移，将规则的条纹打散成高频噪点，再交给时间抗锯齿（TAA）平滑滤除，就能以极少的步数换取极其细腻的电影级云海。</li>
 </ol>
-</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/GAMES104_06/">https://acannedfish.github.io/2026/12/18/GAMES104_06/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background6.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_05/" title="现代游戏引擎-05：光照材质与着色器"><img class="cover" src="/img/background5.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">现代游戏引擎-05：光照材质与着色器</div></div></div></a><a class="pagination-related  no-desc" href="/2026/12/18/GAMES104_07/" title="现代游戏引擎-07：渲染管线与后处理"><img class="cover" src="/img/background7.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">现代游戏引擎-07：渲染管线与后处理</div></div></div></a></nav><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%AA%E7%84%B6%E6%8C%91%E6%88%98"><span class="toc-number">1.</span> <span class="toc-text">自然挑战</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%B0%E5%BD%A2%E7%BD%91%E6%A0%BC"><span class="toc-number">2.</span> <span class="toc-text">地形网格</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%AB%98%E5%BA%A6%E5%9C%BA%E8%A1%A8%E7%A4%BA"><span class="toc-number">2.1.</span> <span class="toc-text">高度场表示</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E9%80%82%E5%BA%94%E7%BB%86%E5%88%86"><span class="toc-number">2.2.</span> <span class="toc-text">自适应细分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A1%AC%E4%BB%B6%E7%BB%86%E5%88%86"><span class="toc-number">2.3.</span> <span class="toc-text">硬件细分</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9D%9E%E9%AB%98%E5%BA%A6%E5%9C%BA%E5%9C%B0%E5%BD%A2"><span class="toc-number">2.4.</span> <span class="toc-text">非高度场地形</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%B0%E5%BD%A2%E6%9D%90%E8%B4%A8"><span class="toc-number">3.</span> <span class="toc-text">地形材质</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BA%B9%E7%90%86%E6%B7%B7%E5%90%88"><span class="toc-number">3.1.</span> <span class="toc-text">纹理混合</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E7%BA%B9%E7%90%86"><span class="toc-number">3.2.</span> <span class="toc-text">虚拟纹理</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E4%B8%96%E7%95%8C%E7%B2%BE%E5%BA%A6"><span class="toc-number">3.3.</span> <span class="toc-text">大世界精度</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%A4%A7%E6%B0%94%E6%95%A3%E5%B0%84"><span class="toc-number">4.</span> <span class="toc-text">大气散射</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%90%E5%B0%84%E4%BC%A0%E8%BE%93"><span class="toc-number">4.1.</span> <span class="toc-text">辐射传输</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%91%9E%E5%88%A9%E4%B8%8E%E7%B1%B3%E6%B0%8F"><span class="toc-number">4.2.</span> <span class="toc-text">瑞利与米氏</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E6%97%B6%E5%A4%A7%E6%B0%94%E7%AE%A1%E7%BA%BF"><span class="toc-number">4.3.</span> <span class="toc-text">实时大气管线</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BD%93%E7%A7%AF%E4%BA%91%E6%B8%B2%E6%9F%93"><span class="toc-number">5.</span> <span class="toc-text">体积云渲染</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%91%E5%B1%82%E5%BB%BA%E6%A8%A1"><span class="toc-number">5.1.</span> <span class="toc-text">云层建模</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%91%E5%B1%82%E5%85%89%E7%85%A7"><span class="toc-number">5.2.</span> <span class="toc-text">云层光照</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%89%E7%BA%BF%E6%AD%A5%E8%BF%9B"><span class="toc-number">5.3.</span> <span class="toc-text">光线步进</span></a></li></ol></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
-  const showKatex = () => {
-    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
-  }
 
-  if (!window.katex_js_css) {
-    window.katex_js_css = true
-    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
-    if (false) {
-      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
-    }
-  }
-
-  showKatex()
-})()</script><script>(() => {
-  const parseViewBox = viewBox => {
-    if (!viewBox) return null
-    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
-    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
-    return parts
-  }
-
-  const getSvgViewBox = svg => {
-    const attr = parseViewBox(svg.getAttribute('viewBox'))
-    if (attr) return attr
-
-    // Fallback: use bbox to build a viewBox
-    try {
-      const bbox = svg.getBBox()
-      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
-    } catch (e) {
-      // getBBox may fail on some edge cases; ignore
-    }
-
-    const w = Number(svg.getAttribute('width')) || 0
-    const h = Number(svg.getAttribute('height')) || 0
-    if (w > 0 && h > 0) return [0, 0, w, h]
-    return [0, 0, 100, 100]
-  }
-
-  const setSvgViewBox = (svg, vb) => {
-    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
-  }
-
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
-
-  const openSvgInNewTab = ({ source, initViewBox }) => {
-    const getClonedSvg = () => {
-      if (typeof source === 'string') {
-        const template = document.createElement('template')
-        template.innerHTML = source.trim()
-        const svg = template.content.querySelector('svg')
-        return svg ? svg.cloneNode(true) : null
-      }
-      if (source && typeof source.cloneNode === 'function') {
-        return source.cloneNode(true)
-      }
-      return null
-    }
-
-    const clone = getClonedSvg()
-    if (!clone) return
-    if (initViewBox && initViewBox.length === 4) {
-      clone.setAttribute('viewBox', initViewBox.join(' '))
-    }
-    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
-      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
-    }
-    // inject background to match current theme
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
-    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
-    if (!clone.style.background) clone.style.background = bg
-
-    const serializer = new XMLSerializer()
-    const svgSource = serializer.serializeToString(clone)
-    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
-      <style>
-        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
-        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
-      </style>
-      </head><body>${svgSource}</body></html>`
-    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank', 'noopener')
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
-  }
-
-  const attachMermaidViewerButton = wrap => {
-    let btn = wrap.querySelector('.mermaid-open-btn')
-    if (!btn) {
-      btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'mermaid-open-btn'
-      wrap.appendChild(btn)
-    }
-
-    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
-
-    if (!btn.__mermaidViewerBound) {
-      btn.addEventListener('click', e => {
-        e.preventDefault()
-        e.stopPropagation()
-        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
-        if (!svg) return
-        const initViewBox = wrap.__mermaidInitViewBox
-        if (typeof svg === 'string') {
-          openSvgInNewTab({ source: svg, initViewBox })
-          return
-        }
-        openSvgInNewTab({ source: svg, initViewBox })
-      })
-      btn.__mermaidViewerBound = true
-    }
-  }
-
-  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
-  const zoomAtPoint = (vb, factor, px, py) => {
-    const w = vb[2] * factor
-    const h = vb[3] * factor
-    const nx = px - (px - vb[0]) * factor
-    const ny = py - (py - vb[1]) * factor
-    return [nx, ny, w, h]
-  }
-
-  const initMermaidGestures = wrap => {
-    const svg = wrap.querySelector('svg')
-    if (!svg) return
-
-    // Ensure viewBox exists so gestures always work
-    const initVb = getSvgViewBox(svg)
-    wrap.__mermaidInitViewBox = initVb
-    wrap.__mermaidCurViewBox = initVb.slice()
-    setSvgViewBox(svg, initVb)
-
-    // Avoid binding multiple times on themeChange/pjax
-    if (wrap.__mermaidGestureBound) return
-    wrap.__mermaidGestureBound = true
-
-    // Helper: map client (viewport) coordinate -> viewBox coordinate
-    const clientToViewBox = (clientX, clientY) => {
-      const rect = svg.getBoundingClientRect()
-      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
-      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
-      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
-      return { x, y, rect, vb }
-    }
-
-    const state = {
-      pointers: new Map(),
-      startVb: null,
-      startDist: 0,
-      startCenter: null
-    }
-
-    const clampVb = vb => {
-      const init = wrap.__mermaidInitViewBox || vb
-      const minW = init[2] * 0.1
-      const maxW = init[2] * 10
-      const minH = init[3] * 0.1
-      const maxH = init[3] * 10
-      vb[2] = clamp(vb[2], minW, maxW)
-      vb[3] = clamp(vb[3], minH, maxH)
-      return vb
-    }
-
-    const setCurVb = vb => {
-      vb = clampVb(vb)
-      wrap.__mermaidCurViewBox = vb
-      setSvgViewBox(svg, vb)
-    }
-
-    const onPointerDown = e => {
-      // Allow only primary button for mouse
-      if (e.pointerType === 'mouse' && e.button !== 0) return
-      svg.setPointerCapture(e.pointerId)
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      if (state.pointers.size === 1) {
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      } else if (state.pointers.size === 2) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        state.startDist = Math.hypot(dx, dy)
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
-      }
-    }
-
-    const onPointerMove = e => {
-      if (!state.pointers.has(e.pointerId)) return
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      // Pan with 1 pointer
-      if (state.pointers.size === 1 && state.startVb) {
-        const p = [...state.pointers.values()][0]
-        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
-        // movementX/Y unreliable on touch, compute from stored last position
-        const last = wrap.__mermaidLastSinglePointer || p
-        const dxClient = p.x - last.x
-        const dyClient = p.y - last.y
-        wrap.__mermaidLastSinglePointer = p
-
-        const { rect } = clientToViewBox(p.x, p.y)
-        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        const dx = dxClient * (vb[2] / rect.width)
-        const dy = dyClient * (vb[3] / rect.height)
-        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
-        return
-      }
-
-      // Pinch zoom with 2 pointers
-      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        const dist = Math.hypot(dx, dy)
-        if (!dist) return
-        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
-
-        const cx = (pts[0].x + pts[1].x) / 2
-        const cy = (pts[0].y + pts[1].y) / 2
-        const centerClient = { x: cx, y: cy }
-
-        const pxy = clientToViewBox(centerClient.x, centerClient.y)
-        const cpx = pxy.x
-        const cpy = pxy.y
-
-        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
-        setCurVb(vb)
-      }
-    }
-
-    const onPointerUpOrCancel = e => {
-      state.pointers.delete(e.pointerId)
-      if (state.pointers.size === 0) {
-        state.startVb = null
-        state.startDist = 0
-        state.startCenter = null
-        wrap.__mermaidLastSinglePointer = null
-      } else if (state.pointers.size === 1) {
-        // reset single pointer baseline to avoid jump
-        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
-      }
-    }
-
-    // Wheel zoom (mouse/trackpad)
-    const onWheel = e => {
-      // ctrlKey on mac trackpad pinch; we treat both as zoom
-      e.preventDefault()
-      const delta = e.deltaY
-      const zoomFactor = delta > 0 ? 1.1 : 0.9
-      const { x, y } = clientToViewBox(e.clientX, e.clientY)
-      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
-    }
-
-    const onDblClick = () => {
-      const init = wrap.__mermaidInitViewBox
-      if (!init) return
-      wrap.__mermaidCurViewBox = init.slice()
-      setSvgViewBox(svg, init)
-    }
-
-    svg.addEventListener('pointerdown', onPointerDown)
-    svg.addEventListener('pointermove', onPointerMove)
-    svg.addEventListener('pointerup', onPointerUpOrCancel)
-    svg.addEventListener('pointercancel', onPointerUpOrCancel)
-    svg.addEventListener('wheel', onWheel, { passive: false })
-    svg.addEventListener('dblclick', onDblClick)
-  }
-
-  const runMermaid = ele => {
-    window.loadMermaid = true
-    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
-
-    ele.forEach((item, index) => {
-      const mermaidSrc = item.firstElementChild
-
-      // Clear old render (themeChange/pjax will rerun)
-      const oldSvg = item.querySelector('svg')
-      if (oldSvg) oldSvg.remove()
-      item.__mermaidGestureBound = false
-
-      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
-      if (!config.theme) {
-        config.theme = theme
-      }
-      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
-      const mermaidID = `mermaid-${index}`
-      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
-
-      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
-      const renderMermaid = svg => {
-        mermaidSrc.insertAdjacentHTML('afterend', svg)
-        if (false) initMermaidGestures(item)
-        item.__mermaidOriginalSvg = svg
-        if (false) attachMermaidViewerButton(item)
-      }
-
-
-      // mermaid v9 and v10 compatibility
-      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
-    })
-  }
-
-  const codeToMermaid = () => {
-    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
-    if (codeMermaidEle.length === 0) return
-
-    codeMermaidEle.forEach(ele => {
-      const preEle = document.createElement('pre')
-      preEle.className = 'mermaid-src'
-      preEle.hidden = true
-      preEle.textContent = ele.textContent
-      const newEle = document.createElement('div')
-      newEle.className = 'mermaid-wrap'
-      newEle.appendChild(preEle)
-      ele.parentNode.replaceWith(newEle)
-    })
-  }
-
-  const loadMermaid = () => {
-    if (true) codeToMermaid()
-    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
-    if ($mermaid.length === 0) return
-
-    const runMermaidFn = () => runMermaid($mermaid)
-    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
-    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
-  }
-
-  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
-  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
-})()</script><script>(() => {
-  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
-  const option = null
-
-  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
-
-  const createScriptElement = config => {
-    const ele = document.createElement('script')
-    Object.entries(config).forEach(([key, value]) => {
-      ele.setAttribute(key, value)
-    })
-    return ele
-  }
-
-  const loadGiscus = (el = document, key) => {
-    const mappingConfig = isShuoshuo
-      ? { 'data-mapping': 'specific', 'data-term': key }
-      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
-
-    const giscusConfig = {
-      src: 'https://giscus.app/client.js',
-      'data-repo': 'aCannedFish/giscus',
-      'data-repo-id': 'R_kgDOTFuj9Q',
-      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
-      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
-      'data-reactions-enabled': '1',
-      crossorigin: 'anonymous',
-      async: true,
-      ...option,
-      ...mappingConfig
-    }
-
-    const scriptElement = createScriptElement(giscusConfig)
-
-    el.querySelector('#giscus-wrap').appendChild(scriptElement)
-
-    if (isShuoshuo) {
-      window.shuoshuoComment.destroyGiscus = () => {
-        if (el.children.length) {
-          el.innerHTML = ''
-          el.classList.add('no-comment')
-        }
-      }
-    }
-  }
-
-  const changeGiscusTheme = theme => {
-    const iframe = document.querySelector('#giscus-wrap iframe')
-    if (iframe) {
-      const message = {
-        giscus: {
-          setConfig: {
-            theme: getGiscusTheme(theme)
-          }
-        }
-      }
-      iframe.contentWindow.postMessage(message, 'https://giscus.app')
-    }
-  }
-
-  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
-
-  if (isShuoshuo) {
-    'Giscus' === 'Giscus'
-      ? window.shuoshuoComment = { loadComment: loadGiscus }
-      : window.loadOtherComment = loadGiscus
-    return
-  }
-
-  if ('Giscus' === 'Giscus' || !false) {
-    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
-    else loadGiscus()
-  } else {
-    window.loadOtherComment = loadGiscus
-  }
-})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
-  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
-  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
-
-  window.pjax = new Pjax({
-    elements: 'a:not([target="_blank"])',
-    selectors: pjaxSelectors,
-    switches: navigationSwitches,
-    cacheBust: false,
-    analytics: false,
-    scrollRestoration: true,
-    // Route switches position new pages before their first painted frame.
-    scrollTo: false
-  })
-
-  const triggerPjaxFn = (val) => {
-    if (!val) return
-    Object.values(val).forEach(fn => {
-      try {
-        fn()
-      } catch (err) {
-        console.debug('Pjax callback failed:', err)
-      }
-    })
-  }
-
-  document.addEventListener('pjax:send', () => {
-    // removeEventListener
-    btf.removeGlobalFnEvent('pjaxSendOnce')
-    btf.removeGlobalFnEvent('themeChange')
-
-    // reset readmode
-    const $bodyClassList = document.body.classList
-    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
-
-    triggerPjaxFn(window.globalFn.pjaxSend)
-  })
-
-  document.addEventListener('pjax:complete', () => {
-    btf.removeGlobalFnEvent('pjaxCompleteOnce')
-    document.querySelectorAll('script[data-pjax]').forEach(item => {
-      const newScript = document.createElement('script')
-      const content = item.text || item.textContent || item.innerHTML || ""
-      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
-      newScript.appendChild(document.createTextNode(content))
-      item.parentNode.replaceChild(newScript, item)
-    })
-
-    triggerPjaxFn(window.globalFn.pjaxComplete)
-  })
-
-  document.addEventListener('pjax:error', e => {
-    if (e.request.status === 404) {
-      false
-        ? pjax.loadUrl('/404.html')
-        : window.location.href = e.request.responseURL
-    }
-  })
-})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
+      </div>
+
+      
+        <aside class="post-copyright" aria-label="版权信息">
+          <div>作者：aCannedFish</div>
+          <div>许可：<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></div>
+        </aside>
+      
+
+      
+        <nav class="post-nav" aria-label="同系列章节导航">
+          
+            <a href="/2026/12/18/GAMES104_05/" class="post-nav__card">
+              <span class="post-nav__label">← 上一篇</span>
+              <span class="post-nav__title">现代游戏引擎-05：光照材质与着色器</span>
+            </a>
+          
+
+          
+            <a href="/2026/12/18/GAMES104_07/" class="post-nav__card post-nav__card--next">
+              <span class="post-nav__label">下一篇 →</span>
+              <span class="post-nav__title">现代游戏引擎-07：渲染管线与后处理</span>
+            </a>
+          
+        </nav>
+      
+
+      
+<section class="giscus-section" aria-label="评论区">
+  <h2 class="giscus-section__title">COMMENTS</h2>
+  <div
+    id="giscus-container"
+    data-giscus="true"
+    data-repo="aCannedFish/giscus"
+    data-repo-id="R_kgDOTFuj9Q"
+    data-category-id="DIC_kwDOTFuj9c4C_64q"
+    data-mapping="pathname"
+    data-reactions-enabled="1"
+    data-light-theme="light"
+    data-dark-theme="dark"
+    data-lang="zh-CN"
+  ></div>
+</section>
+
+
+    </div>
+
+    
+      <aside class="post-toc" id="desktop-toc" aria-label="文章目录">
+        <p class="post-toc__label">目录</p>
+        <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%87%AA%E7%84%B6%E6%8C%91%E6%88%98">自然挑战</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%B0%E5%BD%A2%E7%BD%91%E6%A0%BC">地形网格</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%AB%98%E5%BA%A6%E5%9C%BA%E8%A1%A8%E7%A4%BA">高度场表示</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%87%AA%E9%80%82%E5%BA%94%E7%BB%86%E5%88%86">自适应细分</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%A1%AC%E4%BB%B6%E7%BB%86%E5%88%86">硬件细分</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%9D%9E%E9%AB%98%E5%BA%A6%E5%9C%BA%E5%9C%B0%E5%BD%A2">非高度场地形</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%9C%B0%E5%BD%A2%E6%9D%90%E8%B4%A8">地形材质</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BA%B9%E7%90%86%E6%B7%B7%E5%90%88">纹理混合</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E7%BA%B9%E7%90%86">虚拟纹理</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%A7%E4%B8%96%E7%95%8C%E7%B2%BE%E5%BA%A6">大世界精度</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%A4%A7%E6%B0%94%E6%95%A3%E5%B0%84">大气散射</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BE%90%E5%B0%84%E4%BC%A0%E8%BE%93">辐射传输</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%91%9E%E5%88%A9%E4%B8%8E%E7%B1%B3%E6%B0%8F">瑞利与米氏</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9E%E6%97%B6%E5%A4%A7%E6%B0%94%E7%AE%A1%E7%BA%BF">实时大气管线</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BD%93%E7%A7%AF%E4%BA%91%E6%B8%B2%E6%9F%93">体积云渲染</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%91%E5%B1%82%E5%BB%BA%E6%A8%A1">云层建模</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%91%E5%B1%82%E5%85%89%E7%85%A7">云层光照</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%89%E7%BA%BF%E6%AD%A5%E8%BF%9B">光线步进</a></li></ul>
+      </aside>
+    
+  </div>
+</article>
+
+    </div>
+  </main>
+
+  
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <span>© 2026 aCannedFish</span>
+    <div class="site-footer__links">
+      
+        <a href="https://github.com/aCannedFish" class="site-footer__link" target="_blank" rel="noopener noreferrer">GITHUB ↗</a>
+      
+      
+        <a href="mailto:yuguanting@sjtu.edu.cn" class="site-footer__link">EMAIL</a>
+      
+      <button type="button" class="site-footer__link" id="back-to-top">TOP ↑</button>
+    </div>
+  </div>
+</footer>
+
+
+  <div id="flat-lightbox" class="flat-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" aria-hidden="true">
+    <button type="button" class="flat-lightbox__close" id="flat-lightbox-close" aria-label="关闭图片预览">ESC ×</button>
+    <img id="flat-lightbox-img" class="flat-lightbox__img" alt="">
+    <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=e8aa5106581a"></script>
+</body>
+</html>

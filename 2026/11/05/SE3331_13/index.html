@@ -1,263 +1,330 @@
-<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>计算机系统工程-13：IP 路由与转发 | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="下一跳 上一节提到，单段链路只能把帧送到同一跳上的邻居设备。当主机要把一个 IP 包发给远处的服务器时，它并不知道沿途每一段链路怎么走，只需先把它交给一台能够继续往外转发的路由器——对这个数据包来说，这台路由器就是主机的下一跳（next hop）。随后沿途的每一台路由器都会查询各自的转发表，根据包里的目的 IP 地址决定下一跳和出接口。只有沿途各台设备各自做出的下一跳决定前后衔接且不绕回原地，数据">
-<meta property="og:type" content="article">
-<meta property="og:title" content="计算机系统工程-13：IP 路由与转发">
-<meta property="og:url" content="https://acannedfish.github.io/2026/11/05/SE3331_13/index.html">
-<meta property="og:site_name" content="aCannedFish&#39;s Home">
-<meta property="og:description" content="下一跳 上一节提到，单段链路只能把帧送到同一跳上的邻居设备。当主机要把一个 IP 包发给远处的服务器时，它并不知道沿途每一段链路怎么走，只需先把它交给一台能够继续往外转发的路由器——对这个数据包来说，这台路由器就是主机的下一跳（next hop）。随后沿途的每一台路由器都会查询各自的转发表，根据包里的目的 IP 地址决定下一跳和出接口。只有沿途各台设备各自做出的下一跳决定前后衔接且不绕回原地，数据">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:image" content="https://acannedfish.github.io/img/background13.png">
-<meta property="article:published_time" content="2026-11-05T06:01:00.000Z">
-<meta property="article:modified_time" content="2026-12-09T08:06:09.825Z">
-<meta property="article:author" content="aCannedFish">
-<meta property="article:tag" content="计算机网络">
-<meta property="article:tag" content="IP">
-<meta property="article:tag" content="路由协议">
-<meta property="article:tag" content="BGP">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://acannedfish.github.io/img/background13.png"><script type="application/ld+json">{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "计算机系统工程-13：IP 路由与转发",
-  "url": "https://acannedfish.github.io/2026/11/05/SE3331_13/",
-  "image": "https://acannedfish.github.io/img/background13.png",
-  "datePublished": "2026-11-05T06:01:00.000Z",
-  "dateModified": "2026-12-09T08:06:09.825Z",
-  "author": [
-    {
-      "@type": "Person",
-      "name": "aCannedFish",
-      "url": "https://aCannedFish.github.io"
-    }
-  ]
-}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/11/05/SE3331_13/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
-    (() => {
-      
-    const saveToLocal = {
-      set: (key, value, ttl) => {
-        if (!ttl) return
-        const expiry = Date.now() + ttl * 86400000
-        localStorage.setItem(key, JSON.stringify({ value, expiry }))
-      },
-      get: key => {
-        const itemStr = localStorage.getItem(key)
-        if (!itemStr) return undefined
-        const { value, expiry } = JSON.parse(itemStr)
-        if (Date.now() > expiry) {
-          localStorage.removeItem(key)
-          return undefined
-        }
-        return value
-      }
-    }
-
-    window.btf = {
-      saveToLocal,
-      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
-        const script = document.createElement('script')
-        script.src = url
-        script.async = true
-        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
-        script.onload = script.onreadystatechange = () => {
-          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
-        }
-        script.onerror = reject
-        document.head.appendChild(script)
-      }),
-      getCSS: (url, id) => new Promise((resolve, reject) => {
-        const link = document.createElement('link')
-        link.rel = 'stylesheet'
-        link.href = url
-        if (id) link.id = id
-        link.onload = link.onreadystatechange = () => {
-          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
-        }
-        link.onerror = reject
-        document.head.appendChild(link)
-      }),
-      addGlobalFn: (key, fn, name = false, parent = window) => {
-        if (!true && key.startsWith('pjax')) return
-        const globalFn = parent.globalFn || {}
-        globalFn[key] = globalFn[key] || {}
-        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
-        parent.globalFn = globalFn
-      }
-    }
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   
+  <title>计算机系统工程-13：IP 路由与转发 | aCannedFish&#39;s Home</title>
+  <link rel="icon" href="/img/favicon.png">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="description" content="aCannedFish&#39;s Home">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mf-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var next = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = next;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+  <link rel="stylesheet" href="/lib/katex/katex.min.css">
+  <style data-katex-display>
+    .katex .katex-mathml { display: none !important; }
+    .katex { display: inline !important; }
+    .katex-display > .katex { display: block !important; }
+  </style>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/base.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/layout.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/prose.css?v=e8aa5106581a">
+<meta name="generator" content="Hexo 7.3.0"></head>
+<body>
+  <div id="route-progress" aria-hidden="true"></div>
+  <div id="read-progress" aria-hidden="true"></div>
+
+  
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a href="/" class="site-brand" aria-label="返回主页">
+      <span>aCannedFish</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
       
-      const activateDarkMode = () => {
-        document.documentElement.setAttribute('data-theme', 'dark')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
-        }
-      }
-      const activateLightMode = () => {
-        document.documentElement.setAttribute('data-theme', 'light')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
-        }
-      }
-
-      btf.activateDarkMode = activateDarkMode
-      btf.activateLightMode = activateLightMode
-
-      const theme = saveToLocal.get('theme')
-    
-          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
         
+        
+        <a href="/" class="site-nav__link" data-nav-path="/">主页</a>
       
-      const asideStatus = saveToLocal.get('aside-status')
-      if (asideStatus !== undefined) {
-        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
-      }
+        
+        
+        <a href="/notes/" class="site-nav__link is-active" data-nav-path="/notes/" aria-current="page">笔记</a>
+      
+        
+        
+        <a href="/blogs/" class="site-nav__link" data-nav-path="/blogs/">博客</a>
+      
+        
+        
+        <a href="/about/" class="site-nav__link" data-nav-path="/about/">关于</a>
+      
+        
+        
+        <a href="/friends/" class="site-nav__link" data-nav-path="/friends/">友链</a>
+      
+        
+        
+        <a href="/search/" class="site-nav__link" data-nav-path="/search/">搜索</a>
+      
+    </nav>
+
+    <div class="site-actions">
+      <a href="/search/" class="icon-btn" aria-label="搜索 (快捷键 /)" title="搜索 (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span class="search-shortcut__kbd" aria-hidden="true">/</span>
+      </a>
+
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题" title="切换深浅色">
+        <span class="theme-toggle__moon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </span>
+        <span class="theme-toggle__sun" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"></line>
+            <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"></line>
+            <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"></line>
+            <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"></line>
+          </svg>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="mobile-drawer" id="mobile-drawer" aria-label="移动端导航" aria-hidden="true">
+  <ul class="mobile-drawer__list">
     
       
-    const detectApple = () => {
-      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
-        document.documentElement.classList.add('apple')
-      }
-    }
-    detectApple()
+      
+      <li>
+        <a href="/" class="mobile-drawer__link" data-nav-path="/">
+          <span>主页</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/notes/" class="mobile-drawer__link is-active" data-nav-path="/notes/" aria-current="page">
+          <span>笔记</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/blogs/" class="mobile-drawer__link" data-nav-path="/blogs/">
+          <span>博客</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/about/" class="mobile-drawer__link" data-nav-path="/about/">
+          <span>关于</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/friends/" class="mobile-drawer__link" data-nav-path="/friends/">
+          <span>友链</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/search/" class="mobile-drawer__link" data-nav-path="/search/">
+          <span>搜索</span>
+        </a>
+      </li>
+    
+  </ul>
+</nav>
+
+
   
-    })()
-  </script><script>const GLOBAL_CONFIG = {
-  root: '/',
-  algolia: undefined,
-  localSearch: undefined,
-  translate: undefined,
-  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
-  copy: {
-    success: '复制成功',
-    error: '复制失败',
-    noSupport: '浏览器不支持'
-  },
-  relativeDate: {
-    homepage: false,
-    post: false
-  },
-  runtime: '',
-  dateSuffix: {
-    just: '刚刚',
-    min: '分钟前',
-    hour: '小时前',
-    day: '天前',
-    month: '个月前'
-  },
-  copyright: undefined,
-  lightbox: 'null',
-  Snackbar: undefined,
-  infinitegrid: {
-    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
-    buttonText: '加载更多'
-  },
-  isPhotoFigcaption: false,
-  islazyloadPlugin: false,
-  isAnchor: false,
-  percent: {
-    toc: true,
-    rightside: false,
-  },
-  autoDarkmode: false
-}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
-  title: '计算机系统工程-13：IP 路由与转发',
-  isHighlightShrink: false,
-  isToc: true,
-  pageType: 'post'
-}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
-<style data-katex-display>
-/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
-#article-container .katex .katex-mathml {
-  display: none !important;
-}
+  <main id="main-content" class="site-main" data-nav-active="/notes/" data-page-kind="post">
+    <div class="container">
+      
 
-/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
-#article-container .katex {
-  display: inline !important;
-}
+<article class="post-shell" data-has-toc="true" data-has-mermaid="false" data-mermaid-cdn="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs">
+  <header class="post-header">
+    <h1 class="post-header__title">计算机系统工程-13：IP 路由与转发</h1>
+    <div class="post-header__meta">
+      
+        <a href="/notes/" class="label-tag" title="计算机系统工程">SE3331</a>
+      
+      <span>发布 <time datetime="2026-11-05T06:01:00.000Z">2026-11-05</time></span>
+      
+        <span>更新 <time datetime="2026-12-26T10:36:23.343Z">2026-12-26</time></span>
+      
+      <span>约 50 分钟</span>
+    </div>
+  </header>
 
-#article-container .katex-display > .katex {
-  display: block !important;
-}
-</style>
-</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;计算机系统工程-13：IP 路由与转发&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">计算机系统工程-13：IP 路由与转发</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-11-05T06:01:00.000Z" title="发表于 2026-11-05 14:01:00">2026-11-05</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-09T08:06:09.825Z" title="更新于 2026-12-09 16:06:09">2026-12-09</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E8%AE%A1%E7%AE%97%E6%9C%BA%E7%B3%BB%E7%BB%9F%E5%B7%A5%E7%A8%8B/">计算机系统工程</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><h2 id="下一跳">下一跳</h2>
+  
+    <div class="mobile-toc-sentinel" aria-hidden="true"></div>
+    <div class="mobile-toc-dock" id="mobile-toc-dock">
+      <details class="mobile-toc" id="mobile-toc">
+        <summary class="mobile-toc__summary" aria-expanded="false">
+          <span class="mobile-toc__meta">
+            <span class="mobile-toc__badge">目录</span>
+            <span class="mobile-toc__current" id="mobile-toc-current"></span>
+          </span>
+          <span class="mobile-toc__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="mobile-toc__body">
+          <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%8B%E4%B8%80%E8%B7%B3">下一跳</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E7%8A%B6%E6%80%81%E8%B7%AF%E7%94%B1">链路状态路由</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E7%9F%AD%E8%B7%AF%E5%BE%84">最短路径</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B7%9D%E7%A6%BB%E5%90%91%E9%87%8F%E8%B7%AF%E7%94%B1">距离向量路由</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%90%E8%BD%AE%E6%9B%B4%E6%96%B0">逐轮更新</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AE%A1%E6%95%B0%E5%88%B0%E6%97%A0%E7%A9%B7">计数到无穷</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%A4%E6%8D%A2%E5%BC%80%E9%94%80">交换开销</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%88%86%E5%B1%82%E8%B7%AF%E7%94%B1">分层路由</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8C%BA%E5%9F%9F%E4%B8%8E%E5%89%8D%E7%BC%80">区域与前缀</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84%E5%90%91%E9%87%8F">路径向量</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#BGP-%E7%AD%96%E7%95%A5">BGP 策略</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#IP-%E5%8C%85%E8%BD%AC%E5%8F%91">IP 包转发</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%94%B6%E5%8C%85%E4%B8%8E%E5%8F%91%E5%8C%85">收包与发包</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AF%E4%BB%B6%E8%BD%AC%E5%8F%91">软件转发</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%A5%E5%A4%AA%E7%BD%91%E4%B8%8E-ARP">以太网与 ARP</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%B1%E4%BA%AB%E4%BB%8B%E8%B4%A8">共享介质</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9C%B0%E5%9D%80%E8%A7%A3%E6%9E%90">地址解析</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#NAT">NAT</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E6%AC%A1%E7%BD%91%E9%A1%B5%E8%AF%B7%E6%B1%82">一次网页请求</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ARP-%E6%AC%BA%E9%AA%97">ARP 欺骗</a></li></ul>
+        </div>
+      </details>
+    </div>
+  
+
+  <div class="post-layout">
+    <div class="post-main">
+      <div class="prose" id="article-body">
+        <h2 id="下一跳">下一跳</h2>
 <p>上一节提到，单段链路只能把帧送到同一跳上的邻居设备。当主机要把一个 IP 包发给远处的服务器时，它并不知道沿途每一段链路怎么走，只需先把它交给一台能够继续往外转发的路由器——对这个数据包来说，这台路由器就是主机的下一跳（next hop）。随后沿途的每一台路由器都会查询各自的转发表，根据包里的目的 IP 地址决定下一跳和出接口。只有沿途各台设备各自做出的下一跳决定前后衔接且不绕回原地，数据包才能最终抵达目标服务器。</p>
-<p>路由器里的这些转发表是怎么建立起来的？对于出口固定、拓扑简单的小型网络，管理员可以手工配置静态路由；一旦网络中路由器与链路增多，人工维护不仅繁琐，在链路故障时也难以及时切换，此时路由器需要运行动态路由协议，自动发现邻居、交换网络可达信息，并计算到各个目的地的最优路径。许多域内路由协议会周期性发送 HELLO 报文来发现直连邻居并确认它们仍然存活；在此基础上，路由器向周边通告自己能到达哪些目的地以及相应的代价，当某条链路中断或代价改变时再触发重新选路。在系统划分上，运行路由协议以计算和更新路径属于控制平面，而对每个经过的数据包查表并转发则属于数据平面。</p>
+<p>路由器里的这些转发表是怎么建立起来的？对于出口固定、拓扑简单的小型网络，管理员可以手工配置静态路由；一旦网络中路由器与链路增多，人工维护不仅繁琐，在链路故障时也难以及时切换，此时路由器需要运行分布式动态路由协议。如图中三幅状态演进所示，分布式路由通常分为三个步骤：先通过 HELLO 协议发现直连邻居（左图，蓝色节点亮起与相邻红节点的连边）；再通过互相交换通告了解全网可达的其他节点和链路（中图，全图边变成已知）；最后在本地计算到各目的地的最小代价路径（右图，加粗的边组成最短路径树）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165932010.png" alt="分布式路由发现邻居、交换通告与计算最优路径三步"></p>
+<p>当某条链路中断或代价改变时，上述过程会再次触发重新选路。在系统划分上，运行路由协议计算并写入（<code>write</code>）路由表属于控制平面，而处于性能关键路径上、对每个经过的数据包读取（<code>read</code>）路由表并执行转发则属于数据平面：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183457070.png" alt="控制平面与数据平面围绕路由表的分工"></p>
 <p>分析路由算法时，通常会把网络抽象成一张带权图：把路由器画成节点，把直连链路画成边，边上的数值代表链路代价（cost）。代价可以按跳数、带宽倒数、延迟或管理员指定的度量来设定，一条路径的总代价等于沿途各条边的代价之和。以下图包含 A 至 F 六台路由器的拓扑为例，从 A 直连到 B 的链路代价为 7，而经由 D 转发到 B 的路径 A → D → B 总代价只有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>1</mn><mo>=</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">2+1=3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span>。因此，当 A 要把数据包发往 B 时，走代价最小的路径意味着第一跳应该交给 D，而不是直接从连向 B 的接口发出。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150319452.png" alt="六台路由器和各条直连链路的代价"></p>
 <h2 id="链路状态路由">链路状态路由</h2>
 <p>要让每台路由器都能独立算出最优路径，第一种思路是链路状态路由（link-state routing）：让区域内的每一台路由器都先拼出同一张完整的全网拓扑图，再各自在本地计算最短路径。以节点 A 为例，它通过邻居发现测得自己与 B、D、F 直连及对应代价后，会生成一份链路状态通告，列出 <code>(B,7)、(D,2)、(F,1)</code> 并发给所有邻居。邻居收到一份新的通告后，会把它原封不动地继续转发到其他直连链路。为了避免通告在有环的拓扑里无限兜圈，路由器会用发起者编号和通告递增序号标记每一份通告：一旦发现收到的是已经处理过的旧版本或重复副本，就不再转发，并且转发时也会跳过刚刚送来这份通告的入接口。这种把本地信息可靠扩散到全区域的过程称为泛洪（flooding）。</p>
-<p>与此同时，B、D、F 等所有其他节点也会各自泛洪自己直连的链路信息。只要整个区域仍处于连通状态，任何一条链路发生故障或恢复的消息都能沿着其他边传遍所有路由器。每台路由器收集齐各节点发布的最新通告后，就能在本地拼出整张带权图，然后以自己为起点运行 Dijkstra 最短路径算法得出转发表。实际网络中常用的 OSPF（开放式最短路径优先）和 IS-IS 都采用了链路状态路由的思路。</p>
+<p>与此同时，B、D、F 等所有其他节点也会各自泛洪自己直连的链路信息。下面三幅图追踪了节点 A 发出的通告 <code>[(B,7),(D,2),(F,1)]</code>（紫色圆点）在全网泛洪的过程：第一步，A 将通告发给直连邻居 B、D、F；第二步，B、D、F 各自向其他出边转发且不发回原路；第三步，通告抵达 C 和 E，各节点记录已转发过的通告避免重复泛洪。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183502401.png" alt="节点 A 的链路状态通告向全网泛洪的三步过程"></p>
+<p>只要整个区域仍处于连通状态，任何一条链路发生故障或恢复的消息都能沿着其他边传遍所有路由器。每台路由器收集齐各节点发布的最新通告后，就能在本地拼出整张带权图，然后以自己为起点运行 Dijkstra 最短路径算法得出转发表。实际网络中常用的 OSPF（开放式最短路径优先）和 IS-IS 都采用了链路状态路由的思路。</p>
 <h3 id="最短路径">最短路径</h3>
-<p>在得到完整带权图后，节点 A 运行 Dijkstra 算法的过程可以按轮次推进：先记下 A 到自己的距离为 0，到其余所有节点的初始距离为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span>（表示暂未找到可达路径）。每一轮都从尚未最终确定的节点集合中，选出当前已知距离最小的一个节点，记为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span>；由于图中所有链路代价均非负，任何尚未探索的迂回路线都不可能再把到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 的距离压得更低，因此 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 的最短距离在此时即可最终确定。接着检查 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 的每一个邻居 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span>，尝试用“到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 的已知最短距离加上边 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>u</mi><mo separator="true">,</mo><mi>v</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(u,v)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal">u</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="mclose">)</span></span></span></span> 的代价”去松弛（改进）到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span> 的当前距离。</p>
-<p>下表沿用前面六台路由器的拓扑，记录了从 A 出发每一轮确定一个节点后，A 到各节点当前已知的最小代价：</p>
+<p>在得到完整带权图后，节点按如下 Dijkstra 伪代码在本地计算到其余所有节点的最短路径与第一跳。集合 <code>W</code> 记录尚未最终确定最短距离的节点，<code>cost_table</code> 保存当前已知最小代价，<code>routing_table</code> 保存对应的第一跳路由：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br></pre></td><td class="code"><pre><span class="line">W ← all nodes in the network</span><br><span class="line">routing_table[self] ← Self</span><br><span class="line">cost_table[self] ← 0</span><br><span class="line">For every other node x:</span><br><span class="line">    routing_table[x] ← ?</span><br><span class="line">    cost_table[x] ← infinity</span><br><span class="line"></span><br><span class="line">While W is not empty:</span><br><span class="line">    1. u ← the node in W with minimum cost_table[u] so far</span><br><span class="line">    2. Remove u from W</span><br><span class="line">    3. For every neighbor v of u:</span><br><span class="line">           d ← cost_table[u] + cost(u, v)</span><br><span class="line">           if d &lt; cost_table[v]:</span><br><span class="line">               cost_table[v] ← d</span><br><span class="line">               routing_table[v] ← routing_table[u]</span><br></pre></td></tr></table></figure>
+<p>算法在每一轮从 <code>W</code> 中选出当前已知距离最小的节点 <code>u</code> 并移出集合；由于所有链路代价均非负，任何尚未探索的迂回路线都不可能让到 <code>u</code> 的距离更小，因此 <code>u</code> 的最短距离已经确定。随后尝试用 <code>cost_table[u] + cost(u, v)</code> 松弛 <code>u</code> 的邻居 <code>v</code>，一旦找到更优路径，就把 <code>v</code> 的第一跳同步改为去往 <code>u</code> 的第一跳 <code>routing_table[u]</code>。注意初始化时，直连邻居的第一跳设为 <code>A-邻居</code>（例如 <code>A-B</code>、<code>A-D</code>、<code>A-F</code>），非直连节点为 <code>?</code> 且代价为 <code>∞</code>。</p>
+<p>下图按四个关键里程碑在拓扑图上高亮展示了 Dijkstra 松弛过程（黑色粗边为已确定的最短路径树，紫红色边为当前检查并触发更新的边）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183503042.png" alt="Dijkstra 算法在六节点图上的四步关键松弛过程"></p>
+<p>下表沿用前面六台路由器的拓扑，完整记录了从 A 出发每一步取出 <code>u</code> 之后，剩余集合 <code>W</code> 以及各节点的 <code>(第一跳, 最小代价)</code> 状态：</p>
 <table>
 <thead>
 <tr>
-<th>本轮处理的节点</th>
-<th style="text-align:right">B</th>
-<th style="text-align:right">C</th>
-<th style="text-align:right">D</th>
-<th style="text-align:right">E</th>
-<th style="text-align:right">F</th>
-<th>发生了什么</th>
+<th>取出节点 u</th>
+<th>剩余集合 W</th>
+<th>B</th>
+<th>C</th>
+<th>D</th>
+<th>E</th>
+<th>F</th>
+<th>关键更新</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>A</td>
-<td style="text-align:right">7</td>
-<td style="text-align:right"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></td>
-<td style="text-align:right">2</td>
-<td style="text-align:right"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></td>
-<td style="text-align:right">1</td>
-<td>先登记与 A 直连的三条边</td>
+<td>初始</td>
+<td>{B, C, D, E, F}</td>
+<td>(A-B, 7)</td>
+<td>(?, ∞)</td>
+<td>(A-D, 2)</td>
+<td>(?, ∞)</td>
+<td>(A-F, 1)</td>
+<td>登记 A 的三条直连边</td>
 </tr>
 <tr>
-<td>F</td>
-<td style="text-align:right">7</td>
-<td style="text-align:right"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">∞</mi></mrow><annotation encoding="application/x-tex">\infty</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord">∞</span></span></span></span></td>
-<td style="text-align:right">2</td>
-<td style="text-align:right">6</td>
-<td style="text-align:right">1</td>
-<td>经 F 到 E 的代价为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>5</mn><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">1+5=6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span></td>
+<td>F (1)</td>
+<td>{B, C, D, E}</td>
+<td>(A-B, 7)</td>
+<td>(?, ∞)</td>
+<td>(A-D, 2)</td>
+<td>(A-F, 6)</td>
+<td>(A-F, 1)</td>
+<td>经 F 到 D 为 5 不如 2；经 F 到 E 为 1+5=6</td>
 </tr>
 <tr>
-<td>D</td>
-<td style="text-align:right">3</td>
-<td style="text-align:right">7</td>
-<td style="text-align:right">2</td>
-<td style="text-align:right">5</td>
-<td style="text-align:right">1</td>
-<td>经 D 到 B、C、E 的代价分别为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">2+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">2+5</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">5</span></span></span></span>、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>3</mn></mrow><annotation encoding="application/x-tex">2+3</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span></span></span></span></td>
+<td>D (2)</td>
+<td>{B, C, E}</td>
+<td>(A-D, 3)</td>
+<td>(A-D, 7)</td>
+<td>(A-D, 2)</td>
+<td>(A-D, 5)</td>
+<td>(A-F, 1)</td>
+<td>经 D 更新 B=3、C=7、E=5；F 已移出</td>
 </tr>
 <tr>
-<td>B</td>
-<td style="text-align:right">3</td>
-<td style="text-align:right">6</td>
-<td style="text-align:right">2</td>
-<td style="text-align:right">5</td>
-<td style="text-align:right">1</td>
-<td>经 B 到 C 的代价为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>3</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">3+3=6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span></td>
+<td>B (3)</td>
+<td>{C, E}</td>
+<td>(A-D, 3)</td>
+<td>(A-D, 6)</td>
+<td>(A-D, 2)</td>
+<td>(A-D, 5)</td>
+<td>(A-F, 1)</td>
+<td>经 B 到 C 为 3+3=6，第一跳仍沿用 A-D</td>
 </tr>
 <tr>
-<td>E、C</td>
-<td style="text-align:right">3</td>
-<td style="text-align:right">6</td>
-<td style="text-align:right">2</td>
-<td style="text-align:right">5</td>
-<td style="text-align:right">1</td>
-<td>依次检查 E、C，已有距离都无需更新</td>
+<td>E (5)</td>
+<td>{C}</td>
+<td>(A-D, 3)</td>
+<td>(A-D, 6)</td>
+<td>(A-D, 2)</td>
+<td>(A-D, 5)</td>
+<td>(A-F, 1)</td>
+<td>无更短路径</td>
+</tr>
+<tr>
+<td>C (6)</td>
+<td>∅</td>
+<td>(A-D, 3)</td>
+<td>(A-D, 6)</td>
+<td>(A-D, 2)</td>
+<td>(A-D, 5)</td>
+<td>(A-F, 1)</td>
+<td>算法结束</td>
 </tr>
 </tbody>
 </table>
-<p>算出了最短距离，填写入转发表的并不是整条路径，而是对应第一跳应当从哪个接口发出去。当 A 刚从直连邻居开始扩展时，到该邻居的第一跳就是这个邻居自己；随后如果某个节点是通过已知节点 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 松弛更新的，那么去往该节点的第一跳就沿用去往 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>u</mi></mrow><annotation encoding="application/x-tex">u</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">u</span></span></span></span> 的第一跳。以 C 为例，它的最终最短路径是 A → D → B → C，总代价为 6：A 只需在转发表中记下“去往 C 的下一跳是 D”；当 D 收到这个数据包后，D 自己的转发表会指示下一跳是 B，最后由 B 直接交给 C。按此规则，A 发往 B、C、D、E 的数据包第一跳都交给 D，只有发往 F 的数据包直接交给 F。</p>
+<p>注意第 4 步处理 B 时，A 到 C 的代价从 7 更新为 6，第一跳字段依然显示 <code>A-D</code>，但实际转发路径已从 A → D → C 变成了 A → D → B → C。算出了最短距离后，填写入转发表的并不是整条路径，而是第一跳接口：当 A 发往 B、C、D、E 时第一跳都交给 D（由 D 继续接力转发），只有发往 F 时直接交给 F。</p>
 <h2 id="距离向量路由">距离向量路由</h2>
 <p>与链路状态路由把全网拓扑发给每个人不同，距离向量路由（distance-vector routing）不需要每台路由器了解全局地图，只要求它与直连邻居交换信息。每台路由器各自维护一张“目的地 → 当前估计最小距离”的清单，这张清单就是它的距离向量。刚开始时，路由器只知道到自己的代价为 0；发现直连邻居后，便记录下到各直连邻居的代价。每当从邻居处收到对方发来的距离向量时，路由器就结合自己到该邻居的直连代价重新评估到各目的地的开销，如果自己的距离向量因此发生变化，再把更新后的向量通告给直连邻居。</p>
 <p>设 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>D</mi><mi>X</mi></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">D_X(y)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.07847em;">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mclose">)</span></span></span></span> 为路由器 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi></mrow><annotation encoding="application/x-tex">X</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span></span></span></span> 当前估计的到目的地 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span> 的最小代价，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>c</mi><mo stretchy="false">(</mo><mi>X</mi><mo separator="true">,</mo><mi>v</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">c(X,v)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">c</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="mclose">)</span></span></span></span> 为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi></mrow><annotation encoding="application/x-tex">X</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span></span></span></span> 到直连邻居 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span> 的链路代价。经由邻居 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span> 前往 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span> 的候选总代价，等于从 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi></mrow><annotation encoding="application/x-tex">X</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span></span></span></span> 走到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span> 的代价加上 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span> 通告的从 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>v</mi></mrow><annotation encoding="application/x-tex">v</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span></span></span></span> 到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>y</mi></mrow><annotation encoding="application/x-tex">y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.625em;vertical-align:-0.1944em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span></span></span></span> 的剩余代价；遍历 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi></mrow><annotation encoding="application/x-tex">X</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span></span></span></span> 的所有邻居取最小值，就得到了经典的 Bellman–Ford 更新方程：</p>
 <p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><msub><mi>D</mi><mi>X</mi></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo><mo>=</mo><munder><mrow><mi>min</mi><mo>⁡</mo></mrow><mrow><mi>v</mi><mtext> </mtext><mo>∈</mo><mtext> </mtext><mrow><mi mathvariant="normal">N</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">g</mi><mi mathvariant="normal">h</mi><mi mathvariant="normal">b</mi><mi mathvariant="normal">o</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">s</mi></mrow><mo stretchy="false">(</mo><mi>X</mi><mo stretchy="false">)</mo></mrow></munder><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">(</mo><mi>c</mi><mo stretchy="false">(</mo><mi>X</mi><mo separator="true">,</mo><mi>v</mi><mo stretchy="false">)</mo><mo>+</mo><msub><mi>D</mi><mi>v</mi></msub><mo stretchy="false">(</mo><mi>y</mi><mo stretchy="false">)</mo><mo fence="true" stretchy="true" minsize="1.2em" maxsize="1.2em">)</mo><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">D_X(y)=\min_{v\,\in\,\mathrm{Neighbors}(X)}\bigl(c(X,v)+D_v(y)\bigr).
 </annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3283em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.07847em;">X</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1.816em;vertical-align:-0.966em;"></span><span class="mop op-limits"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.6679em;"><span style="top:-2.309em;margin-left:0em;"><span class="pstrut" style="height:3em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">v</span><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mrel mtight">∈</span><span class="mspace mtight" style="margin-right:0.1952em;"></span><span class="mord mtight"><span class="mord mathrm mtight">Neighbors</span></span><span class="mopen mtight">(</span><span class="mord mathnormal mtight" style="margin-right:0.07847em;">X</span><span class="mclose mtight">)</span></span></span></span><span style="top:-3em;"><span class="pstrut" style="height:3em;"></span><span><span class="mop">min</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.966em;"><span></span></span></span></span></span><span class="mopen"><span class="delimsizing size1">(</span></span><span class="mord mathnormal">c</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03588em;">v</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.2em;vertical-align:-0.35em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.02778em;">D</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.1514em;"><span style="top:-2.55em;margin-left:-0.0278em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mathnormal mtight" style="margin-right:0.03588em;">v</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03588em;">y</span><span class="mclose">)</span><span class="mclose"><span class="delimsizing size1">)</span></span><span class="mord">.</span></span></span></span></span></p>
-<p>在工程实现中，路由器还必须记住当前选中的路径是由哪一个邻居提供的。一旦有另一个邻居给出了严格更小的候选代价，就可以切换到新邻居；更重要的是，如果当前正在依赖的那个邻居发来通告称它自己的代价上升了或者撤销了该路由，路由器必须即使在所有候选方案都比原先更贵的情况下，也立刻采用最新的信息重新计算，而不能死守已经失效的旧最小值。</p>
+<p>在工程实现中，距离向量的初始通告只包含 <code>[(self, 0)]</code>，且节点 X 的通告只发给直连邻居（邻居不会原样转发 X 的通告，而是发回自己的向量）。当节点 X 收到邻居 Y 发来的通告列表 <code>adv = [(dst, cost), ...]</code> 时，按下面两支逻辑逐项整合：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br></pre></td><td class="code"><pre><span class="line">procedure DV_INTEGRATE(neighbor Y, adv):</span><br><span class="line">    For each (dst, cost) in adv:</span><br><span class="line">        candidate ← c(X, Y) + cost</span><br><span class="line">        if routing_table[dst] == Y:</span><br><span class="line">            // 情况 1：当前正在使用 Y 前往 dst，无论变大变小都必须更新</span><br><span class="line">            cost_table[dst] ← candidate</span><br><span class="line">        else if candidate &lt; cost_table[dst]:</span><br><span class="line">            // 情况 2：当前未使用 Y，只有新路径严格更短时才切换</span><br><span class="line">            cost_table[dst] ← candidate</span><br><span class="line">            routing_table[dst] ← Y</span><br></pre></td></tr></table></figure>
+<p>情况 1 至关重要：如果当前依赖的邻居发来通告称它的代价上升了或者撤销了该路由，路由器必须立刻如实调高本地代价，而不能死守已经失效的旧最小值。</p>
 <h3 id="逐轮更新">逐轮更新</h3>
-<p>继续观察同一张六节点拓扑图，从节点 A 的视角追踪距离向量的收敛过程。最初，A 只知道自己直连的三位邻居：到 B 为 7、到 D 为 2、到 F 为 1。假设现在 B、D、F 同时把各自已知的直连代价向量通告给 A，第一轮结束后 A 的本地计算与路由表更新如下：</p>
+<p>继续观察同一张六节点拓扑图，从节点 A 的视角追踪距离向量的收敛过程。最初，A 只知道自己直连的三位邻居：到 B 为 7、到 D 为 2、到 F 为 1。如下三幅图所示，第一轮中 A 先把自己的向量发给直连邻居 B、D、F（左图紫色圆点），邻居不会把 A 的通告继续泛洪给别人，而是各自把自己的向量发给相邻节点（中图多色圆点）；随后 A 收到来自 B（红）、D（绿）、F（橙）的三份第一轮通告（右图）并在本地逐项整合：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183503624.png" alt="距离向量路由第一轮邻居通告交互过程"></p>
+<p>第一轮结束后 A 的本地计算与路由表更新如下：</p>
 <table>
 <thead>
 <tr>
@@ -284,7 +351,38 @@
 </tr>
 </tbody>
 </table>
-<p>这一轮结束时，A 的新向量为 <code>(B,3)、(C,7)、(D,2)、(E,5)、(F,1)</code>，并会把这份向量继续发送给邻居。与此同时，D 在这一轮里也收到了 B 的通告，算出了 D → B → C 的代价为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">1+3=4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span>。于是到了下一轮，A 收到 D 通告的“到 C 距离为 4”后，重新计算经 D 到 C 的代价，把表项从 7 修正为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>4</mn><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">2+4=6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span>。可以看到，经过几轮信息传递后，距离向量算法最终为 A 选出的最短距离和第一跳，与前面使用链路状态和 Dijkstra 算法算出的结果完全一致。</p>
+<p>这一轮结束时，A 的新向量为 <code>[(B,3), (C,7), (D,2), (E,5), (F,1)]</code>，并会把这份向量继续发送给邻居。与此同时，D 在这一轮里也收到了 B 的通告 <code>(C, 3)</code>，算出了经 B 到 C 的代价为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">1+3=4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span>。于是到了下一轮，A 收到 D 的新通告 <code>(C, 4)</code> 后，命中伪代码中的情况 1（当前正通过 D 前往 C），把表项从 7 更新为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>4</mn><mo>=</mo><mn>6</mn></mrow><annotation encoding="application/x-tex">2+4=6</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">6</span></span></span></span>：</p>
+<table>
+<thead>
+<tr>
+<th>阶段</th>
+<th>A 的路由表变化 <code>(dst: first-hop, cost)</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初始</td>
+<td><code>B:(A-B,7), D:(A-D,2), F:(A-F,1)</code></td>
+</tr>
+<tr>
+<td>第 1 轮（处理 B）</td>
+<td>新增 <code>C:(A-B,10)</code>；<code>D</code> 候选 8 不如 2</td>
+</tr>
+<tr>
+<td>第 1 轮（处理 D）</td>
+<td><code>B:(A-D,3), C:(A-D,7), E:(A-D,5)</code>；<code>F</code> 候选 6 不如 1</td>
+</tr>
+<tr>
+<td>第 1 轮（处理 F）</td>
+<td><code>D</code> 候选 5、<code>E</code> 候选 6 均不如现有值，表项不变</td>
+</tr>
+<tr>
+<td>第 2 轮（收到 D 更新）</td>
+<td><code>C</code> 由 <code>(A-D,7)</code> 修正为 <code>(A-D,6)</code>，与 Dijkstra 结果完全一致</td>
+</tr>
+</tbody>
+</table>
+<p>可以看到，距离向量算法经过多轮邻居传递后，最终为 A 选出的最短距离和第一跳与链路状态算法一致。</p>
 <h3 id="计数到无穷">计数到无穷</h3>
 <p>距离向量通告只包含“到目的地的总距离”，却不记录途中经过了哪些节点，这在链路断开时会引发被称为“计数到无穷”（count-to-infinity）的环路问题。看下面一条简化的三节点链 A—B—C，每条边的代价均为 1。故障前，B 到 C 的代价为 1，A 通过 B 到 C 的代价为 2。按图中设定的时序，A 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>0</mn><mo separator="true">,</mo><mn>10</mn><mo separator="true">,</mo><mn>20</mn><mo separator="true">,</mo><mo>…</mo></mrow><annotation encoding="application/x-tex">t=0,10,20,\ldots</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">0</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">10</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">20</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span></span></span></span> 发送通告，B 在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>5</mn><mo separator="true">,</mo><mn>15</mn><mo separator="true">,</mo><mn>25</mn><mo separator="true">,</mo><mo>…</mo></mrow><annotation encoding="application/x-tex">t=5,15,25,\ldots</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.8389em;vertical-align:-0.1944em;"></span><span class="mord">5</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">15</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord">25</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span></span></span></span> 发送通告：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150315141.png" alt="B 到 C 的链路断开后，两端轮流收到过期距离"></p>
@@ -294,42 +392,65 @@
 <li>在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>15</mn></mrow><annotation encoding="application/x-tex">t=15</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">15</span></span></span></span> 时，B 向 A 发送更新后的向量 <code>[(A,1),(B,0),(C,3)]</code>。由于 A 到 C 的路由本来就依赖 B，发现上游代价涨到了 3 后，A 只能跟着把到 C 的代价调高为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1</mn><mo>+</mo><mn>3</mn><mo>=</mo><mn>4</mn></mrow><annotation encoding="application/x-tex">1+3=4</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">1</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">3</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">4</span></span></span></span>（图中变为 <code>C: A-&gt;B, 4</code>）。到了 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>=</mo><mn>20</mn></mrow><annotation encoding="application/x-tex">t=20</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6151em;"></span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span></span></span></span>，B 收到 A 的 4 后又进一步调高成 5。</li>
 </ol>
 <p>在这个过程中，A 把发往 C 的包交给 B，B 又转回给 A，形成了一个持续兜圈的转发环路，两边的距离数字则每一轮加 1 不断上涨。为了让这种错误状态能够停下来，距离向量协议必须人为规定一个有限上限作为“无穷大”，只有当距离增长到该阈值时才判定目的地不可达。这个阈值需要权衡：如果定得太小，原本真实存在但跳数较多的长路径会被误判为不可达；如果定得太大，发生故障时坏消息来回踢皮球直到收敛的轮次就会变多。经典协议 RIP 就把 16 跳定义为无穷大，因此网络中可用的最长路径最多只有 15 跳。</p>
-<p>对于图中这种相邻两节点之间的相互误判，可以通过水平分割（split horizon）解决：既然 A 到 C 的路由是从 B 学来的，A 在向 B 通告距离向量时就省略掉 C 这条表项，不把从 B 学来的路再报回给 B。其变体毒性逆转（poisoned reverse）则更进一步：A 依然向 B 通告 C，但刻意把它的代价标为无穷大。两种做法都能让 B 明确知道 A 不能作为前往 C 的备选路径。不过，当环路涉及三个或更多节点时，水平分割与毒性逆转便无法直接根除环路，仍需等待多轮更新把坏消息逐步扩散至收敛。</p>
+<p>对于图中这种相邻两节点之间的相互误判，可以通过水平分割（split horizon）解决：既然 A 到 C 的路由是从 B 学来的，A 在向 B 通告距离向量时就省略掉 C 这条表项，不把从 B 学来的路再报回给 B。其变体毒性逆转（poisoned reverse）则更进一步：A 依然向 B 通告 C，但刻意把它的代价标为无穷大。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165934389.png" alt="水平分割避免两节点之间的计数到无穷"></p>
+<p>对比上图与前一幅计数到无穷示意图：在 <code>t=9</code> 时 B—C 断开，B 将 C 置为 <code>inf</code>；到了 <code>t=10</code>，启用水平分割的 A 向 B 只发送 <code>[(A,0)]</code>（不再通告从 B 学来的 C），因此 B 保持 <code>C: None, inf</code> 而不会被误导；到了 <code>t=15</code>，B 向 A 发送 <code>[(B,0), (C,inf)]</code>，A 收到后立刻将自己的表项也更新为 <code>C: None, inf</code>，迅速收敛。不过，当环路涉及三个或更多节点时，水平分割与毒性逆转便无法直接根除环路，仍需等待多轮更新把坏消息逐步扩散至收敛。</p>
 <h3 id="交换开销">交换开销</h3>
 <p>两种域内路由协议的通信开销各有侧重。假设一个区域内共有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>N</mi></mrow><annotation encoding="application/x-tex">N</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span></span></span></span> 台路由器、<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi></mrow><annotation encoding="application/x-tex">L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal">L</span></span></span></span> 条双向链路：在一次完整的链路状态同步中，区域里每台路由器都需要发出一份本地直连链路通告，每份通告泛洪到全区域，按每条双向链路的两个方向各转发一次估算，共需约 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>N</mi><mi>L</mi></mrow><annotation encoding="application/x-tex">2NL</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord mathnormal" style="margin-right:0.10903em;">N</span><span class="mord mathnormal">L</span></span></span></span> 次消息传输；此后各台路由器在本地独自运行 Dijkstra 算法，不再依赖额外交互。而在距离向量路由的每一轮交换中，每台路由器只向直连邻居发送一次自己的距离向量，每条双向链路两个方向共产生 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mi>L</mi></mrow><annotation encoding="application/x-tex">2L</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">2</span><span class="mord mathnormal">L</span></span></span></span> 次消息传输；但每份向量必须携带全网所有目的地的表项，信息体积随目的地数量增长，且新出现的拓扑变化每轮只能向外扩散一跳，路径越长，完整收敛所需的轮数往往越多。因此评估实际开销时，除了比较消息次数，还要同时考虑单条消息长度和收敛轮数。</p>
 <h2 id="分层路由">分层路由</h2>
-<p>随着接入互联网的设备与子网数量急剧膨胀，上述平坦结构下的路由协议很快就会触及扩展性瓶颈：如果全球每一台路由器都必须保存所有网络接口的独立表项，转发表的内存占用与全网路由通告流量都会大到无法承受。解决这一规模问题的核心手段是分层路由。</p>
+<p>随着接入互联网的设备与子网数量急剧膨胀，上述平坦结构下的路由协议很快就会触及扩展性瓶颈：如果全球每一台路由器都必须保存所有网络接口的独立表项，转发表的内存占用与全网路由通告流量都会大到无法承受。解决这一规模问题的核心手段有以下三项，如图所示自上而下分别是路径向量路由（通告完整路径防环）、分层路由（先跨区域再区域内选路）以及拓扑寻址（按连续地址块聚合前缀）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165934985.png" alt="扩展路由规模的三种核心方法"></p>
 <h3 id="区域与前缀">区域与前缀</h3>
 <p>分层的第一步是用结构化的地址把拓扑划分成多个区域（region）。例如，将地址 <code>&quot;11,75&quot;</code> 解释为“第 11 区域的第 75 号站”：区域之外的路由器只需要知道“怎么把包送到第 11 区域”，而不必关心该区域内部有多少台主机或内部链路如何连接；数据包进入第 11 区域后，再由区域内部的路由器根据站号 75 精准投递。区域内部还可以继续划分更细的子区域，不同地区也可以依据自身规模采用不同的层级深度。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150318097.png" alt="R1.B 对区域和本地节点分别查表"></p>
 <p>上图右侧展示了路由器 <code>R1.B</code> 内部拆成两部分的转发表：左边是区域转发表（region forwarding section），右边是本地转发表（local forwarding section）。当收到发往 <code>R1.C</code> 的数据包时，<code>R1.B</code> 先查区域表命中 <code>R1 -&gt; local</code>，说明目的地就在本区域，于是转查本地表找到 <code>R1.C -&gt; 2</code>，从 2 号接口直接发出（若目的地是 <code>R1.B</code> 自己，则通过 <code>end-layer</code> 交给本机上层协议）。当数据包发往位于外部区域 <code>R3</code> 的 <code>R3.C</code> 时，区域表直接给出 <code>R3 -&gt; 1</code>（经 1 号接口连向 <code>R1.A</code>，再穿过 <code>R2</code> 抵达 <code>R3</code>），<code>R1.B</code> 的本地表完全不需要保存 <code>R3</code> 里的任何主机记录。分层大幅压缩了路由表规模，但也伴随着两项代价：一是外部路由器隐藏了区域内部拓扑细节，选出的路径未必是全网绝对意义上的全局最短路径（次优路由）；二是地址编码绑定了网络接入位置，一台设备从 R1 搬迁到 R3 时，通常必须更换为 R3 区域的地址段。</p>
-<p>真实互联网正是按自治系统（Autonomous System，简称 AS）来划分管理与路由边界的。每个 AS 通常由同一家机构或运营商管理，内部执行统一的路由策略，可以独立选用 OSPF、IS-IS、RIP 或 EIGRP 等内部网关协议（IGP），按照内部链路的度量指标选择路径；而位于自治系统边缘、负责与其他 AS 对接的边界路由器，则运行边界网关协议（BGP）来交换外部网络前缀的可达信息。边界路由器收到发往外部前缀的数据包后，AS 内部仍然要依靠域内路由协议把包送到对应的边界出口。</p>
-<p>在地址聚合方面，IP 协议使用前缀（prefix）来表示一块连续且按 2 的幂对齐的地址空间。以 CIDR（无类别域间路由）记法 <code>18.0.0.0/24</code> 为例，<code>/24</code> 表示 IP 地址的前 24 位网络前缀固定不变，后 8 位主机号可以自由变化，覆盖从 <code>18.0.0.0</code> 到 <code>18.0.0.255</code> 的全部 256 个地址。只要把连续的地址块统一分配给同一组织，外部路由器就能只用一条路由通告代表这 256 个乃至数万个地址，显著缩减转发表体积。同时，路由器查表时遵循最长前缀匹配（longest prefix match）原则：若一个大地址块内有一小段地址迁移到了别处，只需再发布一条前缀更长（掩码位数更多）的例外路由，数据包仍能被准确引导到专属出口。</p>
+<p>真实互联网正是按自治系统（Autonomous System，简称 AS）来划分管理与路由边界的。每个 AS 通常由同一家机构或运营商管理，内部执行统一的路由策略，可以独立选用 OSPF、IS-IS、RIP 或 EIGRP 等内部网关协议（IGP），按照内部链路的度量指标选择路径；而位于自治系统边缘、负责与其他 AS 对接的边界路由器（图中蓝色方块），则同时“会说”域内与域间两种协议，运行边界网关协议（BGP）在多个红色圆圈所示的区域之间交换外部前缀的可达信息。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165935557.png" alt="区域内部与跨区域分层路由结构"></p>
+<p>边界路由器收到发往外部前缀的数据包后，AS 内部仍然要依靠域内路由协议把包送到对应的边界出口。</p>
+<p>在地址聚合方面，虽然 BGP 运行在区域之间，它的路由目的地依然是 IP 地址而非“区域编号”。IP 协议使用拓扑寻址与前缀（prefix）来表示一块连续且按 2 的幂对齐的地址空间：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165936120.png" alt="CIDR 将连续地址块聚合为单一前缀"></p>
+<p>如上图所示，以 CIDR（无类别域间路由）记法 <code>18.0.0.0/24</code> 为例，<code>/24</code> 表示 IP 地址的前 24 位网络前缀固定不变，后 8 位主机号可以自由变化，覆盖从 <code>18.0.0.0</code> 到 <code>18.0.0.255</code> 的全部 256 个地址。只要把连续的地址块统一分配给同一组织，外部路由器就能只用一条路由通告代表这 256 个乃至数万个地址，显著缩减转发表体积。同时，路由器查表时遵循最长前缀匹配（longest prefix match）原则：若一个大地址块内有一小段地址迁移到了别处，只需再发布一条前缀更长（掩码位数更多）的例外路由，数据包仍能被准确引导到专属出口。</p>
 <h3 id="路径向量">路径向量</h3>
 <p>在自治系统之间，各家运营商除了关注跳数或带宽，更看重商业合规性与防止跨网环路，因此采用了第三种路由通告方式——路径向量（path vector）。在这种机制下，每个节点向邻居通告的不再只是“到目的地的距离”，而是“到达该目的地沿途经过的完整节点序列”。收到通告的一方若决定采用这条路径，就在路径序列的最前面加上自己，再继续向外传播；节点到自身的路径初始记为空。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150317166.png" alt="G 根据邻居通告的路径选择出接口"></p>
-<p>对照上图所示的拓扑，图中正方形代表路由交换节点，圆形代表终端网络，标在边两端的小数字表示本台路由器上的本地接口编号（例如 G 的 1、2、3、4 号接口分别连向 A、H、J、K，而 J 的 1 号接口直连目的地 D）。当 J 向 G 通告“我可以通过路径 <code>(J, D)</code> 直达 D”时，G 知道自己经由 3 号接口连接 J，便可以记录下完整路径 <code>(G, J, D)</code>，此后将发往 D 的数据包送到 3 号接口。</p>
+<p>对照上图所示的拓扑，图中正方形代表路由交换节点，圆形代表终端网络，标在边两端的小数字表示本台路由器上的本地接口编号（例如 G 的 1、2、3、4 号接口分别连向 A、H、J、K，而 J 的 1 号接口直连目的地 D）。初始时每个节点只保存到达自身的空路径 <code>&lt;&gt;</code>；第一轮交换后，G 从四个直连邻居 A、H、J、K 分别收到各自的空路径通告，由此学到四条单跳路径并构造出第一版路径向量表和转发表：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183504277.png" alt="路径向量第一轮交换后节点 G 的路径向量表与转发表"></p>
+<p>进入第二轮后，邻居们已经把各自相连的远端节点也加入了通告中，G 从四个接口收到如下更完整的路径向量通告：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165937380.png" alt="节点 G 从四个邻居接口收到的路径向量通告"></p>
+<p>可以看到，通告中已经包含绕回 G 自身的条目（例如 H、J、K 各自发回的 <code>G -&gt; &lt;&gt;</code>），G 直接忽略这些含自身的环路路径，再从剩余无环候选中为每个目的地挑出最优路径，整合得到自己的路径向量表，并据此生成右边的转发表：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165936720.png" alt="节点 G 的路径向量表及其对应的转发表"></p>
+<p>例如 J 通告了经自己到达 D 的 <code>&lt;D&gt;</code> 和到达 E 的 <code>&lt;E&gt;</code>，G 经由 3 号接口连接 J，因此在路径向量表中记录 <code>D: &lt;J, D&gt;</code>、<code>E: &lt;J, E&gt;</code>，并在转发表中把发往 D、E 的出接口填为 <code>3</code>；发往 G 自身的表项则标注为 <code>end-layer</code>。</p>
 <p>路径向量最直接的优势在于从根源上消除了距离向量里的计数到无穷环路：当 J 向 G 发来一条候选路径，如果 G 发现序列里已经包含自己的编号，说明这条路最终会绕回自己，G 直接丢弃它即可。当同一个目的地存在多条无环可行路径时，节点可以依据本地策略挑选最偏好的一条。同样地，邻居新增链路时会发布新路径，原有链路失效时则会发送撤销通告，接收方收到撤销消息后删除所有依赖该条旧通告的路由记录，并从其余备选路径中重新选择。相比只报一个数字的距离向量，路径向量的每条通告携带了更多字节，但换来了显式的防环能力和基于完整路径的策略控制空间。</p>
 <h3 id="BGP-策略">BGP 策略</h3>
 <p>互联网的域间路由协议 BGP（Border Gateway Protocol）正是把路径向量思想应用在自治系统之间：它通告的目的地是 IP 前缀，路径序列中的每一项则是自治系统编号（AS 号，即 AS-PATH）。相邻的 BGP 路由器之间先建立可靠的 TCP 连接作为会话通道，周期性交换 KEEPALIVE 报文维持连接存活，并在路由新增、变更或失效时通过 UPDATE 报文发送增量更新（可靠传输直接由底层的 TCP 保障）。为了防止跨 AS 环路，路由器检查收到的路径时，一旦发现 AS-PATH 中已经出现本 AS 的编号，就会拒绝接受该候选路由。</p>
-<p>与同一家机构内部“追求最短路径”不同，跨 AS 路由的核心驱动力是商业利益与转发策略——每个自治系统都必须决定自己愿意替谁转发流量。互联网上的 AS 之间最常见两种商业关系：一种是客户—供应商（customer-provider）的转接服务，客户向上游运营商付费，由上游负责把客户的流量送达互联网的其他角落，同时把客户的前缀通告给全世界；另一种是对等互联（peering），两个规模相当的网络通常约定免费互换各自及各自客户的流量，这样可以缩短传输路径并省下付给上游的流量费。至于两个网络之间是否建立对等关系，则完全取决于双方的商业谈判安排。</p>
+<p>与同一家机构内部“追求最短路径”不同，跨 AS 路由的核心驱动力是商业利益与转发策略——每个自治系统都必须决定自己愿意替谁转发流量。互联网上的 AS 之间最常见两种商业关系：客户—供应商（customer-provider）的付费转接，以及对等互联（peering）的免费互访。先看两者的商业付费关系（图中 <code>buy</code> 箭头指向付费购买转接服务的上游供应商，底部两个水平直连的节点互为免费对等方）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183501822.png" alt="BGP 客户付费购买转接与对等方免费互联关系"></p>
+<p>由此直接衍生出下面两幅图所示的路由通告流向（图中钱袋符号代表付费方向）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165932669.png" alt="BGP 客户与供应商之间的转接通告流向"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165933244.png" alt="BGP 对等方之间仅通告各自客户的路由"></p>
+<p>第一种是客户—供应商（customer-provider）的转接服务（第一幅图）：客户向上游运营商付费，上游供应商会向所有人通告自己和客户的前缀，也会向客户通告整个互联网的可达路由。第二种是对等互联（peering，第二幅图）：两个规模相当的网络约定免费互换各自及各自客户的流量（即只向对方通告自己客户的前缀），这样可以缩短传输路径并省下付给上游的流量费；至于是否建立对等关系，则取决于双方的商业谈判。</p>
 <p>这些商业关系直接决定了 BGP 路由器如何筛选收到的路由（导入策略）以及愿意把哪些路由告诉别人（导出策略）。在导入路由时，为了避免付不必要的上游转接费并优先赚取客户流量，路由器通常会优先选择从客户学到的路径，其次是从对等方学到的路径，最后才是必须付费的上游供应商路径；只有在商业优先级相同的情况下，才会继续比较 AS 路径长度等技术属性。在导出路由时，为了不替竞争对手免费打工或倒贴上游费用（即所谓的“无谷”原则），运营商通常会向所有邻居通告自己的前缀以及付费客户的前缀，向付费客户提供完整可达路由；但从某个对等方或上游供应商学来的路由，通常只通告给自己的付费客户，而不会再转告给其他对等方或上游。因此，不同 AS 观察到的互联网可达路径往往是不对称、各不相同的。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150317698.png" alt="X 与 Z、Y 对等，向 T 购买转接，同时服务自己的客户"></p>
 <p>读上面这幅关系示意图时，将双横线 <code>===</code> 视为对等关系，上下竖线 <code>|</code> 视为客户与上游的关系（上为上游、下为客户）：T 是 X 的上游，X 向 T 购买转接；X 分别与 Z、Y 对等；C 是 Z 的客户，C1、C2、C3 是 X 的客户，D 是 Y 的客户。按照上述策略，Z 会把客户 C 的前缀通告给对等方 X，X 会把自己的客户 C1、C2、C3 通告给 Z 和 Y，Y 也会把客户 D 通告给 X。但 X 绝不会把从 Z 学来的 C 再通告给 Y——否则 Y 就会把发往 C 的流量统统扔给 X，让 X 免费替两个对等方当中间转接站。同理，X 也不会把从上游 T 学来的全网路由通告给对等方 Y，否则一旦 Y 借道 X 访问外部网络，向 T 支付转接费的却是 X 自己。</p>
 <blockquote>
 <p>图上 Y 没有经 X 到 C 的路由，它怎样访问 C？Y 可以向自己的上游运营商购买转接服务。现实中较小的网络接入区域运营商，区域运营商再接入顶层骨干运营商，而全球顶层骨干网络之间则广泛通过互不对等结算的方式直接互联并交换全网可达信息，因此 Y 可以通过自己的上游学到另一条通往 C 的合法路径。</p>
 </blockquote>
-<p>正因为 BGP 必须同时兼顾全网可达性与各家商业策略，实际运维相当复杂。当一个网络同时接入多个上游时（多宿主），同一个地址块可能出现多条不同优先级的候选路径，运营商有时还会拆分并发布更具体的子前缀来引导特定方向的流量；一旦配置失误或策略冲突，就会引发路由在多个自治系统间反复震荡。更棘手的是，标准 BGP 协议中的 AS-PATH 检查只能发现路由环路，却缺乏机制验证“某个 AS 是否真的拥有它所通告的 IP 前缀”。例如在 2017 年 12 月，俄罗斯的 AS39523 异常向外通告了包含 Google、Apple、Facebook 和 Microsoft 在内的多组核心网络前缀，导致互联网上部分发往这些服务的流量一度被错误地劫持到了该网络。</p>
+<p>正因为 BGP 必须同时兼顾全网可达性与各家商业策略，实际运维相当复杂。当一个网络同时接入多个上游时（多宿主），同一个地址块可能出现多条不同优先级的候选路径，运营商有时还会拆分并发布更具体的子前缀来引导特定方向的流量；一旦配置失误或策略冲突，就会引发路由在多个自治系统间反复震荡。更棘手的是，标准 BGP 协议中的 AS-PATH 检查只能发现路由环路，却缺乏机制验证“某个 AS 是否真的拥有它所通告的 IP 前缀”。例如在 2017 年 12 月，俄罗斯的 AS39523 异常向外通告了包含 Google、Apple、Facebook 和 Microsoft 在内的多组核心网络前缀，下图展示了当时监测到的异常路由收敛视图：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165933801.png" alt="2017 年 BGP 劫持事件中的异常路由传播图"></p>
+<p>由于大量自治系统信任了这些伪造的通告并据此更新转发表，互联网上部分发往这些大型服务的流量一度被错误地引导至该网络。</p>
 <h2 id="IP-包转发">IP 包转发</h2>
 <p>控制平面通过路由协议算出转发表之后，接下来就轮到数据平面上场：路由器与主机需要对每一个到达网络层的 IP 包独立查表、更新字段并完成收发。</p>
 <h3 id="收包与发包">收包与发包</h3>
 <p>观察一台主机或路由器内部网络层与相邻层次的交互，数据总是从两个入口汇入网络层的核心处理流程。结合下图中的模块与数据结构：左上角的 <code>NETWORK_SEND</code> 供本机的传输层（end layer）调用，上层需要交出载荷数据 <code>payload</code>、目的地址 <code>destination</code> 以及自身上层协议编号 <code>end_protocol</code>；网络层补充本机源地址 <code>source</code> 构成 <code>struct packet</code>，然后将其送入 <code>NETWORK_HANDLE</code>。右下角的 <code>LINK_RECEIVE</code> 则是链路层的接收入口：网卡收到其他设备发来的链路帧 <code>struct frame</code> 后，校验其中的 <code>checksum</code> 并剥去封装，由 <code>GIVE_TO_NETWORK_HANDLER</code> 根据帧里的 <code>net_protocol</code> 字段索引 <code>net_handler[]</code> 数组，将包交给对应的网络层处理函数 <code>NETWORK_HANDLE</code>。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150315874.png" alt="本机发送和链路接收的数据进入同一套网络层处理流程"></p>
-<p>进入 <code>NETWORK_HANDLE</code> 后，系统会判断数据包的目的地。如果目的 IP 就是本机接口的地址，处理函数直接向上交付：调用图顶部的 <code>GIVE_TO_END_LAYER</code>，把载荷连同源地址交给 <code>end_protocol</code> 指明的上层协议（例如将 TCP 报文段交给 TCP 模块，TCP 再按四元组找到对应的 socket）。如果目的 IP 不属于本机且设备开启了转发功能（即作为一台路由器），<code>NETWORK_HANDLE</code> 就会在红色标记的 <code>LOOKUP</code> 阶段查询转发表，并依次执行以下三步操作：</p>
+<p>进入 <code>NETWORK_HANDLE</code> 后，系统会判断数据包的目的地。结合上面的模块框图，课件给出了数据包结构以及发送、处理这两个核心过程的伪代码：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br><span class="line">22</span><br><span class="line">23</span><br></pre></td><td class="code"><pre><span class="line">structure packet</span><br><span class="line">    bit_string source</span><br><span class="line">    bit_string destination</span><br><span class="line">    bit_string end_protocol</span><br><span class="line">    bit_string payload</span><br><span class="line"></span><br><span class="line">procedure NETWORK_SEND(segment_buffer, destination,</span><br><span class="line">                       net_protocol, end_protocol)</span><br><span class="line">    packet instance outgoing_packet</span><br><span class="line">    outgoing_packet.payload ← segment_buffer</span><br><span class="line">    outgoing_packet.end_protocol ← end_protocol</span><br><span class="line">    outgoing_packet.source ← MY_NETWORK_ADDRESS</span><br><span class="line">    outgoing_packet.destination ← destination</span><br><span class="line">    NETWORK_HANDLE(outgoing_packet, net_protocol)</span><br><span class="line"></span><br><span class="line">procedure NETWORK_HANDLE(net_packet, net_protocol)</span><br><span class="line">    packet instance net_packet</span><br><span class="line">    if net_packet.destination != MY_NETWORK_ADDRESS then</span><br><span class="line">        next_hop ← LOOKUP(net_packet.destination, forwarding_table)</span><br><span class="line">        LINK_SEND(net_packet, next_hop, link_protocol, net_protocol)</span><br><span class="line">    else</span><br><span class="line">        GIVE_TO_END_LAYER(net_packet.payload,</span><br><span class="line">                          net_packet.end_protocol, net_packet.source)</span><br></pre></td></tr></table></figure>
+<p>可以看到，本机发起的 <code>NETWORK_SEND</code> 填好源/目的地址后，直接复用同一个 <code>NETWORK_HANDLE</code> 入口；如果目的 IP 就是本机地址，<code>NETWORK_HANDLE</code> 调用 <code>GIVE_TO_END_LAYER</code> 向上交付。如果目的 IP 不属于本机且设备开启了转发功能（即作为一台路由器），实际转发 IP 包时会依次执行以下四步：</p>
 <ol>
 <li>根据目的 IP 地址在转发表中执行最长前缀匹配，获取对应的出接口和下一跳。如果配置了默认路由，在没有更具体匹配时可以命中 <code>0.0.0.0/0</code>；若找不到任何可用路由，则直接丢弃该数据包。</li>
 <li>将 IPv4 首部中的 TTL 值减 1。如果减至 0，说明包在网络中经过了过多跳数（很可能遇到了尚未收敛的转发环路），路由器必须丢弃该包，并通常会向源主机发回一份 ICMP 超时报文，防止数据包在环路里无限消耗带宽。</li>
-<li>因为 TTL 字段发生了改变，重新计算并更新 IPv4 首部校验和。随后通过图底部的 <code>LINK_SEND</code> 按出接口对应的 <code>link_protocol[]</code> 找到发送函数 <code>sendproc</code>，为下一跳加上新的链路层帧首部与校验尾，最终从物理接口发出。</li>
+<li>因为 TTL 字段发生了改变，重新计算并更新 IPv4 首部校验和。</li>
+<li>将数据包送入对应出接口，通过 <code>LINK_SEND</code> 按 <code>link_protocol[]</code> 找到发送函数 <code>sendproc</code>，为下一跳加上新的链路层帧首部与校验尾，最终发送到物理链路上。</li>
 </ol>
 <h3 id="软件转发">软件转发</h3>
 <p>在高速网络环境下，如果用通用服务器运行软件路由器（而不是使用专用转发芯片），传统操作系统内核的网络栈往往会成为瓶颈：每到达一个数据包就触发一次硬件中断、内核上下文切换和内存拷贝，CPU 很快会被消耗殆尽。</p>
@@ -341,20 +462,33 @@
 <p>理解了跨网的 IP 路由，我们还需要把目光拉回到最后一跳所在的本地局域网：路由器或主机查完路由表拿到了下一跳的 IP 地址，又如何把它真正变成以太网帧里的硬件地址发出去？</p>
 <h3 id="共享介质">共享介质</h3>
 <p>早期的经典以太网采用共享总线介质，把多台主机的网卡并接在同一根同轴电缆上。由于所有站点共用同一条物理信道，任意两台设备同时发送信号都会产生电信号叠加导致数据损坏。以太网为此设计了一套分布式协调机制，称为带冲突检测的载波侦听多路访问（CSMA/CD）：站点发帧前先监听线路（载波侦听），确认总线空闲后才开始发送，并且在发送的同时继续监听线路上的电平变化以判断是否与其他站点撞车（冲突检测）。因为电信号沿线缆传播需要时间，两台相距较远的设备完全可能在对方信号尚未传到自己这里时都误判线路空闲并同时开始发送。一旦检测到冲突，双方立即停止发送并发出阻塞信号通知全网，随后各自等待一段随机时间再试；如果连续发生多次冲突，站点就会把随机退避的时间范围成倍扩大，这就是二进制指数退避，以此降低繁忙时段再次撞车的概率。</p>
-<p>共享总线以太网还有一个常被问及的参数限制：为什么必须规定最短帧长？设想发送方 A 在发出一个极短帧的最后一个比特时，信号刚刚到达总线最远端的 B，而 B 在最后一刻正好发出了另一帧引发冲突——这个冲突信号还必须沿着总线传回 A 处。如果 A 此时已经发送完毕并关闭了发送检测，它就会误以为刚刚那一帧发送成功而不再重传。因此，发送一帧所需的时间必须大于等于总线最大往返传播延迟（保证发生冲突时，发送方仍在发送过程中），这就对共享网段的最大物理长度和最短帧长同时提出了约束。经典 10/100 Mbit/s 半双工以太网规定的冲突时隙（slot time）为 512 比特时间，正好对应 64 字节（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>64</mn><mo>×</mo><mn>8</mn><mo>=</mo><mn>512</mn></mrow><annotation encoding="application/x-tex">64 \times 8 = 512</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">64</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">512</span></span></span></span> 位）的最短 MAC 帧；若把帧前必发的 8 字节前导码和帧起始定界符（SFD）也算进去，一次最短发送在物理线路上共占用 576 比特时间。</p>
+<p>共享总线以太网还有一个常被问及的参数限制：为什么必须规定最短帧长？设想发送方 A 在发出一个极短帧的最后一个比特时，信号刚刚到达总线最远端的 B，而 B 在最后一刻正好发出了另一帧引发冲突——这个冲突信号还必须沿着总线传回 A 处。如果 A 此时已经发送完毕并关闭了发送检测，它就会误以为刚刚那一帧发送成功而不再重传。因此，发送一帧所需的时间必须大于等于总线最大往返传播延迟（保证发生冲突时，发送方仍在发送过程中），这就对共享网段的最大物理长度和最短帧长同时提出了约束。<img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165929609.png" alt="传统以太网帧各字段与比特长度"></p>
+<p>上图列出了以太网帧在物理线路上的常见字段构成：64 位前导码（leader）、48 位目的地址（destination）、48 位源地址（source）、16 位类型（type）、368 至 12000 位数据载荷（data）以及 32 位校验和（checksum）。经典 10/100 Mbit/s 半双工以太网规定的冲突时隙（slot time）为 512 比特时间，正好对应 64 字节（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>64</mn><mo>×</mo><mn>8</mn><mo>=</mo><mn>512</mn></mrow><annotation encoding="application/x-tex">64 \times 8 = 512</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">64</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">8</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">512</span></span></span></span> 位）的最短 MAC 帧；若把帧前必发的 8 字节前导码和帧起始定界符（SFD）也算进去，一次最短发送在物理线路上共占用 576 比特时间。</p>
 <p>随着技术演进，实验以太网最初约 3 Mbit/s 的速率，发展为后来的 10 Mbit/s 标准以太网、100 Mbit/s 快速以太网以及 1000 Mbit/s 千兆以太网。理解这些技术演进时，关键在于区分端口背后的连接设备：早期的集线器（hub）只是在物理层把一个端口收到的电信号简单放大并复制到所有其他端口，因此接在同一台集线器上的所有主机仍然共享同一份总带宽，也处于同一个冲突域中，必须依赖 CSMA/CD；而现代广泛使用的交换机（switch）工作在链路层，它通过观察进入每个端口的帧的源 MAC 地址，自动学习“哪个 MAC 地址位于哪个端口后面”。对于目的 MAC 已知的单播帧，交换机只向对应的单个目标端口定向转发；只有遇到广播帧或尚未学习过位置的未知目的 MAC 帧时，才向同一个广播域内的其他端口泛洪。当每台主机都通过全双工点对点双绞线或光纤直连交换机端口时，发送和接收通道各自独立，彻底告别了冲突，单段链路的最大长度也就不再受 CSMA/CD 时隙的限制，只受物理信号衰减的约束。</p>
-<p>在日常的局域网通信中，一块以太网网卡在硬件层面默认会过滤掉与自己无关的帧：它只接收目的 MAC 等于自身 MAC 地址的单播帧，以及所有发往同一广播域的广播帧（以太网广播地址固定为全 1 的 <code>ff:ff:ff:ff:ff:ff</code>），校验无误后按照帧头里的类型字段将载荷上交 IPv4 或 ARP 等协议处理。正因为同一广播域内的每一台主机都会接收并处理目的 MAC 为全 <code>ff</code> 的广播帧，以太网才具备了一种“在局域网内大喊一声寻找某位邻居”的能力。</p>
+<p>在共享总线上，每一个以太网帧都会物理送达总线上的所有站点（图中 <code>17</code>、<code>24</code>、<code>12</code>、<code>05</code>、<code>19</code> 均是挂在同一条总线上的以太网工作站标识）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165930287.png" alt="共享总线以太网上所有站点收到同一帧"></p>
+<p>因此以太网的接收逻辑非常简单，甚至可以直接在网卡硬件中实现。对比下面两段伪代码：第一段只接收目的地址等于本机 <code>my_station_id</code> 的单播帧；第二段增加了 <code>or destination = BROADCAST_ID</code>，从而允许网卡同时接收全网广播帧：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br><span class="line">9</span><br><span class="line">10</span><br><span class="line">11</span><br><span class="line">12</span><br><span class="line">13</span><br><span class="line">14</span><br><span class="line">15</span><br><span class="line">16</span><br><span class="line">17</span><br><span class="line">18</span><br><span class="line">19</span><br><span class="line">20</span><br><span class="line">21</span><br></pre></td><td class="code"><pre><span class="line">// 仅接收单播帧</span><br><span class="line">procedure ETHERNET_HANDLE(net_packet, length)</span><br><span class="line">    destination ← net_packet.target_id</span><br><span class="line">    if destination = my_station_id then</span><br><span class="line">        GIVE_TO_END_LAYER(net_packet.data,</span><br><span class="line">                          net_packet.end_protocol,</span><br><span class="line">                          net_packet.source_id)</span><br><span class="line">    else</span><br><span class="line">        ignore packet</span><br><span class="line">    // 无需执行任何转发</span><br><span class="line"></span><br><span class="line">// 支持单播与广播帧（用于 ARP 等局域网广播协议）</span><br><span class="line">procedure ETHERNET_HANDLE(net_packet, length)</span><br><span class="line">    destination ← net_packet.target_id</span><br><span class="line">    if destination = my_station_id</span><br><span class="line">        or destination = BROADCAST_ID then</span><br><span class="line">        GIVE_TO_END_LAYER(net_packet.data,</span><br><span class="line">                          net_packet.end_protocol,</span><br><span class="line">                          net_packet.source_id)</span><br><span class="line">    else</span><br><span class="line">        ignore packet</span><br></pre></td></tr></table></figure>
+<p>在日常的局域网通信中，一块以太网网卡默认就采用第二种逻辑：它只接收目的 MAC 等于自身 MAC 地址的单播帧，以及所有发往同一广播域的广播帧（以太网广播地址固定为全 1 的 <code>ff:ff:ff:ff:ff:ff</code>），校验无误后按照帧头里的类型字段将载荷上交 IPv4 或 ARP 等协议处理。正因为同一广播域内的每一台主机都会接收并处理广播帧，以太网才具备了“在局域网内大喊一声寻找某位邻居”的能力。</p>
 <h3 id="地址解析">地址解析</h3>
-<p>在一段以太网上，其实同时存在着两套地址体系。对照下面的示意图：站在网络层视角看，上方的 <code>L</code>、<code>M</code>、<code>N</code>、<code>P</code>、<code>Q</code> 和路由器 <code>K</code> 各自拥有全网唯一的网络层标识（如 IP 地址）；而站在下方这条以太网链路视角看，各台设备接入这段总线使用的是相互独立的以太网链路层标识（MAC 地址），分别是工作站 <code>L</code> 对应的 <code>17</code>、<code>M</code> 对应的 <code>15</code>、服务器 <code>N</code> 对应的 <code>18</code>、<code>P</code> 对应的 <code>14</code>、<code>Q</code> 对应的 <code>22</code>，以及路由器 <code>K</code> 在该段链路上的端口标识 <code>19</code>（路由器 K 的另一侧还通过内部编号 <code>1～5</code> 的链路分别通往远处的 <code>G、H、J、E、F</code>）。当 <code>L</code> 想向同一条以太网上的服务器 <code>N</code> 发送 RPC 请求时，直接把链路层目的地址填为 <code>18</code> 即可；但当 <code>L</code> 想访问远在另一段网络上的 <code>E</code> 时，<code>E</code> 并不在本段以太网上，就算 <code>E</code> 在自己那段链路上碰巧也用了链路标识 <code>15</code>，当前以太网上的 <code>15</code> 号站依然只是 <code>M</code>。因此 <code>L</code> 必须把帧的链路层目的地址填成能够帮自己跨出当前网段的路由器 <code>K</code> 的本地接口标识 <code>19</code>。</p>
-<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150319038.png" alt="L 到本地 N 和远端 E 时使用不同的以太网下一跳"></p>
+<p>在一段以太网上，其实同时存在着两套地址体系。对照下面的示意图：站在网络层视角看，上方的 <code>L</code>、<code>M</code>、<code>N</code>、<code>P</code>、<code>Q</code> 和路由器 <code>K</code> 各自拥有全网唯一的网络层标识（如 IP 地址）；而站在下方这条以太网链路视角看，各台设备接入这段总线使用的是相互独立的以太网链路层标识（MAC 地址），分别是工作站 <code>L</code> 对应的 <code>17</code>、<code>M</code> 对应的 <code>15</code>、服务器 <code>N</code> 对应的 <code>18</code>、<code>P</code> 对应的 <code>14</code>、<code>Q</code> 对应的 <code>22</code>，以及路由器 <code>K</code> 在该段链路上的端口标识 <code>19</code>（路由器 K 的另一侧还通过内部编号 <code>1～5</code> 的链路分别通往远处的 <code>G、H、J、E、F</code>）。当 <code>L</code> 想向同一条以太网上的服务器 <code>N</code> 发送 RPC 请求时，直接把链路层目的地址填为 <code>18</code> 即可；但当 <code>L</code> 想访问远在另一段网络上的 <code>E</code> 时，<code>E</code> 并不在本段以太网上，就算 <code>E</code> 在自己那段链路上碰巧也用了链路标识 <code>15</code>，当前以太网上的 <code>15</code> 号站依然只是 <code>M</code>。因此 <code>L</code> 必须维护一张“网络层地址 → 本段以太网接口标识”的映射表，如图所示：<code>M</code>、<code>N</code>、<code>P</code>、<code>Q</code>、<code>K</code> 各自对应本网段上的站点编号，而远端节点 <code>E</code> 也映射到默认网关 <code>K</code> 的接口 <code>enet/19</code>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165930852.png" alt="网络层地址与以太网站点标识映射表"></p>
+<p>用接口调用来观察这一跨层映射：上层想向同一条以太网上的 <code>N</code> 发送 RPC 请求时，网络层收到的是 <code>INTERNET</code> 层的目的地址 <code>N</code>，查表后把它转译成以太网层 <code>ENET</code> 的站点 <code>18</code> 发出；如果本地表里还没有目标 <code>M</code> 的记录，主机则先通过 ARP 在 <code>ENET</code> 层发广播询问，收到广播或单播答复后写入缓存再发送业务帧：</p>
+<figure class="highlight text"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br><span class="line">8</span><br></pre></td><td class="code"><pre><span class="line">// 1. 发往已知站点的跨层调用（L -&gt; N）</span><br><span class="line">NETWORK_SEND(data, length, RPC, INTERNET, N)</span><br><span class="line">  └─&gt; NETWORK_SEND(data, length, RPC, ENET, 18)</span><br><span class="line"></span><br><span class="line">// 2. 缓存未命中时通过 ARP 解析（L 查找 M）</span><br><span class="line">NETWORK_SEND(&quot;where is M?&quot;, 11, ARP, ENET, BROADCAST)</span><br><span class="line">NETWORK_SEND(&quot;M is at station 15&quot;, 18, ARP, ENET, BROADCAST)</span><br><span class="line">// 缓存更新：M -&gt; enet/15，此后即可直接按 station 15 发送</span><br></pre></td></tr></table></figure>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183457645.png" alt="L 到本地 N 和远端 E 时的层间映射关系"></p>
 <p>在真实的 IPv4 以太网上，主机把“查出下一跳 IP”和“拿到下一跳 MAC”分两步完成：首先查询本地路由表确定下一跳 IP（如果目的地就在同一子网，下一跳 IP 就是目的 IP 本身；如果目的地在外网，下一跳则是配置好的默认网关 IP）；接着利用 ARP（地址解析协议，Address Resolution Protocol）把那个下一跳 IP 翻译成对应的 MAC 地址。为了避免每次发包都现查一遍，主机首先查找内存中的本地 ARP 缓存表，如果找到尚未过期的映射记录就直接封装帧发出。</p>
 <p>如果本地缓存里没有目标记录，主机就会发起如下图所示的两步查询：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150314392.png" alt="ARP 请求广播给所有站，响应通常单播回请求者"></p>
-<p>第一步（图 a），发送方 System A 构造一个 ARP 请求报文，填入自己的 IP 和 MAC 以及想要查询的目标 IP（图中为 <code>141.23.56.23</code>），封装在目的 MAC 为 <code>ff:ff:ff:ff:ff:ff</code> 的以太网广播帧中发送出去，同一广播域内的所有主机都会收到这份请求。第二步（图 b），只有 IP 地址恰好匹配 <code>141.23.56.23</code> 的主机 System B 会应答，它把自己的物理 MAC 地址（图中为 <code>A46EF45983AB</code>）填入 ARP 响应报文，并通常以单播帧直接发回给请求者 System A（A 和其他顺便看到该信息的设备也可以借此刷新缓存）。ARP 报文首部还携带了硬件类型、网络协议类型、硬件地址长度、协议地址长度以及操作码（区分请求与响应），使得这套格式不局限于以太网和 IPv4，能够清晰指明后续地址字段的含义。历史上还存在过执行反向查询的 RARP（逆向地址解析协议）：无盘工作站开机时只知道自己网卡固化的 MAC 地址，通过广播 RARP 请求向局域网内的服务器询问自己应该使用的 IP 地址（现代网络中已被功能更完整的 DHCP 取代）。</p>
-<p>需要注意，常规的 IP 路由器隔离了广播域，不会把一段以太网上的 ARP 广播转发到另一段网络中去。不过在一些特殊场景下如果管理员开启了代理 ARP（Proxy ARP），路由器也可以越俎代庖替远端主机回答本网段发出的 ARP 请求：例如回到前面 <code>L</code> 访问 <code>E</code> 的例子，假如 <code>L</code> 并没有配好默认网关而在本地直接广播询问 <code>E</code> 的 MAC，路由器 <code>K</code> 在站 <code>19</code> 上听到这个请求后，因为自己知道如何路由前往 <code>E</code>，就可以回复一个 ARP 响应把自己的 MAC <code>19</code> 报给 <code>L</code>，让 <code>L</code> 临时记住“要找 <code>E</code>，把帧交给 <code>19</code>”。在配置了正常子网掩码和默认网关的标准网络中，<code>L</code> 无需如此，它会直接用 ARP 查询默认网关的 MAC 地址。</p>
+<p>第一步（图 a），发送方 System A 构造一个 ARP 请求报文，填入自己的 IP 和 MAC 以及想要查询的目标 IP（图中为 <code>141.23.56.23</code>），封装在目的 MAC 为 <code>ff:ff:ff:ff:ff:ff</code> 的以太网广播帧中发送出去，同一广播域内的所有主机都会收到这份请求。第二步（图 b），只有 IP 地址恰好匹配 <code>141.23.56.23</code> 的主机 System B 会应答，它把自己的物理 MAC 地址（图中为 <code>A46EF45983AB</code>）填入 ARP 响应报文，并通常以单播帧直接发回给请求者 System A（A 和其他顺便看到该信息的设备也可以借此刷新缓存）。ARP 报文首部各字段排列如下：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165931443.png" alt="ARP 与 RARP 报文首部结构"></p>
+<p>图中依次包含 16 位硬件类型（Hardware Type）、16 位协议类型（Protocol Type）、8 位硬件地址长度（HA Length）、8 位协议地址长度（PA Length）以及 16 位操作码（Operation，区分请求与响应），随后紧跟发送方与目标方的硬件地址和协议地址（在以太网加 IPv4 场景下分别为 6 字节 MAC 和 4 字节 IP）。这套设计使得格式不局限于以太网和 IPv4，能够清晰指明后续地址字段的含义。历史上还存在过执行反向查询的 RARP（逆向地址解析协议）：无盘工作站开机时只知道自己网卡固化的 MAC 地址，通过广播 RARP 请求向局域网内的服务器询问自己应该使用的 IP 地址（现代网络中已被功能更完整的 DHCP 取代）。</p>
+<p>需要注意，常规的 IP 路由器隔离了广播域，不会把一段以太网上的 ARP 广播转发到另一段网络中去。不过在一些特殊场景下如果管理员开启了代理 ARP（Proxy ARP），路由器也可以越俎代庖替远端主机回答本网段发出的 ARP 请求：例如回到前面 <code>L</code> 访问 <code>E</code> 的例子，假如 <code>L</code> 并没有配好默认网关而在本地直接广播询问 <code>E</code> 的 MAC，路由器 <code>K</code> 在站 <code>19</code> 上听到这个请求后，因为自己知道如何路由前往 <code>E</code>，就可以回复一个 ARP 响应把自己的 MAC <code>19</code> 报给 <code>L</code>。如下图所示，<code>L</code> 的本地缓存表原本通过普通 ARP 只记录了同网段邻居 <code>M -&gt; enet/15</code>，收到路由器代理回复后又动态写入了 <code>E -&gt; enet/19</code>：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183458258.png" alt="ARP 缓存从同网段映射 M 扩展到代理 ARP 映射 E"></p>
+<p>在配置了正常子网掩码和默认网关的标准网络中，<code>L</code> 无需如此，它会直接用 ARP 查询默认网关的 MAC 地址。</p>
 <h2 id="NAT">NAT</h2>
 <p>IPv4 地址总共只有 32 位，公网地址资源早已捉襟见肘，因此 RFC 规范专门划出了诸如 <code>10.0.0.0/8</code>、<code>172.16.0.0/12</code>、<code>192.168.0.0/16</code> 等私有地址段，供校园网、企业网和家庭局域网内部自由重复使用——两所不同的学校内部都可以同时使用 <code>10.8.8.8</code>。然而，公网骨干路由器上并不存在通往私有地址的路由，一旦这些主机主动访问互联网，数据包不仅发出去后服务器不知道往哪回复，甚至在半路就会被拦截。网络地址转换（NAT）正是用来跨越这个鸿沟的：出口网关在转发内网发往公网的包时，把私有源 IP 改写为网关自己的公网 IP。更进一步地，为了让内网里成百上千台设备的多条连接能够同时共用网关的同一个公网 IP，网关必须连同传输层端口号一起改写并记录映射关系，这种最常见的方式称为 NAPT（网络地址端口转换），也常称作 PAT（端口地址转换）。</p>
-<p>对照下图中的箭头与数据流，可以追踪一次客户端发起请求并收到回复的完整转换过程（中间的 <code>Netgate</code> 是 NAT 网关，内侧接口地址为 <code>192.168.1.1</code>，外侧公网接口地址为 <code>202.120.40.85</code>；底部红色表格是它维护的映射表）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226165929028.png" alt="多台内网主机通过 PAT 路由器共用一个公网 IP"></p>
+<p>上图展示了典型的 PAT 路由器及其映射表：内网主机 A（<code>10.1.1.1:3759</code>）和主机 B（<code>10.1.1.2:2119</code>）同时访问公网上的 <code>www.test.com</code>（<code>100.1.1.1:80</code>），路由器将两者的源 IP 都改写为自己的公网地址 <code>200.1.1.1</code>（许多设备还会把冲突的源端口一并映射成新端口），同时保留目的 IP 与目的端口不变。对照下面另一幅带双向箭头的示意图，可以追踪一次客户端发起请求并收到回复的完整转换过程（中间的 <code>Netgate</code> 是 NAT 网关，内侧接口地址为 <code>192.168.1.1</code>，外侧公网接口地址为 <code>202.120.40.85</code>；底部红色表格是它维护的映射表）：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150316294.png" alt="网关对出站请求和入站回复进行相反方向的地址与端口转换"></p>
 <table>
 <thead>
@@ -392,488 +526,196 @@
 <h2 id="一次网页请求">一次网页请求</h2>
 <p>把前面介绍的 DNS、路由、ARP、NAT 和逐层封装串在一起，就可以追踪一次真实网页请求的完整网络路径。下图中，校园网内网段 <code>192.168.0.0/24</code> 上的三台主机 <code>A</code>（<code>192.168.0.2</code>）、<code>B</code>（<code>192.168.0.3</code>）和 <code>C</code>（<code>192.168.0.4</code>）共享同一台校园网关 <code>G</code>；网关 <code>G</code> 连接两个网络，因此左右两个网络接口各有归属不同网段的 IP——内侧接口为 <code>192.168.0.1</code>，外侧公网接口为 <code>202.120.40.82</code>。图右侧展示了两种不同的访问路径：直连访问公网上的百度服务器（<code>220.181.57.217</code>），或者配置代理后先连接到代理服务器（<code>106.185.46.164</code>），再由代理向 Google（<code>173.194.38.198</code>）发起另一段连接。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150314773.png" alt="校园网主机、网关两侧接口、远端站点与可选代理"></p>
-<p>以主机 <code>C</code> 直接访问百度为例，沿着建立第一条 TCP 连接的第一个 SYN 请求包，可以清晰看到网络层的 IP 地址和链路层的 MAC 地址各自在何时变化、何时不变：</p>
+<p>以主机 <code>C</code> 直接访问百度为例。在编写应用代码调用 <code>connect()</code> 时，程序员看到的是主机 <code>C</code>（<code>192.168.0.4</code>）与百度（<code>220.181.57.217</code>）之间的一条逻辑直连，但底层网络栈必须在每一跳动态填写和改写链路层 MAC 地址与（经过 NAT 时的）IP/端口：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183458845.png" alt="应用层视角下主机 C 与百度服务器的逻辑直连"></p>
+<p>沿着建立第一条 TCP 连接的第一个 SYN 请求包，对照下面的逐跳首部演变图，可以直观看到每一跳中蓝色报文条上哪些字段发生变化、哪些字段保持不变：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183459406.png" alt="从应用层、操作系统、网关 Router-1 到 Router-2 的逐跳首部改写过程"></p>
 <ol>
 <li>应用发起请求：<code>C</code> 上的浏览器首先通过 DNS 解析取得 <code>www.baidu.com</code> 对应的公网 IP 地址（图中示例为 <code>220.181.57.217</code>），随后针对该目的 IP 和 HTTP 服务端口（如 80）调用 <code>connect()</code>，触发操作系统内核的 TCP 协议栈准备发送连接请求。</li>
 <li>主机查表与 ARP 解析：<code>C</code> 的操作系统用子网掩码检查目的 IP <code>220.181.57.217</code>，发现它不在本地子网 <code>192.168.0.0/24</code> 内，因此查询路由表匹配到默认网关 <code>192.168.0.1</code>。如果 <code>C</code> 的本地 ARP 缓存里还没有 <code>192.168.0.1</code> 的记录，<code>C</code> 会先在校园网局域网内广播 ARP 请求查询网关内侧接口的 MAC 地址。拿到网关 MAC 后，<code>C</code> 构造以太网帧发出：帧头的目的 MAC 写网关 <code>G</code>，而里面封装的 IP 包目的 IP 仍填着百度的 <code>220.181.57.217</code>。</li>
 <li>网关转发与 NAT 转换：网关 <code>G</code> 收到目的 MAC 为自己的以太网帧后，剥去链路层封装取出 IP 包。由于目的 IP 不是网关自己，<code>G</code> 查询转发表决定出接口和下一跳，将 TTL 减 1；因为出口开启了 NAT（PAT），<code>G</code> 还会把私有源 IP <code>192.168.0.4</code> 和源端口改写为公网端点 <code>202.120.40.82</code> 及分配的映射端口，更新校验和后，用外侧出接口的链路协议重新封装成新帧交给下一跳路由器。</li>
 <li>沿途接力与返回路径：互联网上的后续路由器重复“拆帧 → 查表 → 减 TTL → 重组新帧”的逐跳转发（整个过程里，如果不经过其他 NAT，包内的目的 IP 始终是 <code>220.181.57.217</code>，而每跳帧头的源/目的 MAC 地址都在更换）。最后一台直连百度机房以太网的路由器收到包后，通过 ARP 取得百度服务器网卡的 MAC 地址，封装后交付服务器。服务器构造回复包时，以它看到的目的端 <code>202.120.40.82</code> 及对应端口作为目的地发回校园网，网关 <code>G</code> 收到后查 NAT 映射表还原为 <code>192.168.0.4</code> 和原端口，再通过内网以太网帧交还给 <code>C</code>。</li>
 </ol>
+<p>下表把这次请求从应用层到百度的逐跳地址变换集中对比（假设 <code>C</code> 的临时端口为 <code>p</code>，<code>G</code> 映射后的公网端口为 <code>p'</code>，<code>Router-2</code> 为直连百度机房的最后一跳路由器）：</p>
+<table>
+<thead>
+<tr>
+<th>所在位置</th>
+<th>源 MAC</th>
+<th>目的 MAC</th>
+<th>源 IP 和端口</th>
+<th>目的 IP 和端口</th>
+<th>这一步做了什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Node-C 应用层</td>
+<td>无</td>
+<td>无</td>
+<td>系统自动分配</td>
+<td><code>220.181.57.217:80</code></td>
+<td>调用 <code>connect()</code> 如同直连百度</td>
+</tr>
+<tr>
+<td>Node-C 发往网关 G</td>
+<td>C 的 MAC</td>
+<td>G 内侧 MAC</td>
+<td><code>192.168.0.4:p</code></td>
+<td><code>220.181.57.217:80</code></td>
+<td>查路由表选默认网关，ARP 得 G 的 MAC</td>
+</tr>
+<tr>
+<td>网关 G（Router-1）发往下一跳</td>
+<td>G 外侧 MAC</td>
+<td>下一跳路由器 MAC</td>
+<td><code>202.120.40.82:p'</code></td>
+<td><code>220.181.57.217:80</code></td>
+<td>TTL 减 1，PAT 改写源 IP/端口并更新校验和</td>
+</tr>
+<tr>
+<td>Router-2 发往百度</td>
+<td>Router-2 内侧 MAC</td>
+<td>百度服务器 MAC</td>
+<td><code>202.120.40.82:p'</code></td>
+<td><code>220.181.57.217:80</code></td>
+<td>直连目标网段，目的 MAC 改为百度 MAC</td>
+</tr>
+</tbody>
+</table>
 <blockquote>
 <p>C 明明已经通过 DNS 知道了百度服务器的 IP，为什么还要先查网关的 MAC？IP 地址指出的是跨网旅途的最终目的地，而以太网帧里的目的 MAC 决定的是“本段局部链路上由哪块网卡把这帧收下来”。百度服务器远在公网另一端，根本收不到校园网内部的以太网信号和 ARP 广播，因此主机 <code>C</code> 只能先在本地链路上把帧交付给它能够直接触及、且有能力继续往外转发的下一站——默认网关。</p>
 </blockquote>
 <h2 id="ARP-欺骗">ARP 欺骗</h2>
 <p>ARP 协议在设计时诞生于互信的早期局域网环境，没有自带任何身份认证或签名机制——只要一台主机收到一个合法格式的 ARP 响应，不管自己此前有没有问过（即无端 ARP / 免费 ARP），往往都会信任并更新自己的 ARP 缓存。如果局域网内的某台设备故意发送伪造的 ARP 响应，就能把原本属于正常设备的 IP 地址绑定到攻击者的 MAC 地址上，这种攻击称为 ARP 缓存投毒（ARP cache poisoning）或 ARP 欺骗。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261105150313981.png" alt="两台目标主机的 ARP 缓存同时把对方的 IP 映射到攻击者的 MAC"></p>
-<p>结合上图中的地址来追踪一次典型的双向投毒过程：两台受害主机 <code>T1</code>（IP <code>10.0.0.1</code>、MAC <code>aa:aa:aa:aa</code>）、<code>T2</code>（IP <code>10.0.0.2</code>、MAC <code>bb:bb:bb:bb</code>）和攻击者 <code>Hacker</code>（IP <code>10.0.0.3</code>、MAC <code>cc:cc:cc:cc</code>）接在同一台以太网交换机上。只要攻击者单方面向 <code>T1</code> 发送伪造的 ARP 响应，声称“<code>10.0.0.2</code> 对应的 MAC 是 <code>cc:cc:cc:cc</code>”，<code>T1</code> 的 ARP 缓存就会被改写；此后 <code>T1</code> 发往 <code>T2</code> 的数据包虽然 IP 首部依然写着目的 IP <code>10.0.0.2</code>，但以太网帧头的目的 MAC 却写成了 <code>cc:cc:cc:cc</code>，交换机于是会乖乖把帧送到攻击者端口——即使 <code>T2</code> 从未收到任何伪造报文，<code>T1</code> 的去程流量也已经改道。图中展示的则是双向欺骗：攻击者同时向 <code>T2</code> 声称“<code>10.0.0.1</code> 对应的 MAC 是 <code>cc:cc:cc:cc</code>”，让两台目标主机的 ARP 缓存同时指向自己。此时如果攻击者开启 IP 转发（充当“隐形中继”），把收到的帧按真实的 <code>bb:bb:bb:bb</code> 和 <code>aa:aa:aa:aa</code> 转发给对端，<code>T1</code> 和 <code>T2</code> 依然能正常通信，但双向的所有明文或加密流量都会经过攻击者，形成中间人攻击（MITM）；如果攻击者收到帧后直接丢弃，两端之间的局域网通信就会彻底中断。</p>
+<p>结合拓扑中的地址来追踪 ARP 缓存投毒的过程：两台受害主机 <code>T1</code>（单向示例图中记为 <code>A</code>，IP <code>10.0.0.1</code>、MAC <code>aa:aa:aa:aa</code>）、<code>T2</code>（单向示例图中记为 <code>B</code>，IP <code>10.0.0.2</code>、MAC <code>bb:bb:bb:bb</code>）和攻击者 <code>Hacker</code>（IP <code>10.0.0.3</code>、MAC <code>cc:cc:cc:cc</code>）接在同一台以太网交换机上。</p>
+<p>先看单向 ARP 欺骗：左图中，攻击者单方面向 <code>A</code> 发送伪造的 ARP 响应，声称 <code>10.0.0.2</code> 对应的 MAC 是 <code>cc:cc:cc:cc</code>；右图中，<code>A</code> 的 ARP 缓存表被改写（红色 <code>cc:cc:cc:cc</code>），即便 <code>B</code> 从未收到任何伪造报文，<code>A</code> 发往 <code>B</code> 的以太网帧头目的 MAC 已变成 <code>cc:cc:cc:cc</code>，交换机会把去程流量送往攻击者端口。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183500109.png" alt="单向 ARP 欺骗中发送伪造响应及目标主机缓存中毒"></p>
+<p>如果攻击者进一步实施双向中间人攻击（MITM），在毒化 <code>T1</code> 之后再向 <code>T2</code> 发送伪造响应 <code>10.0.0.1 → cc:cc:cc:cc</code>（如下图），就能让两台目标主机的缓存表同时把对方 IP 映射到 <code>cc:cc:cc:cc</code>（对应本节开头给出的双端中毒状态图）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183500682.png" alt="双向中间人攻击中攻击者继续向 T2 发送伪造 ARP 响应"></p>
+<p>双端缓存均中毒后，只要攻击者开启帧转发充当“隐形中继”，双向流量便按下面两幅图所示的红色虚线路径流动：左图中 <code>T1</code> 发往 <code>T2</code> 的报文先经交换机送到 <code>Hacker</code>，再由 <code>Hacker</code> 转交给 <code>T2</code>；右图中 <code>T2</code> 发回 <code>T1</code> 的报文同样先交给 <code>Hacker</code>，再中继回 <code>T1</code>。两台目标主机表面上通信正常，但所有往来数据都已暴露在攻击者面前；若攻击者直接丢弃收到的帧，则会造成拒绝服务中断通信。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261226183501252.png" alt="双向 ARP 欺骗后攻击者分别中继 T1 到 T2 与 T2 到 T1 的流量"></p>
+<p>下表汇总了单向欺骗与双向中间人攻击（MITM）中各步伪造报文和两台目标主机的缓存状态变化：</p>
+<table>
+<thead>
+<tr>
+<th>步骤</th>
+<th>攻击者发送的伪造报文</th>
+<th>T1 缓存（10.0.0.2 对应）</th>
+<th>T2 缓存（10.0.0.1 对应）</th>
+<th>流量走向</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>初始状态</td>
+<td>无</td>
+<td><code>bb:bb:bb:bb</code>（正常）</td>
+<td><code>aa:aa:aa:aa</code>（正常）</td>
+<td>T1 与 T2 直接经交换机互通</td>
+</tr>
+<tr>
+<td>单向投毒</td>
+<td>向 T1 发 <code>10.0.0.2 → cc:cc:cc:cc</code></td>
+<td><code>cc:cc:cc:cc</code>（已投毒）</td>
+<td><code>aa:aa:aa:aa</code>（未变）</td>
+<td>T1 发往 T2 的帧被送给 Hacker</td>
+</tr>
+<tr>
+<td>双向投毒</td>
+<td>再向 T2 发 <code>10.0.0.1 → cc:cc:cc:cc</code></td>
+<td><code>cc:cc:cc:cc</code>（已投毒）</td>
+<td><code>cc:cc:cc:cc</code>（已投毒）</td>
+<td>T1 与 T2 的双向流量均先到 Hacker</td>
+</tr>
+</tbody>
+</table>
 <p>因为操作系统的动态 ARP 缓存条目会在一段时间后老化过期，或者在真正的主机恰好发回正常 ARP 报文时被纠正，攻击者通常需要以固定间隔反复发送伪造响应来维持投毒状态（课程演示中以约 40 秒作为刷新周期，具体间隔取决于目标系统的缓存超时策略）。实际攻防工具如 <code>Hunt</code> 或 <code>Ettercap</code> 即可自动化完成发包与流量中继；课程同时指出，在某些 Unix 系统中，管理员或工具也可以通过 <code>ifconfig -arp</code> 关闭网络接口自身的常规 ARP 响应处理——需要分清的是，转发收到的帧与修改本机接口自身的 ARP 行为是两项各自独立的操作。</p>
 <p>针对 ARP 欺骗的防御需要在管理成本与安全性之间权衡。最直接的做法是在关键主机或网关上配置静态 ARP 条目，把核心设备的 IP 与 MAC 写死，使动态收到的 ARP 响应无法覆盖它们；但如果为全网每一台普通主机都维护静态绑定，一旦某台设备更换网卡或调整 IP，全网的静态表都得同步修改，运维代价极高。另一种被动监测方案是在局域网内运行类似 <code>Arpwatch</code> 的监听程序：它持续旁路监听网段里的 ARP 报文并记录长期稳定的 IP 与 MAC 对应关系，一旦发现某个 IP 突然切换到另一个陌生的 MAC，或者在两个 MAC 地址之间频繁来回跳变，就立即向管理员发出告警以便核查。</p>
-</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/11/05/SE3331_13/">https://acannedfish.github.io/2026/11/05/SE3331_13/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background13.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related  no-desc" href="/2026/11/05/SE3331_12/" title="计算机系统工程-12：网络分层与链路层"><img class="cover" src="/img/background12.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">计算机系统工程-12：网络分层与链路层</div></div></div></a><a class="pagination-related  no-desc" href="/2026/11/22/SE3331_14/" title="计算机系统工程-14：数据中心网络与 RDMA"><img class="cover" src="/img/background14.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of next post"><div class="info text-right"><div class="info-1"><div class="info-item-1">下一篇</div><div class="info-item-2">计算机系统工程-14：数据中心网络与 RDMA</div></div></div></a></nav><div class="relatedPosts"><div class="headline"><i class="fas fa-thumbs-up fa-fw"></i><span>相关推荐</span></div><div class="relatedPosts-list"><a class="pagination-related no-desc" href="/2026/11/05/SE3331_12/" title="计算机系统工程-12：网络分层与链路层"><img class="cover" src="/img/background12.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-05</div><div class="info-item-2">计算机系统工程-12：网络分层与链路层</div></div></div></a><a class="pagination-related no-desc" href="/2026/06/23/SE2302_07/" title="计算机系统基础-07：网络"><img class="cover" src="/img/background9.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-06-23</div><div class="info-item-2">计算机系统基础-07：网络</div></div></div></a><a class="pagination-related no-desc" href="/2026/11/22/SE3331_14/" title="计算机系统工程-14：数据中心网络与 RDMA"><img class="cover" src="/img/background14.png" alt="cover"><div class="info text-center"><div class="info-1"><div class="info-item-1"><i class="far fa-calendar-alt fa-fw"></i> 2026-11-22</div><div class="info-item-2">计算机系统工程-14：数据中心网络与 RDMA</div></div></div></a></div></div><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%8B%E4%B8%80%E8%B7%B3"><span class="toc-number">1.</span> <span class="toc-text">下一跳</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E7%8A%B6%E6%80%81%E8%B7%AF%E7%94%B1"><span class="toc-number">2.</span> <span class="toc-text">链路状态路由</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E7%9F%AD%E8%B7%AF%E5%BE%84"><span class="toc-number">2.1.</span> <span class="toc-text">最短路径</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B7%9D%E7%A6%BB%E5%90%91%E9%87%8F%E8%B7%AF%E7%94%B1"><span class="toc-number">3.</span> <span class="toc-text">距离向量路由</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%90%E8%BD%AE%E6%9B%B4%E6%96%B0"><span class="toc-number">3.1.</span> <span class="toc-text">逐轮更新</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AE%A1%E6%95%B0%E5%88%B0%E6%97%A0%E7%A9%B7"><span class="toc-number">3.2.</span> <span class="toc-text">计数到无穷</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%A4%E6%8D%A2%E5%BC%80%E9%94%80"><span class="toc-number">3.3.</span> <span class="toc-text">交换开销</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%88%86%E5%B1%82%E8%B7%AF%E7%94%B1"><span class="toc-number">4.</span> <span class="toc-text">分层路由</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8C%BA%E5%9F%9F%E4%B8%8E%E5%89%8D%E7%BC%80"><span class="toc-number">4.1.</span> <span class="toc-text">区域与前缀</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84%E5%90%91%E9%87%8F"><span class="toc-number">4.2.</span> <span class="toc-text">路径向量</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#BGP-%E7%AD%96%E7%95%A5"><span class="toc-number">4.3.</span> <span class="toc-text">BGP 策略</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#IP-%E5%8C%85%E8%BD%AC%E5%8F%91"><span class="toc-number">5.</span> <span class="toc-text">IP 包转发</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%94%B6%E5%8C%85%E4%B8%8E%E5%8F%91%E5%8C%85"><span class="toc-number">5.1.</span> <span class="toc-text">收包与发包</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AF%E4%BB%B6%E8%BD%AC%E5%8F%91"><span class="toc-number">5.2.</span> <span class="toc-text">软件转发</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%A5%E5%A4%AA%E7%BD%91%E4%B8%8E-ARP"><span class="toc-number">6.</span> <span class="toc-text">以太网与 ARP</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%B1%E4%BA%AB%E4%BB%8B%E8%B4%A8"><span class="toc-number">6.1.</span> <span class="toc-text">共享介质</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9C%B0%E5%9D%80%E8%A7%A3%E6%9E%90"><span class="toc-number">6.2.</span> <span class="toc-text">地址解析</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#NAT"><span class="toc-number">7.</span> <span class="toc-text">NAT</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E6%AC%A1%E7%BD%91%E9%A1%B5%E8%AF%B7%E6%B1%82"><span class="toc-number">8.</span> <span class="toc-text">一次网页请求</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ARP-%E6%AC%BA%E9%AA%97"><span class="toc-number">9.</span> <span class="toc-text">ARP 欺骗</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
-  const showKatex = () => {
-    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
-  }
 
-  if (!window.katex_js_css) {
-    window.katex_js_css = true
-    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
-    if (false) {
-      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
-    }
-  }
-
-  showKatex()
-})()</script><script>(() => {
-  const parseViewBox = viewBox => {
-    if (!viewBox) return null
-    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
-    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
-    return parts
-  }
-
-  const getSvgViewBox = svg => {
-    const attr = parseViewBox(svg.getAttribute('viewBox'))
-    if (attr) return attr
-
-    // Fallback: use bbox to build a viewBox
-    try {
-      const bbox = svg.getBBox()
-      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
-    } catch (e) {
-      // getBBox may fail on some edge cases; ignore
-    }
-
-    const w = Number(svg.getAttribute('width')) || 0
-    const h = Number(svg.getAttribute('height')) || 0
-    if (w > 0 && h > 0) return [0, 0, w, h]
-    return [0, 0, 100, 100]
-  }
-
-  const setSvgViewBox = (svg, vb) => {
-    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
-  }
-
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
-
-  const openSvgInNewTab = ({ source, initViewBox }) => {
-    const getClonedSvg = () => {
-      if (typeof source === 'string') {
-        const template = document.createElement('template')
-        template.innerHTML = source.trim()
-        const svg = template.content.querySelector('svg')
-        return svg ? svg.cloneNode(true) : null
-      }
-      if (source && typeof source.cloneNode === 'function') {
-        return source.cloneNode(true)
-      }
-      return null
-    }
-
-    const clone = getClonedSvg()
-    if (!clone) return
-    if (initViewBox && initViewBox.length === 4) {
-      clone.setAttribute('viewBox', initViewBox.join(' '))
-    }
-    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
-      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
-    }
-    // inject background to match current theme
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
-    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
-    if (!clone.style.background) clone.style.background = bg
-
-    const serializer = new XMLSerializer()
-    const svgSource = serializer.serializeToString(clone)
-    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
-      <style>
-        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
-        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
-      </style>
-      </head><body>${svgSource}</body></html>`
-    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank', 'noopener')
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
-  }
-
-  const attachMermaidViewerButton = wrap => {
-    let btn = wrap.querySelector('.mermaid-open-btn')
-    if (!btn) {
-      btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'mermaid-open-btn'
-      wrap.appendChild(btn)
-    }
-
-    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
-
-    if (!btn.__mermaidViewerBound) {
-      btn.addEventListener('click', e => {
-        e.preventDefault()
-        e.stopPropagation()
-        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
-        if (!svg) return
-        const initViewBox = wrap.__mermaidInitViewBox
-        if (typeof svg === 'string') {
-          openSvgInNewTab({ source: svg, initViewBox })
-          return
-        }
-        openSvgInNewTab({ source: svg, initViewBox })
-      })
-      btn.__mermaidViewerBound = true
-    }
-  }
-
-  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
-  const zoomAtPoint = (vb, factor, px, py) => {
-    const w = vb[2] * factor
-    const h = vb[3] * factor
-    const nx = px - (px - vb[0]) * factor
-    const ny = py - (py - vb[1]) * factor
-    return [nx, ny, w, h]
-  }
-
-  const initMermaidGestures = wrap => {
-    const svg = wrap.querySelector('svg')
-    if (!svg) return
-
-    // Ensure viewBox exists so gestures always work
-    const initVb = getSvgViewBox(svg)
-    wrap.__mermaidInitViewBox = initVb
-    wrap.__mermaidCurViewBox = initVb.slice()
-    setSvgViewBox(svg, initVb)
-
-    // Avoid binding multiple times on themeChange/pjax
-    if (wrap.__mermaidGestureBound) return
-    wrap.__mermaidGestureBound = true
-
-    // Helper: map client (viewport) coordinate -> viewBox coordinate
-    const clientToViewBox = (clientX, clientY) => {
-      const rect = svg.getBoundingClientRect()
-      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
-      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
-      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
-      return { x, y, rect, vb }
-    }
-
-    const state = {
-      pointers: new Map(),
-      startVb: null,
-      startDist: 0,
-      startCenter: null
-    }
-
-    const clampVb = vb => {
-      const init = wrap.__mermaidInitViewBox || vb
-      const minW = init[2] * 0.1
-      const maxW = init[2] * 10
-      const minH = init[3] * 0.1
-      const maxH = init[3] * 10
-      vb[2] = clamp(vb[2], minW, maxW)
-      vb[3] = clamp(vb[3], minH, maxH)
-      return vb
-    }
-
-    const setCurVb = vb => {
-      vb = clampVb(vb)
-      wrap.__mermaidCurViewBox = vb
-      setSvgViewBox(svg, vb)
-    }
-
-    const onPointerDown = e => {
-      // Allow only primary button for mouse
-      if (e.pointerType === 'mouse' && e.button !== 0) return
-      svg.setPointerCapture(e.pointerId)
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      if (state.pointers.size === 1) {
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      } else if (state.pointers.size === 2) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        state.startDist = Math.hypot(dx, dy)
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
-      }
-    }
-
-    const onPointerMove = e => {
-      if (!state.pointers.has(e.pointerId)) return
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      // Pan with 1 pointer
-      if (state.pointers.size === 1 && state.startVb) {
-        const p = [...state.pointers.values()][0]
-        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
-        // movementX/Y unreliable on touch, compute from stored last position
-        const last = wrap.__mermaidLastSinglePointer || p
-        const dxClient = p.x - last.x
-        const dyClient = p.y - last.y
-        wrap.__mermaidLastSinglePointer = p
-
-        const { rect } = clientToViewBox(p.x, p.y)
-        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        const dx = dxClient * (vb[2] / rect.width)
-        const dy = dyClient * (vb[3] / rect.height)
-        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
-        return
-      }
-
-      // Pinch zoom with 2 pointers
-      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        const dist = Math.hypot(dx, dy)
-        if (!dist) return
-        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
-
-        const cx = (pts[0].x + pts[1].x) / 2
-        const cy = (pts[0].y + pts[1].y) / 2
-        const centerClient = { x: cx, y: cy }
-
-        const pxy = clientToViewBox(centerClient.x, centerClient.y)
-        const cpx = pxy.x
-        const cpy = pxy.y
-
-        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
-        setCurVb(vb)
-      }
-    }
-
-    const onPointerUpOrCancel = e => {
-      state.pointers.delete(e.pointerId)
-      if (state.pointers.size === 0) {
-        state.startVb = null
-        state.startDist = 0
-        state.startCenter = null
-        wrap.__mermaidLastSinglePointer = null
-      } else if (state.pointers.size === 1) {
-        // reset single pointer baseline to avoid jump
-        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
-      }
-    }
-
-    // Wheel zoom (mouse/trackpad)
-    const onWheel = e => {
-      // ctrlKey on mac trackpad pinch; we treat both as zoom
-      e.preventDefault()
-      const delta = e.deltaY
-      const zoomFactor = delta > 0 ? 1.1 : 0.9
-      const { x, y } = clientToViewBox(e.clientX, e.clientY)
-      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
-    }
-
-    const onDblClick = () => {
-      const init = wrap.__mermaidInitViewBox
-      if (!init) return
-      wrap.__mermaidCurViewBox = init.slice()
-      setSvgViewBox(svg, init)
-    }
-
-    svg.addEventListener('pointerdown', onPointerDown)
-    svg.addEventListener('pointermove', onPointerMove)
-    svg.addEventListener('pointerup', onPointerUpOrCancel)
-    svg.addEventListener('pointercancel', onPointerUpOrCancel)
-    svg.addEventListener('wheel', onWheel, { passive: false })
-    svg.addEventListener('dblclick', onDblClick)
-  }
-
-  const runMermaid = ele => {
-    window.loadMermaid = true
-    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
-
-    ele.forEach((item, index) => {
-      const mermaidSrc = item.firstElementChild
-
-      // Clear old render (themeChange/pjax will rerun)
-      const oldSvg = item.querySelector('svg')
-      if (oldSvg) oldSvg.remove()
-      item.__mermaidGestureBound = false
-
-      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
-      if (!config.theme) {
-        config.theme = theme
-      }
-      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
-      const mermaidID = `mermaid-${index}`
-      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
-
-      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
-      const renderMermaid = svg => {
-        mermaidSrc.insertAdjacentHTML('afterend', svg)
-        if (false) initMermaidGestures(item)
-        item.__mermaidOriginalSvg = svg
-        if (false) attachMermaidViewerButton(item)
-      }
-
-
-      // mermaid v9 and v10 compatibility
-      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
-    })
-  }
-
-  const codeToMermaid = () => {
-    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
-    if (codeMermaidEle.length === 0) return
-
-    codeMermaidEle.forEach(ele => {
-      const preEle = document.createElement('pre')
-      preEle.className = 'mermaid-src'
-      preEle.hidden = true
-      preEle.textContent = ele.textContent
-      const newEle = document.createElement('div')
-      newEle.className = 'mermaid-wrap'
-      newEle.appendChild(preEle)
-      ele.parentNode.replaceWith(newEle)
-    })
-  }
-
-  const loadMermaid = () => {
-    if (true) codeToMermaid()
-    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
-    if ($mermaid.length === 0) return
-
-    const runMermaidFn = () => runMermaid($mermaid)
-    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
-    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
-  }
-
-  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
-  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
-})()</script><script>(() => {
-  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
-  const option = null
-
-  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
-
-  const createScriptElement = config => {
-    const ele = document.createElement('script')
-    Object.entries(config).forEach(([key, value]) => {
-      ele.setAttribute(key, value)
-    })
-    return ele
-  }
-
-  const loadGiscus = (el = document, key) => {
-    const mappingConfig = isShuoshuo
-      ? { 'data-mapping': 'specific', 'data-term': key }
-      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
-
-    const giscusConfig = {
-      src: 'https://giscus.app/client.js',
-      'data-repo': 'aCannedFish/giscus',
-      'data-repo-id': 'R_kgDOTFuj9Q',
-      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
-      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
-      'data-reactions-enabled': '1',
-      crossorigin: 'anonymous',
-      async: true,
-      ...option,
-      ...mappingConfig
-    }
-
-    const scriptElement = createScriptElement(giscusConfig)
-
-    el.querySelector('#giscus-wrap').appendChild(scriptElement)
-
-    if (isShuoshuo) {
-      window.shuoshuoComment.destroyGiscus = () => {
-        if (el.children.length) {
-          el.innerHTML = ''
-          el.classList.add('no-comment')
-        }
-      }
-    }
-  }
-
-  const changeGiscusTheme = theme => {
-    const iframe = document.querySelector('#giscus-wrap iframe')
-    if (iframe) {
-      const message = {
-        giscus: {
-          setConfig: {
-            theme: getGiscusTheme(theme)
-          }
-        }
-      }
-      iframe.contentWindow.postMessage(message, 'https://giscus.app')
-    }
-  }
-
-  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
-
-  if (isShuoshuo) {
-    'Giscus' === 'Giscus'
-      ? window.shuoshuoComment = { loadComment: loadGiscus }
-      : window.loadOtherComment = loadGiscus
-    return
-  }
-
-  if ('Giscus' === 'Giscus' || !false) {
-    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
-    else loadGiscus()
-  } else {
-    window.loadOtherComment = loadGiscus
-  }
-})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
-  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
-  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
-
-  window.pjax = new Pjax({
-    elements: 'a:not([target="_blank"])',
-    selectors: pjaxSelectors,
-    switches: navigationSwitches,
-    cacheBust: false,
-    analytics: false,
-    scrollRestoration: true,
-    // Route switches position new pages before their first painted frame.
-    scrollTo: false
-  })
-
-  const triggerPjaxFn = (val) => {
-    if (!val) return
-    Object.values(val).forEach(fn => {
-      try {
-        fn()
-      } catch (err) {
-        console.debug('Pjax callback failed:', err)
-      }
-    })
-  }
-
-  document.addEventListener('pjax:send', () => {
-    // removeEventListener
-    btf.removeGlobalFnEvent('pjaxSendOnce')
-    btf.removeGlobalFnEvent('themeChange')
-
-    // reset readmode
-    const $bodyClassList = document.body.classList
-    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
-
-    triggerPjaxFn(window.globalFn.pjaxSend)
-  })
-
-  document.addEventListener('pjax:complete', () => {
-    btf.removeGlobalFnEvent('pjaxCompleteOnce')
-    document.querySelectorAll('script[data-pjax]').forEach(item => {
-      const newScript = document.createElement('script')
-      const content = item.text || item.textContent || item.innerHTML || ""
-      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
-      newScript.appendChild(document.createTextNode(content))
-      item.parentNode.replaceChild(newScript, item)
-    })
-
-    triggerPjaxFn(window.globalFn.pjaxComplete)
-  })
-
-  document.addEventListener('pjax:error', e => {
-    if (e.request.status === 404) {
-      false
-        ? pjax.loadUrl('/404.html')
-        : window.location.href = e.request.responseURL
-    }
-  })
-})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
+      </div>
+
+      
+        <aside class="post-copyright" aria-label="版权信息">
+          <div>作者：aCannedFish</div>
+          <div>许可：<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></div>
+        </aside>
+      
+
+      
+        <nav class="post-nav" aria-label="同系列章节导航">
+          
+            <a href="/2026/11/05/SE3331_12/" class="post-nav__card">
+              <span class="post-nav__label">← 上一篇</span>
+              <span class="post-nav__title">计算机系统工程-12：网络分层与链路层</span>
+            </a>
+          
+
+          
+            <a href="/2026/11/05/SE3331_14/" class="post-nav__card post-nav__card--next">
+              <span class="post-nav__label">下一篇 →</span>
+              <span class="post-nav__title">计算机系统工程-14：端到端层与拥塞控制</span>
+            </a>
+          
+        </nav>
+      
+
+      
+<section class="giscus-section" aria-label="评论区">
+  <h2 class="giscus-section__title">COMMENTS</h2>
+  <div
+    id="giscus-container"
+    data-giscus="true"
+    data-repo="aCannedFish/giscus"
+    data-repo-id="R_kgDOTFuj9Q"
+    data-category-id="DIC_kwDOTFuj9c4C_64q"
+    data-mapping="pathname"
+    data-reactions-enabled="1"
+    data-light-theme="light"
+    data-dark-theme="dark"
+    data-lang="zh-CN"
+  ></div>
+</section>
+
+
+    </div>
+
+    
+      <aside class="post-toc" id="desktop-toc" aria-label="文章目录">
+        <p class="post-toc__label">目录</p>
+        <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%8B%E4%B8%80%E8%B7%B3">下一跳</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E9%93%BE%E8%B7%AF%E7%8A%B6%E6%80%81%E8%B7%AF%E7%94%B1">链路状态路由</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%9C%80%E7%9F%AD%E8%B7%AF%E5%BE%84">最短路径</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%B7%9D%E7%A6%BB%E5%90%91%E9%87%8F%E8%B7%AF%E7%94%B1">距离向量路由</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%80%90%E8%BD%AE%E6%9B%B4%E6%96%B0">逐轮更新</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%AE%A1%E6%95%B0%E5%88%B0%E6%97%A0%E7%A9%B7">计数到无穷</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BA%A4%E6%8D%A2%E5%BC%80%E9%94%80">交换开销</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%88%86%E5%B1%82%E8%B7%AF%E7%94%B1">分层路由</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%8C%BA%E5%9F%9F%E4%B8%8E%E5%89%8D%E7%BC%80">区域与前缀</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%B7%AF%E5%BE%84%E5%90%91%E9%87%8F">路径向量</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#BGP-%E7%AD%96%E7%95%A5">BGP 策略</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#IP-%E5%8C%85%E8%BD%AC%E5%8F%91">IP 包转发</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%94%B6%E5%8C%85%E4%B8%8E%E5%8F%91%E5%8C%85">收包与发包</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AF%E4%BB%B6%E8%BD%AC%E5%8F%91">软件转发</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BB%A5%E5%A4%AA%E7%BD%91%E4%B8%8E-ARP">以太网与 ARP</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%85%B1%E4%BA%AB%E4%BB%8B%E8%B4%A8">共享介质</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%9C%B0%E5%9D%80%E8%A7%A3%E6%9E%90">地址解析</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#NAT">NAT</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%B8%80%E6%AC%A1%E7%BD%91%E9%A1%B5%E8%AF%B7%E6%B1%82">一次网页请求</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#ARP-%E6%AC%BA%E9%AA%97">ARP 欺骗</a></li></ul>
+      </aside>
+    
+  </div>
+</article>
+
+    </div>
+  </main>
+
+  
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <span>© 2026 aCannedFish</span>
+    <div class="site-footer__links">
+      
+        <a href="https://github.com/aCannedFish" class="site-footer__link" target="_blank" rel="noopener noreferrer">GITHUB ↗</a>
+      
+      
+        <a href="mailto:yuguanting@sjtu.edu.cn" class="site-footer__link">EMAIL</a>
+      
+      <button type="button" class="site-footer__link" id="back-to-top">TOP ↑</button>
+    </div>
+  </div>
+</footer>
+
+
+  <div id="flat-lightbox" class="flat-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" aria-hidden="true">
+    <button type="button" class="flat-lightbox__close" id="flat-lightbox-close" aria-label="关闭图片预览">ESC ×</button>
+    <img id="flat-lightbox-img" class="flat-lightbox__img" alt="">
+    <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=e8aa5106581a"></script>
+</body>
+</html>

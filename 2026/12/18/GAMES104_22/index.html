@@ -1,181 +1,220 @@
-<!DOCTYPE html><html lang="zh-CN" data-theme="light"><head><meta charset="UTF-8"><meta http-equiv="X-UA-Compatible" content="IE=edge"><meta name="viewport" content="width=device-width, initial-scale=1.0,viewport-fit=cover"><title>GAMES104-22 GPU驱动几何管线与Nanite | aCannedFish's Home</title><meta name="author" content="aCannedFish"><meta name="copyright" content="aCannedFish"><meta name="format-detection" content="telephone=no"><meta name="theme-color" content="#e7f3ed"><meta name="description" content="在实时渲染迈向“电影级真实感”的最后冲刺中，除了上一讲攻克的动态全局光照（Lumen），另一座横亘在所有游戏开发者面前的大山便是几何细节复杂度。几十年来，美术师一直被死死套在“多边形预算”的枷锁里：在 ZBrush 里雕刻出惊艳的 2000 万面影视级雕塑，却不得不痛苦地手动重拓扑减面到 2 万面、烘焙法线贴图、手工制作 4 级 LOD，还得提心吊胆地数着场景里的 DrawCall 数量。有没有一">
-<meta property="og:type" content="article">
-<meta property="og:title" content="GAMES104-22 GPU驱动几何管线与Nanite">
-<meta property="og:url" content="https://acannedfish.github.io/2026/12/18/GAMES104_22/index.html">
-<meta property="og:site_name" content="aCannedFish&#39;s Home">
-<meta property="og:description" content="在实时渲染迈向“电影级真实感”的最后冲刺中，除了上一讲攻克的动态全局光照（Lumen），另一座横亘在所有游戏开发者面前的大山便是几何细节复杂度。几十年来，美术师一直被死死套在“多边形预算”的枷锁里：在 ZBrush 里雕刻出惊艳的 2000 万面影视级雕塑，却不得不痛苦地手动重拓扑减面到 2 万面、烘焙法线贴图、手工制作 4 级 LOD，还得提心吊胆地数着场景里的 DrawCall 数量。有没有一">
-<meta property="og:locale" content="zh_CN">
-<meta property="og:image" content="https://acannedfish.github.io/img/background8.png">
-<meta property="article:published_time" content="2026-12-18T02:30:22.000Z">
-<meta property="article:modified_time" content="2026-12-18T04:46:28.849Z">
-<meta property="article:author" content="aCannedFish">
-<meta property="article:tag" content="几何管线">
-<meta name="twitter:card" content="summary">
-<meta name="twitter:image" content="https://acannedfish.github.io/img/background8.png"><script type="application/ld+json">{
-  "@context": "https://schema.org",
-  "@type": "BlogPosting",
-  "headline": "GAMES104-22 GPU驱动几何管线与Nanite",
-  "url": "https://acannedfish.github.io/2026/12/18/GAMES104_22/",
-  "image": "https://acannedfish.github.io/img/background8.png",
-  "datePublished": "2026-12-18T02:30:22.000Z",
-  "dateModified": "2026-12-18T04:46:28.849Z",
-  "author": [
-    {
-      "@type": "Person",
-      "name": "aCannedFish",
-      "url": "https://aCannedFish.github.io"
-    }
-  ]
-}</script><link rel="shortcut icon" href="/img/favicon.png"><link rel="canonical" href="https://acannedfish.github.io/2026/12/18/GAMES104_22/index.html"><link rel="preconnect" href="//cdn.jsdelivr.net"/><link rel="preconnect" href="//busuanzi.ibruce.info"/><link rel="stylesheet" href="/css/index.css?v=5.5.4&amp;site=d897aab3052c"><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@7.1.0/css/all.min.css"><script>
-    (() => {
-      
-    const saveToLocal = {
-      set: (key, value, ttl) => {
-        if (!ttl) return
-        const expiry = Date.now() + ttl * 86400000
-        localStorage.setItem(key, JSON.stringify({ value, expiry }))
-      },
-      get: key => {
-        const itemStr = localStorage.getItem(key)
-        if (!itemStr) return undefined
-        const { value, expiry } = JSON.parse(itemStr)
-        if (Date.now() > expiry) {
-          localStorage.removeItem(key)
-          return undefined
-        }
-        return value
-      }
-    }
-
-    window.btf = {
-      saveToLocal,
-      getScript: (url, attr = {}) => new Promise((resolve, reject) => {
-        const script = document.createElement('script')
-        script.src = url
-        script.async = true
-        Object.entries(attr).forEach(([key, val]) => script.setAttribute(key, val))
-        script.onload = script.onreadystatechange = () => {
-          if (!script.readyState || /loaded|complete/.test(script.readyState)) resolve()
-        }
-        script.onerror = reject
-        document.head.appendChild(script)
-      }),
-      getCSS: (url, id) => new Promise((resolve, reject) => {
-        const link = document.createElement('link')
-        link.rel = 'stylesheet'
-        link.href = url
-        if (id) link.id = id
-        link.onload = link.onreadystatechange = () => {
-          if (!link.readyState || /loaded|complete/.test(link.readyState)) resolve()
-        }
-        link.onerror = reject
-        document.head.appendChild(link)
-      }),
-      addGlobalFn: (key, fn, name = false, parent = window) => {
-        if (!true && key.startsWith('pjax')) return
-        const globalFn = parent.globalFn || {}
-        globalFn[key] = globalFn[key] || {}
-        globalFn[key][name || Object.keys(globalFn[key]).length] = fn
-        parent.globalFn = globalFn
-      }
-    }
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   
+  <title>GAMES104-22 GPU驱动几何管线与Nanite | aCannedFish&#39;s Home</title>
+  <link rel="icon" href="/img/favicon.png">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="description" content="aCannedFish&#39;s Home">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mf-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var next = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = next;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+  <link rel="stylesheet" href="/lib/katex/katex.min.css">
+  <style data-katex-display>
+    .katex .katex-mathml { display: none !important; }
+    .katex { display: inline !important; }
+    .katex-display > .katex { display: block !important; }
+  </style>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/base.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/layout.css?v=e8aa5106581a">
+  <link rel="stylesheet" href="/css/prose.css?v=e8aa5106581a">
+<meta name="generator" content="Hexo 7.3.0"></head>
+<body>
+  <div id="route-progress" aria-hidden="true"></div>
+  <div id="read-progress" aria-hidden="true"></div>
+
+  
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a href="/" class="site-brand" aria-label="返回主页">
+      <span>aCannedFish</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
       
-      const activateDarkMode = () => {
-        document.documentElement.setAttribute('data-theme', 'dark')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#10261d')
-        }
-      }
-      const activateLightMode = () => {
-        document.documentElement.setAttribute('data-theme', 'light')
-        if (document.querySelector('meta[name="theme-color"]') !== null) {
-          document.querySelector('meta[name="theme-color"]').setAttribute('content', '#e7f3ed')
-        }
-      }
-
-      btf.activateDarkMode = activateDarkMode
-      btf.activateLightMode = activateLightMode
-
-      const theme = saveToLocal.get('theme')
-    
-          theme === 'dark' ? activateDarkMode() : theme === 'light' ? activateLightMode() : null
         
+        
+        <a href="/" class="site-nav__link" data-nav-path="/">主页</a>
       
-      const asideStatus = saveToLocal.get('aside-status')
-      if (asideStatus !== undefined) {
-        document.documentElement.classList.toggle('hide-aside', asideStatus === 'hide')
-      }
+        
+        
+        <a href="/notes/" class="site-nav__link is-active" data-nav-path="/notes/" aria-current="page">笔记</a>
+      
+        
+        
+        <a href="/blogs/" class="site-nav__link" data-nav-path="/blogs/">博客</a>
+      
+        
+        
+        <a href="/about/" class="site-nav__link" data-nav-path="/about/">关于</a>
+      
+        
+        
+        <a href="/friends/" class="site-nav__link" data-nav-path="/friends/">友链</a>
+      
+        
+        
+        <a href="/search/" class="site-nav__link" data-nav-path="/search/">搜索</a>
+      
+    </nav>
+
+    <div class="site-actions">
+      <a href="/search/" class="icon-btn" aria-label="搜索 (快捷键 /)" title="搜索 (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span class="search-shortcut__kbd" aria-hidden="true">/</span>
+      </a>
+
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题" title="切换深浅色">
+        <span class="theme-toggle__moon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </span>
+        <span class="theme-toggle__sun" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"></line>
+            <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"></line>
+            <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"></line>
+            <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"></line>
+          </svg>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="mobile-drawer" id="mobile-drawer" aria-label="移动端导航" aria-hidden="true">
+  <ul class="mobile-drawer__list">
     
       
-    const detectApple = () => {
-      if (/iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent)) {
-        document.documentElement.classList.add('apple')
-      }
-    }
-    detectApple()
+      
+      <li>
+        <a href="/" class="mobile-drawer__link" data-nav-path="/">
+          <span>主页</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/notes/" class="mobile-drawer__link is-active" data-nav-path="/notes/" aria-current="page">
+          <span>笔记</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/blogs/" class="mobile-drawer__link" data-nav-path="/blogs/">
+          <span>博客</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/about/" class="mobile-drawer__link" data-nav-path="/about/">
+          <span>关于</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/friends/" class="mobile-drawer__link" data-nav-path="/friends/">
+          <span>友链</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/search/" class="mobile-drawer__link" data-nav-path="/search/">
+          <span>搜索</span>
+        </a>
+      </li>
+    
+  </ul>
+</nav>
+
+
   
-    })()
-  </script><script>const GLOBAL_CONFIG = {
-  root: '/',
-  algolia: undefined,
-  localSearch: undefined,
-  translate: undefined,
-  highlight: {"plugin":"highlight.js","highlightCopy":true,"highlightLang":true,"highlightHeightLimit":false,"highlightFullpage":false,"highlightMacStyle":true},
-  copy: {
-    success: '复制成功',
-    error: '复制失败',
-    noSupport: '浏览器不支持'
-  },
-  relativeDate: {
-    homepage: false,
-    post: false
-  },
-  runtime: '',
-  dateSuffix: {
-    just: '刚刚',
-    min: '分钟前',
-    hour: '小时前',
-    day: '天前',
-    month: '个月前'
-  },
-  copyright: undefined,
-  lightbox: 'null',
-  Snackbar: undefined,
-  infinitegrid: {
-    js: 'https://cdn.jsdelivr.net/npm/@egjs/infinitegrid@4.13.0/dist/infinitegrid.min.js',
-    buttonText: '加载更多'
-  },
-  isPhotoFigcaption: false,
-  islazyloadPlugin: false,
-  isAnchor: false,
-  percent: {
-    toc: true,
-    rightside: false,
-  },
-  autoDarkmode: false
-}</script><script id="config-diff">var GLOBAL_CONFIG_SITE = {
-  title: 'GAMES104-22 GPU驱动几何管线与Nanite',
-  isHighlightShrink: false,
-  isToc: true,
-  pageType: 'post'
-}</script><link rel="stylesheet" href="/css/home-cards.css"><link rel="stylesheet" href="/css/mermaid.css"><link rel="stylesheet" href="/css/site-font.css?v=d897aab3052c"><link rel="stylesheet" href="/css/site-motion.css"><meta name="generator" content="Hexo 7.3.0"><link rel="stylesheet" href="/lib/katex/katex.min.css">
-<style data-katex-display>
-/* Hide the MathML fallback; when it is laid out, every formula renders twice. */
-#article-container .katex .katex-mathml {
-  display: none !important;
-}
+  <main id="main-content" class="site-main" data-nav-active="/notes/" data-page-kind="post">
+    <div class="container">
+      
 
-/* Reveal KaTeX without waiting for the theme loader to add .katex-show. */
-#article-container .katex {
-  display: inline !important;
-}
+<article class="post-shell" data-has-toc="true" data-has-mermaid="false" data-mermaid-cdn="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs">
+  <header class="post-header">
+    <h1 class="post-header__title">GAMES104-22 GPU驱动几何管线与Nanite</h1>
+    <div class="post-header__meta">
+      
+        <a href="/notes/" class="label-tag" title="现代游戏引擎">GAMES104</a>
+      
+      <span>发布 <time datetime="2026-12-18T02:30:22.000Z">2026-12-18</time></span>
+      
+      <span>约 17 分钟</span>
+    </div>
+  </header>
 
-#article-container .katex-display > .katex {
-  display: block !important;
-}
-</style>
-</head><body><div class="bg-animation" id="web_bg" style="background-image: url(https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260509114249129.png);"></div><div id="sidebar"><div id="menu-mask"></div><div id="sidebar-menus"><div class="avatar-img text-center"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="site-data text-center"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><div class="post" id="body-wrap"><div id="route-state" hidden data-body-class="post" data-layout-class="layout" data-site-config="{&quot;title&quot;:&quot;GAMES104-22 GPU驱动几何管线与Nanite&quot;,&quot;isHighlightShrink&quot;:false,&quot;isToc&quot;:true,&quot;pageType&quot;:&quot;post&quot;}"></div><header class="post-bg fixed" id="page-header"><nav id="nav"><!-- 左侧博客信息区域--><span id="blog-info"><a class="nav-site-title" href="/"></a></span><!-- 新增的导航菜单容器（居中布局关键）--><div id="nav-menus-container"><!-- 菜单主体部分--><div id="menus"><!-- 菜单项--><div class="menus_items"><div class="menus_item"><a class="site-page" href="/"><i class="fa-fw fas fa-home"></i><span> 主页</span></a></div><div class="menus_item"><a class="site-page" href="/about/"><i class="fa-fw fas fa-heart"></i><span> 关于</span></a></div><div class="menus_item"><a class="site-page" href="/categories/"><i class="fa-fw fas fa-folder-open"></i><span> 分类</span></a></div><div class="menus_item"><a class="site-page" href="/friends/"><i class="fa-fw fas fa-external-link-square"></i><span> 友链</span></a></div><div class="menus_item"><a class="site-page" href="/search/"><i class="fa-fw fas fa-search"></i><span> 搜索</span></a></div></div></div></div><!-- 右侧功能区域（新增容器）--><div id="nav-right-container"><!-- 搜索按钮（移动到右侧）--><div class="nav-search-page" id="search-button"><a class="site-page" href="/search/" aria-label="搜索"><i class="fas fa-search fa-fw" aria-hidden="true"></i></a></div><!-- 移动端汉堡菜单按钮--><button id="toggle-menu" type="button" aria-label="打开导航菜单" aria-controls="sidebar-menus"><span class="site-page"><i class="fas fa-bars fa-fw" aria-hidden="true"></i></span></button></div></nav><div id="post-info"><h1 class="post-title">GAMES104-22 GPU驱动几何管线与Nanite</h1><div id="post-meta"><div class="meta-firstline"><span class="post-meta-date"><i class="far fa-calendar-alt fa-fw post-meta-icon"></i><span class="post-meta-label">发表于</span><time class="post-meta-date-created" datetime="2026-12-18T02:30:22.000Z" title="发表于 2026-12-18 10:30:22">2026-12-18</time><span class="post-meta-separator">|</span><i class="fas fa-history fa-fw post-meta-icon"></i><span class="post-meta-label">更新于</span><time class="post-meta-date-updated" datetime="2026-12-18T04:46:28.849Z" title="更新于 2026-12-18 12:46:28">2026-12-18</time></span><span class="post-meta-categories"><span class="post-meta-separator">|</span><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/">Note</a><i class="fas fa-angle-right post-meta-separator"></i><i class="fas fa-inbox fa-fw post-meta-icon"></i><a class="post-meta-categories" href="/categories/Note/%E7%8E%B0%E4%BB%A3%E6%B8%B8%E6%88%8F%E5%BC%95%E6%93%8E/">现代游戏引擎</a></span></div><div class="meta-secondline"><span class="post-meta-separator">|</span><span class="post-meta-pv-cv" id="" data-flag-title=""><i class="far fa-eye fa-fw post-meta-icon"></i><span class="post-meta-label">浏览量:</span><span id="busuanzi_value_page_pv"><i class="fa-solid fa-spinner fa-spin"></i></span></span></div></div></div></header><main class="layout" id="content-inner"><div id="route-content"><div id="post"><article class="container post-content" id="article-container"><p>在实时渲染迈向“电影级真实感”的最后冲刺中，除了上一讲攻克的动态全局光照（Lumen），另一座横亘在所有游戏开发者面前的大山便是<strong>几何细节复杂度</strong>。几十年来，美术师一直被死死套在“多边形预算”的枷锁里：在 ZBrush 里雕刻出惊艳的 2000 万面影视级雕塑，却不得不痛苦地手动重拓扑减面到 2 万面、烘焙法线贴图、手工制作 4 级 LOD，还得提心吊胆地数着场景里的 DrawCall 数量。有没有一种终极架构，能让引擎像吃豆子一样直接吞下<strong>数亿乃至数十亿个影视级原始三角形</strong>，却依然稳稳跑在 60 FPS？作为全课程的压轴终讲，本讲系统拆解从 CPU 主导到 <strong>GPU 驱动几何管线（GPU-Driven Pipeline）</strong>、**可见性缓冲（Visibility Buffer）**的架构演进，并全面揭秘 Unreal Engine 5 划时代微多边形虚拟几何系统——<strong>Nanite</strong> 的完整底层黑科技！</p>
+  
+    <div class="mobile-toc-sentinel" aria-hidden="true"></div>
+    <div class="mobile-toc-dock" id="mobile-toc-dock">
+      <details class="mobile-toc" id="mobile-toc">
+        <summary class="mobile-toc__summary" aria-expanded="false">
+          <span class="mobile-toc__meta">
+            <span class="mobile-toc__badge">目录</span>
+            <span class="mobile-toc__current" id="mobile-toc-current"></span>
+          </span>
+          <span class="mobile-toc__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="mobile-toc__body">
+          <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BC%A0%E7%BB%9F%E7%AE%A1%E7%BA%BF%E7%93%B6%E9%A2%88">传统管线瓶颈</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#GPU%E9%A9%B1%E5%8A%A8">GPU驱动</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%97%B4%E6%8E%A5%E7%BB%98%E5%88%B6">间接绘制</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BD%91%E6%A0%BC%E7%B0%87%E6%B8%B2%E6%9F%93">网格簇渲染</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%A4%E9%98%B6%E6%AE%B5%E5%89%94%E9%99%A4">两阶段剔除</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%AF%E8%A7%81%E6%80%A7%E7%BC%93%E5%86%B2">可见性缓冲</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Nanite">Nanite</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E5%87%A0%E4%BD%95%E6%8E%A2%E7%B4%A2">虚拟几何探索</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%B0%87%E7%BB%84%E4%B8%8EDAG">簇组与DAG</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B9%B6%E8%A1%8CLOD">并行LOD</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#BVH%E4%B8%8E%E5%B8%B8%E9%A9%BB">BVH与常驻</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BD%AF%E7%A1%AC%E5%85%89%E6%A0%85%E5%8C%96">软硬光栅化</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AF%E5%85%89%E6%A0%85%E5%8C%96">软光栅化</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BB%B6%E8%BF%9F%E6%9D%90%E8%B4%A8%E5%88%86%E7%B1%BB">延迟材质分类</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E9%98%B4%E5%BD%B1%E5%9B%BE">虚拟阴影图</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B5%81%E5%BC%8F%E4%B8%8E%E5%8E%8B%E7%BC%A9">流式与压缩</a></li></ul>
+        </div>
+      </details>
+    </div>
+  
+
+  <div class="post-layout">
+    <div class="post-main">
+      <div class="prose" id="article-body">
+        <p>在实时渲染迈向“电影级真实感”的最后冲刺中，除了上一讲攻克的动态全局光照（Lumen），另一座横亘在所有游戏开发者面前的大山便是<strong>几何细节复杂度</strong>。几十年来，美术师一直被死死套在“多边形预算”的枷锁里：在 ZBrush 里雕刻出惊艳的 2000 万面影视级雕塑，却不得不痛苦地手动重拓扑减面到 2 万面、烘焙法线贴图、手工制作 4 级 LOD，还得提心吊胆地数着场景里的 DrawCall 数量。有没有一种终极架构，能让引擎像吃豆子一样直接吞下<strong>数亿乃至数十亿个影视级原始三角形</strong>，却依然稳稳跑在 60 FPS？作为全课程的压轴终讲，本讲系统拆解从 CPU 主导到 <strong>GPU 驱动几何管线（GPU-Driven Pipeline）</strong>、<strong>可见性缓冲（Visibility Buffer）</strong>的架构演进，并全面揭秘 Unreal Engine 5 划时代微多边形虚拟几何系统——<strong>Nanite</strong> 的完整底层黑科技！</p>
 <h2 id="传统管线瓶颈">传统管线瓶颈</h2>
 <p>在传统的图形渲染管线（DirectX 11 / OpenGL 时代）中，<strong>CPU 是绝对的微操指挥官</strong>：每帧开始时，CPU 必须苦苦遍历场景里成千上万个物体，逐个计算视锥剔除（Frustum Culling）、遮挡剔除（Occlusion Culling）、挑选 LOD 层级、按材质排序，然后通过图形驱动一条接一条地向 GPU 发射成千上万条独立的绘制指令（<code>DrawIndexedInstanced</code> 等 <strong>DrawCall</strong>）。</p>
 <p>当现代 3A 场景飙升至数万个精致物件时，传统 CPU 驱动管线瞬间暴露出三大不可逾越的死结：</p>
@@ -185,7 +224,7 @@
 <li><strong>GPU 算力严重空转（Bubble）</strong>：现代旗舰显卡坐拥数千个强悍并行计算核心，却常常因为等不到慢吞吞的 CPU 喂过来的 DrawCall，在那里干瞪眼“饿肚子”！</li>
 </ol>
 <h2 id="GPU驱动">GPU驱动</h2>
-<p>既然现代 GPU 的<strong>计算着色器（Compute Shader）<strong>天生具备比 CPU 高出几十倍的并行计算吞吐量，图形架构师提出了一场彻底解放 CPU 的范式革命——<strong>GPU 驱动渲染管线（GPU-Driven Rendering Pipeline）</strong>：把视锥裁剪、遮挡裁剪、LOD 选择乃至生成最终绘制参数表的脏活累活</strong>全盘移交给 GPU 自己干</strong>！CPU 从过去的“事无巨细逐个下令画图元（<code>DrawPrimitive</code>）”，一跃升级为“只喊一声口号，GPU 自己搞定整座城市（<code>DrawScene</code>）”！</p>
+<p>既然现代 GPU 的<strong>计算着色器（Compute Shader）</strong>天生具备比 CPU 高出几十倍的并行计算吞吐量，图形架构师提出了一场彻底解放 CPU 的范式革命——<strong>GPU 驱动渲染管线（GPU-Driven Rendering Pipeline）</strong>：把视锥裁剪、遮挡裁剪、LOD 选择乃至生成最终绘制参数表的脏活累活<strong>全盘移交给 GPU 自己干</strong>！CPU 从过去的“事无巨细逐个下令画图元（<code>DrawPrimitive</code>）”，一跃升级为“只喊一声口号，GPU 自己搞定整座城市（<code>DrawScene</code>）”！</p>
 <h3 id="间接绘制">间接绘制</h3>
 <p>支撑 GPU 彻底自治的硬件钥匙是现代图形 API 的<strong>间接绘制接口（Draw-Indirect API）</strong>（如 Vulkan 的 <code>vkCmdDrawIndexedIndirect</code>、DX12 的 <code>ExecuteIndirect</code>）。</p>
 <ul>
@@ -209,7 +248,7 @@
 <li><strong>极简间接绘制</strong>：一声令下画出全图（实测 25 万个动态物体仅需区区 <strong>2 次</strong> <code>DrawInstancedIndirect</code>）！</li>
 </ol>
 <h3 id="两阶段剔除">两阶段剔除</h3>
-<p>怎么在 GPU 上既不漏画、又极速地把藏在墙壁和山峰背后的物体全部踢掉？工业界标配基于<strong>层次深度金字塔（Hi-Z / HZB，逐级记录区域内最远深度的 Mipmap）<strong>的</strong>两阶段遮挡剔除（Two-Phase Occlusion Culling）</strong>：</p>
+<p>怎么在 GPU 上既不漏画、又极速地把藏在墙壁和山峰背后的物体全部踢掉？工业界标配基于<strong>层次深度金字塔（Hi-Z / HZB，逐级记录区域内最远深度的 Mipmap）</strong>的<strong>两阶段遮挡剔除（Two-Phase Occlusion Culling）</strong>：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104817090.png" alt="利用上一帧深度金字塔与本帧刷新补画实现零漏画的两阶段遮挡剔除"></p>
 <ul>
 <li><strong>第一阶段（1st Phase）</strong>：先拿<strong>上一帧</strong>现成的深度金字塔裁剪本帧所有物体，把肯定可见的物体第一时间画到屏幕上；</li>
@@ -218,7 +257,7 @@
 <p><em>巧妙衍生</em>：这套遮挡思想同样可用于<strong>阴影裁剪</strong>——把主摄像机屏幕每 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mo>×</mo><mn>16</mn></mrow><annotation encoding="application/x-tex">16 \times 16</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">16</span></span></span></span> 瓦片的有效深度重投影到太阳光源视角，落在屏幕视野背后的建筑绝不可能往屏幕上投出任何可见阴影，直接整批剔除！</p>
 <h2 id="可见性缓冲">可见性缓冲</h2>
 <p>即使解决了几何提交瓶颈，面对 4K 分辨率与复杂 PBR 材质，传统延迟渲染（Deferred Shading）的“<strong>胖 G-Buffer</strong>”依然会卡死显存带宽——因为几何阶段必须为屏幕每个像素疯狂写出法线、基础色、粗糙度、金属度、自发光等高达十几甚至几十字节的数据。</p>
-<p>**可见性缓冲（Visibility Buffer, V-Buffer）**彻底瘦身了几何与着色之间的桥梁：</p>
+<p><strong>可见性缓冲（Visibility Buffer, V-Buffer）</strong>彻底瘦身了几何与着色之间的桥梁：</p>
 <ol>
 <li><strong>极简几何光栅化阶段（Filling）</strong>：几何阶段完全不算任何材质与贴图，只往屏幕每个像素写入一个极纤细的 <strong>32 位整数</strong>，仅仅记录两样东西：<strong>“这个像素属于哪个绘制物体（<code>DrawID</code>）以及它的第几个三角形（<code>PrimitiveID</code>）”</strong>！显存写入带宽瞬间暴跌 70% 以上！</li>
 <li><strong>按需延迟解包着色阶段（Shading）</strong>：针对屏幕最终露在最表面的每一个像素，读取它的 <code>DrawID</code> 和 <code>TriangleID</code>，直接回原始顶点缓冲区拉出该三角形的 3 个顶点，现场利用透视校正重心坐标算出屏幕空间纹理偏导数（<code>ddx</code>/<code>ddy</code>，确保贴图 Mipmap 采样完全不糊）并插值出法线与 UV，一气呵成完成 PBR 光照！</li>
@@ -226,7 +265,7 @@
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104818119.png" alt="可见性缓冲仅存储三角形ID并在着色阶段按需重建几何属性"></p>
 <h2 id="Nanite">Nanite</h2>
 <h3 id="虚拟几何探索">虚拟几何探索</h3>
-<p>正如第 6 讲的**虚拟纹理（Virtual Texture）**让开放世界不再受限于显存贴图总大小，Unreal Engine 5 里程碑式的 <strong>Nanite</strong> 瞄准了图形学的终极圣杯——<strong>虚拟化几何（Virtualized Geometry）</strong>：美术师直接把几千万面的影视级扫描雕像原封不动拖进关卡，<strong>再也不用做低模、再也不用烘法线贴图、再也不用手动拼 LOD</strong>，渲染耗时只与屏幕分辨率挂钩，与场景里究竟塞了 100 万还是 100 亿个三角形彻底无关！</p>
+<p>正如第 6 讲的<strong>虚拟纹理（Virtual Texture）</strong>让开放世界不再受限于显存贴图总大小，Unreal Engine 5 里程碑式的 <strong>Nanite</strong> 瞄准了图形学的终极圣杯——<strong>虚拟化几何（Virtualized Geometry）</strong>：美术师直接把几千万面的影视级扫描雕像原封不动拖进关卡，<strong>再也不用做低模、再也不用烘法线贴图、再也不用手动拼 LOD</strong>，渲染耗时只与屏幕分辨率挂钩，与场景里究竟塞了 100 万还是 100 亿个三角形彻底无关！</p>
 <p>在定型之前，Epic 团队评估并否定了所有替代几何表示：体素（Voxel）显存爆炸且彻底摧毁美术熟悉的 UV/贴图生态；细分曲面（Subdivision）只能把粗模型细分变密、没法把超高模变稀；点云（Point Cloud）放大后满屏破洞极难修补。最终，Nanite 坚定回归图形学最本质的原子——<strong>三角形</strong>，并确立了一条振聋发聩的设计信条：<strong>“屏幕只有几百万个像素，我们凭什么要画比屏幕像素还多的三角形？”</strong></p>
 <h3 id="簇组与DAG">簇组与DAG</h3>
 <p>要实现“离得近自动细如发丝、离得远自动粗如简模”的无缝动态细节，最直觉的想法是把模型建成一棵普通树状的<strong>簇层级 LOD（Cluster LOD Hierarchy）</strong>，运行时根据距相机的远近在树上切出一道截面（实测能将 7.21 亿原始三角形精准压减到 2400 万个可见三角形，肉眼几乎零差别！）。</p>
@@ -236,9 +275,9 @@
 <li>如果相邻的两个簇 A 和 B 各自独立选了不同精细度（A 选高精度、B 选低精度），它们接壤处的新旧顶点对不上号，模型表面会立刻裂开无数丑陋的<strong>破洞裂缝</strong>！</li>
 <li>如果为了防裂缝强行规定“簇的边界边永远不许简化”，那么每往上一层 LOD，内部三角形减半了，边界上的碎三角形却死死堆在那里动弹不得，最后简化出的远景模型满身都是密密麻麻的“边界渣滓三角形”！</li>
 </ul>
-<p>Nanite 用极其天才的**簇组与交替有向无环图（Cluster Group &amp; DAG）**一举同时消灭了裂缝与边界堆积：</p>
+<p>Nanite 用极其天才的<strong>簇组与交替有向无环图（Cluster Group &amp; DAG）</strong>一举同时消灭了裂缝与边界堆积：</p>
 <ol>
-<li><strong>成组解锁内部边界</strong>：离线使用图划分库 <strong>METIS</strong>，把空间紧紧相邻的若干个簇（如 4 个簇）捆绑成一个<strong>簇组（Cluster Group）</strong>，立下铁律：<strong>同一簇组内的所有簇，在运行时永远做出完全一致的 LOD 切换决定！</strong> 既然组内步调绝对统一，它们<strong>内部共享的边界边就彻底解放不需要锁定了</strong>！算法运用**二次误差度量（QEM，同时兼顾几何坐标、法线、颜色与 UV）**把整个簇组联合简化为 50% 三角形，再重新切分成 2 个新簇（每簇最多 128 个三角形）。</li>
+<li><strong>成组解锁内部边界</strong>：离线使用图划分库 <strong>METIS</strong>，把空间紧紧相邻的若干个簇（如 4 个簇）捆绑成一个<strong>簇组（Cluster Group）</strong>，立下铁律：<strong>同一簇组内的所有簇，在运行时永远做出完全一致的 LOD 切换决定！</strong> 既然组内步调绝对统一，它们<strong>内部共享的边界边就彻底解放不需要锁定了</strong>！算法运用<strong>二次误差度量（QEM，同时兼顾几何坐标、法线、颜色与 UV）</strong>把整个簇组联合简化为 50% 三角形，再重新切分成 2 个新簇（每簇最多 128 个三角形）。</li>
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104820709.png" alt="将相邻簇打包成簇组解锁内部边界并简化减半后再重切分"></p>
 <ol start="2">
@@ -261,7 +300,7 @@
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104824289.png" alt="常驻线程模型通过单次Dispatch与MPMC任务队列消除多层BVH同步空转"></p>
 <h2 id="软硬光栅化">软硬光栅化</h2>
 <h3 id="软光栅化">软光栅化</h3>
-<p>当亿级模型被切成与屏幕像素同等大小的**微多边形（Micro-polygon，尺寸 ≤ 1 像素）**后，一个颠覆常识的硬件瓶颈轰然爆发——<strong>传统 GPU 硬件光栅化器在处理微三角形时慢得令人发指！</strong><br>
+<p>当亿级模型被切成与屏幕像素同等大小的<strong>微多边形（Micro-polygon，尺寸 ≤ 1 像素）</strong>后，一个颠覆常识的硬件瓶颈轰然爆发——<strong>传统 GPU 硬件光栅化器在处理微三角形时慢得令人发指！</strong><br>
 原因在于硬件光栅化器是为传统大三角形设计的：为了给像素着色器自动求纹理偏导数 <code>ddx</code>/<code>ddy</code>，硬件强制把屏幕按 <strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>×</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">2 \times 2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">2</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span></span></span></span> 像素四元组（Quad）</strong> 打包发射！当一个微三角形只盖住 1 个像素时，硬件却被迫同时启动 4 个像素线程（其余 3 个纯属白干活的辅助像素，有效算力瞬间腰斩再腰斩暴跌至 <strong>25%</strong>），而且硬件每周期最多只能设置 4 个三角形，瞬间堵车！</p>
 <p>Nanite 祭出了震动整个图形学界的神级操作：<strong>直接在 Compute Shader 里手写软件光栅化器（Software Rasterizer），专杀微三角形，实测比显卡专用硬件光栅化单元还快 3 倍！</strong></p>
 <ul>
@@ -283,7 +322,7 @@
 <p>UE5 为此打造了与虚拟纹理异曲同工的<strong>虚拟阴影图（Virtual Shadow Maps, VSM）</strong>：</p>
 <ul>
 <li><strong>恐怖的虚拟精度</strong>：为场景里每一盏投射阴影的灯，虚拟分配一张高达 <strong><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>16</mn><mtext>K</mtext><mo>×</mo><mn>16</mn><mtext>K</mtext></mrow><annotation encoding="application/x-tex">16\text{K} \times 16\text{K}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7667em;vertical-align:-0.0833em;"></span><span class="mord">16</span><span class="mord text"><span class="mord">K</span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">16</span><span class="mord text"><span class="mord">K</span></span></span></span></span></strong> 的巨型阴影图（太阳平行光用多级 Clipmap，聚光灯单图，点光源 6 面立方体图）；</li>
-<li><strong>屏幕驱动按需分页</strong>：每帧扫描屏幕上所有可见像素，把它们反投影回光源空间，精准算出“刚好让 1 个阴影纹素 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo></mrow><annotation encoding="application/x-tex">\approx</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span></span></span></span> 1 个屏幕像素”所需的 Mip 层级，<strong>只给真正被屏幕看到的局部区域分配物理阴影页</strong>，通过**页表（Page Table）**映射到固定大小的物理阴影页池；</li>
+<li><strong>屏幕驱动按需分页</strong>：每帧扫描屏幕上所有可见像素，把它们反投影回光源空间，精准算出“刚好让 1 个阴影纹素 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo>≈</mo></mrow><annotation encoding="application/x-tex">\approx</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4831em;"></span><span class="mrel">≈</span></span></span></span> 1 个屏幕像素”所需的 Mip 层级，<strong>只给真正被屏幕看到的局部区域分配物理阴影页</strong>，通过<strong>页表（Page Table）</strong>映射到固定大小的物理阴影页池；</li>
 <li><strong>跨帧增量缓存</strong>：场景里 99% 的建筑和路灯静止不动，算好的阴影页跨帧永久缓存复用！只有当光源移动或某个物体发生位移（精准作废与该物体包围盒重叠的那几页阴影）时才局部重绘，让微多边形级阴影的总开销彻底与场景总面数脱钩！</li>
 </ul>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261218104827449.png" alt="虚拟阴影图通过页表索引按需分配并跨帧缓存物理阴影页池"></p>
@@ -304,472 +343,89 @@
 </li>
 </ol>
 <p>在震惊全世界的 UE5 官方演示《Lumen in the Land of Nanite》中，场景共塞入了 <strong>4.33 亿个原始影视级输入三角形</strong>（含全部 LOD 共 8.82 亿 Nanite 三角形），原始未压缩体积高达 <strong>25.90 GB</strong>；经 Nanite 魔法压缩后，显存占用暴降至 7.67 GB，硬盘最终体积更是低至惊人的 <strong>4.61 GB</strong>——折合<strong>平均每个输入三角形仅占 11.4 字节</strong>（每 100 万个三角形仅占约 10.9 MB 硬盘），正式为游戏工业推开了十亿级微多边形实时渲染的宏伟新纪元！</p>
-</article><div class="post-copyright"><div class="post-copyright__author"><span class="post-copyright-meta"><i class="fas fa-circle-user fa-fw"></i>文章作者: </span><span class="post-copyright-info"><a href="https://aCannedFish.github.io">aCannedFish</a></span></div><div class="post-copyright__type"><span class="post-copyright-meta"><i class="fas fa-square-arrow-up-right fa-fw"></i>文章链接: </span><span class="post-copyright-info"><a href="https://acannedfish.github.io/2026/12/18/GAMES104_22/">https://acannedfish.github.io/2026/12/18/GAMES104_22/</a></span></div><div class="post-copyright__notice"><span class="post-copyright-meta"><i class="fas fa-circle-exclamation fa-fw"></i>版权声明: </span><span class="post-copyright-info">本博客所有文章除特别声明外，均采用 <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank">CC BY-NC-SA 4.0</a> 许可协议。转载请注明来源 <a href="https://aCannedFish.github.io" target="_blank">aCannedFish's Home</a>！</span></div></div><div class="tag_share"><div class="post-share"><div class="social-share" data-image="/img/background8.png" data-sites="facebook,x,wechat,weibo,qq"></div><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/css/share.min.css" media="print" onload="this.media='all'"><script src="https://cdn.jsdelivr.net/npm/butterfly-extsrc@1.1.6/sharejs/dist/js/social-share.min.js" defer></script></div></div><nav class="pagination-post" id="pagination"><a class="pagination-related full-width no-desc" href="/2026/12/18/GAMES104_21/" title="GAMES104-21 动态全局光照与Lumen"><img class="cover" src="/img/background7.png" onerror="onerror=null;src='/img/404.jpg'" alt="cover of previous post"><div class="info"><div class="info-1"><div class="info-item-1">上一篇</div><div class="info-item-2">GAMES104-21 动态全局光照与Lumen</div></div></div></a></nav><hr class="custom-hr"/><div id="post-comment"><div class="comment-head"><div class="comment-headline"><i class="fas fa-comments fa-fw"></i><span> 评论</span></div></div><div class="comment-wrap"><div><div id="giscus-wrap"></div></div></div></div></div></div><div class="aside-content" id="aside-content" data-route-scope="post"><div class="card-widget card-info text-center"><div class="avatar-img"><img src="/img/head.png" onerror="this.onerror=null;this.src='/img/friend_404.gif'" alt="avatar"/></div><div class="author-info-name">aCannedFish</div><div class="author-info-description"></div><div class="site-data"><div class="site-data-item"><div class="headline">文章</div><div class="length-num">179</div></div><a href="/categories/"><div class="headline">分类</div><div class="length-num">14</div></a></div><a id="card-info-btn" target="_blank" rel="noopener" href="https://github.com/aCannedFish"><i class="fab fa-github"></i><span>Follow Me</span></a><div class="card-info-social-icons"><a class="social-icon" href="https://github.com/aCannedFish" target="_blank" title="Github"><i class="fab fa-github" style="color: #24292e;"></i></a><a class="social-icon" href="mailto:yuguanting@sjtu.edu.cn" target="_blank" title="Email"><i class="fas fa-envelope" style="color: #4a7dbe;"></i></a></div></div><div class="sticky_layout"><div class="card-widget" id="card-toc"><div class="item-headline"><i class="fas fa-stream"></i><span>目录</span><span class="toc-percentage"></span></div><div class="toc-content"><ol class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BC%A0%E7%BB%9F%E7%AE%A1%E7%BA%BF%E7%93%B6%E9%A2%88"><span class="toc-number">1.</span> <span class="toc-text">传统管线瓶颈</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#GPU%E9%A9%B1%E5%8A%A8"><span class="toc-number">2.</span> <span class="toc-text">GPU驱动</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%97%B4%E6%8E%A5%E7%BB%98%E5%88%B6"><span class="toc-number">2.1.</span> <span class="toc-text">间接绘制</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BD%91%E6%A0%BC%E7%B0%87%E6%B8%B2%E6%9F%93"><span class="toc-number">2.2.</span> <span class="toc-text">网格簇渲染</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%A4%E9%98%B6%E6%AE%B5%E5%89%94%E9%99%A4"><span class="toc-number">2.3.</span> <span class="toc-text">两阶段剔除</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%AF%E8%A7%81%E6%80%A7%E7%BC%93%E5%86%B2"><span class="toc-number">3.</span> <span class="toc-text">可见性缓冲</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Nanite"><span class="toc-number">4.</span> <span class="toc-text">Nanite</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E5%87%A0%E4%BD%95%E6%8E%A2%E7%B4%A2"><span class="toc-number">4.1.</span> <span class="toc-text">虚拟几何探索</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%B0%87%E7%BB%84%E4%B8%8EDAG"><span class="toc-number">4.2.</span> <span class="toc-text">簇组与DAG</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B9%B6%E8%A1%8CLOD"><span class="toc-number">4.3.</span> <span class="toc-text">并行LOD</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#BVH%E4%B8%8E%E5%B8%B8%E9%A9%BB"><span class="toc-number">4.4.</span> <span class="toc-text">BVH与常驻</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BD%AF%E7%A1%AC%E5%85%89%E6%A0%85%E5%8C%96"><span class="toc-number">5.</span> <span class="toc-text">软硬光栅化</span></a><ol class="toc-child"><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AF%E5%85%89%E6%A0%85%E5%8C%96"><span class="toc-number">5.1.</span> <span class="toc-text">软光栅化</span></a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BB%B6%E8%BF%9F%E6%9D%90%E8%B4%A8%E5%88%86%E7%B1%BB"><span class="toc-number">5.2.</span> <span class="toc-text">延迟材质分类</span></a></li></ol></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E9%98%B4%E5%BD%B1%E5%9B%BE"><span class="toc-number">6.</span> <span class="toc-text">虚拟阴影图</span></a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B5%81%E5%BC%8F%E4%B8%8E%E5%8E%8B%E7%BC%A9"><span class="toc-number">7.</span> <span class="toc-text">流式与压缩</span></a></li></ol></div></div></div></div></main><footer id="footer"><div class="footer-other"><div class="footer-copyright"></div></div></footer></div><div id="rightside"><div id="rightside-config-hide"><button id="readmode" type="button" title="阅读模式"><i class="fas fa-book-open"></i></button><button id="darkmode" type="button" title="日间和夜间模式切换"><i class="fas fa-adjust"></i></button><button id="hide-aside-btn" type="button" title="单栏和双栏切换"><i class="fas fa-arrows-alt-h"></i></button></div><div id="rightside-config-show"><button id="rightside-config" type="button" title="设置"><i class="fas fa-cog fa-spin"></i></button><button class="close" id="mobile-toc-button" type="button" title="目录"><i class="fas fa-list-ul"></i></button><a id="to_comment" href="#post-comment" title="前往评论"><i class="fas fa-comments"></i></a><button id="go-up" type="button" title="回到顶部"><span class="scroll-percent"></span><i class="fas fa-arrow-up"></i></button></div></div><div><script src="/js/utils.js?v=5.5.4"></script><script src="/js/main.js?v=5.5.4"></script><div class="js-pjax"><script>(async () => {
-  const showKatex = () => {
-    document.querySelectorAll('#article-container .katex').forEach(el => el.classList.add('katex-show'))
-  }
 
-  if (!window.katex_js_css) {
-    window.katex_js_css = true
-    await btf.getCSS('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/katex.min.css')
-    if (false) {
-      await btf.getScript('https://cdn.jsdelivr.net/npm/katex@0.16.28/dist/contrib/copy-tex.min.js')
-    }
-  }
-
-  showKatex()
-})()</script><script>(() => {
-  const parseViewBox = viewBox => {
-    if (!viewBox) return null
-    const parts = viewBox.trim().split(/[\s,]+/).map(n => Number(n))
-    if (parts.length !== 4 || parts.some(n => Number.isNaN(n))) return null
-    return parts
-  }
-
-  const getSvgViewBox = svg => {
-    const attr = parseViewBox(svg.getAttribute('viewBox'))
-    if (attr) return attr
-
-    // Fallback: use bbox to build a viewBox
-    try {
-      const bbox = svg.getBBox()
-      if (bbox && bbox.width && bbox.height) return [bbox.x, bbox.y, bbox.width, bbox.height]
-    } catch (e) {
-      // getBBox may fail on some edge cases; ignore
-    }
-
-    const w = Number(svg.getAttribute('width')) || 0
-    const h = Number(svg.getAttribute('height')) || 0
-    if (w > 0 && h > 0) return [0, 0, w, h]
-    return [0, 0, 100, 100]
-  }
-
-  const setSvgViewBox = (svg, vb) => {
-    svg.setAttribute('viewBox', `${vb[0]} ${vb[1]} ${vb[2]} ${vb[3]}`)
-  }
-
-  const clamp = (v, min, max) => Math.max(min, Math.min(max, v))
-
-  const openSvgInNewTab = ({ source, initViewBox }) => {
-    const getClonedSvg = () => {
-      if (typeof source === 'string') {
-        const template = document.createElement('template')
-        template.innerHTML = source.trim()
-        const svg = template.content.querySelector('svg')
-        return svg ? svg.cloneNode(true) : null
-      }
-      if (source && typeof source.cloneNode === 'function') {
-        return source.cloneNode(true)
-      }
-      return null
-    }
-
-    const clone = getClonedSvg()
-    if (!clone) return
-    if (initViewBox && initViewBox.length === 4) {
-      clone.setAttribute('viewBox', initViewBox.join(' '))
-    }
-    if (!clone.getAttribute('xmlns')) clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg')
-    if (!clone.getAttribute('xmlns:xlink') && clone.outerHTML.includes('xlink:')) {
-      clone.setAttribute('xmlns:xlink', 'http://www.w3.org/1999/xlink')
-    }
-    // inject background to match current theme
-    const isDark = document.documentElement.getAttribute('data-theme') === 'dark'
-    const bg = getComputedStyle(document.body).backgroundColor || (isDark ? '#1e1e1e' : '#ffffff')
-    if (!clone.style.background) clone.style.background = bg
-
-    const serializer = new XMLSerializer()
-    const svgSource = serializer.serializeToString(clone)
-    const htmlSource = `<!doctype html><html><head><meta charset="utf-8" />
-      <style>
-        html, body { width: 100%; height: 100%; margin: 0; display: flex; align-items: center; justify-content: center; background: ${bg}; }
-        svg { max-width: 100%; max-height: 100%; height: auto; width: auto; }
-      </style>
-      </head><body>${svgSource}</body></html>`
-    const blob = new Blob([htmlSource], { type: 'text/html;charset=utf-8' })
-    const url = URL.createObjectURL(blob)
-    window.open(url, '_blank', 'noopener')
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
-  }
-
-  const attachMermaidViewerButton = wrap => {
-    let btn = wrap.querySelector('.mermaid-open-btn')
-    if (!btn) {
-      btn = document.createElement('button')
-      btn.type = 'button'
-      btn.className = 'mermaid-open-btn'
-      wrap.appendChild(btn)
-    }
-
-    btn.innerHTML = '<i class="fa fa-search fa-fw" aria-hidden="true"></i>'
-
-    if (!btn.__mermaidViewerBound) {
-      btn.addEventListener('click', e => {
-        e.preventDefault()
-        e.stopPropagation()
-        const svg = wrap.__mermaidOriginalSvg || wrap.querySelector('svg')
-        if (!svg) return
-        const initViewBox = wrap.__mermaidInitViewBox
-        if (typeof svg === 'string') {
-          openSvgInNewTab({ source: svg, initViewBox })
-          return
-        }
-        openSvgInNewTab({ source: svg, initViewBox })
-      })
-      btn.__mermaidViewerBound = true
-    }
-  }
-
-  // Zoom around a point (px, py) in the SVG viewport (in viewBox coordinates)
-  const zoomAtPoint = (vb, factor, px, py) => {
-    const w = vb[2] * factor
-    const h = vb[3] * factor
-    const nx = px - (px - vb[0]) * factor
-    const ny = py - (py - vb[1]) * factor
-    return [nx, ny, w, h]
-  }
-
-  const initMermaidGestures = wrap => {
-    const svg = wrap.querySelector('svg')
-    if (!svg) return
-
-    // Ensure viewBox exists so gestures always work
-    const initVb = getSvgViewBox(svg)
-    wrap.__mermaidInitViewBox = initVb
-    wrap.__mermaidCurViewBox = initVb.slice()
-    setSvgViewBox(svg, initVb)
-
-    // Avoid binding multiple times on themeChange/pjax
-    if (wrap.__mermaidGestureBound) return
-    wrap.__mermaidGestureBound = true
-
-    // Helper: map client (viewport) coordinate -> viewBox coordinate
-    const clientToViewBox = (clientX, clientY) => {
-      const rect = svg.getBoundingClientRect()
-      const vb = wrap.__mermaidCurViewBox || getSvgViewBox(svg)
-      const x = vb[0] + (clientX - rect.left) * (vb[2] / rect.width)
-      const y = vb[1] + (clientY - rect.top) * (vb[3] / rect.height)
-      return { x, y, rect, vb }
-    }
-
-    const state = {
-      pointers: new Map(),
-      startVb: null,
-      startDist: 0,
-      startCenter: null
-    }
-
-    const clampVb = vb => {
-      const init = wrap.__mermaidInitViewBox || vb
-      const minW = init[2] * 0.1
-      const maxW = init[2] * 10
-      const minH = init[3] * 0.1
-      const maxH = init[3] * 10
-      vb[2] = clamp(vb[2], minW, maxW)
-      vb[3] = clamp(vb[3], minH, maxH)
-      return vb
-    }
-
-    const setCurVb = vb => {
-      vb = clampVb(vb)
-      wrap.__mermaidCurViewBox = vb
-      setSvgViewBox(svg, vb)
-    }
-
-    const onPointerDown = e => {
-      // Allow only primary button for mouse
-      if (e.pointerType === 'mouse' && e.button !== 0) return
-      svg.setPointerCapture(e.pointerId)
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      if (state.pointers.size === 1) {
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      } else if (state.pointers.size === 2) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        state.startDist = Math.hypot(dx, dy)
-        state.startVb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        state.startCenter = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 }
-      }
-    }
-
-    const onPointerMove = e => {
-      if (!state.pointers.has(e.pointerId)) return
-      state.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-
-      // Pan with 1 pointer
-      if (state.pointers.size === 1 && state.startVb) {
-        const p = [...state.pointers.values()][0]
-        const prev = { x: e.clientX - e.movementX, y: e.clientY - e.movementY }
-        // movementX/Y unreliable on touch, compute from stored last position
-        const last = wrap.__mermaidLastSinglePointer || p
-        const dxClient = p.x - last.x
-        const dyClient = p.y - last.y
-        wrap.__mermaidLastSinglePointer = p
-
-        const { rect } = clientToViewBox(p.x, p.y)
-        const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-        const dx = dxClient * (vb[2] / rect.width)
-        const dy = dyClient * (vb[3] / rect.height)
-        setCurVb([vb[0] - dx, vb[1] - dy, vb[2], vb[3]])
-        return
-      }
-
-      // Pinch zoom with 2 pointers
-      if (state.pointers.size === 2 && state.startVb && state.startDist > 0) {
-        const pts = [...state.pointers.values()]
-        const dx = pts[0].x - pts[1].x
-        const dy = pts[0].y - pts[1].y
-        const dist = Math.hypot(dx, dy)
-        if (!dist) return
-        const factor = state.startDist / dist // dist bigger => zoom in (viewBox smaller)
-
-        const cx = (pts[0].x + pts[1].x) / 2
-        const cy = (pts[0].y + pts[1].y) / 2
-        const centerClient = { x: cx, y: cy }
-
-        const pxy = clientToViewBox(centerClient.x, centerClient.y)
-        const cpx = pxy.x
-        const cpy = pxy.y
-
-        const vb = zoomAtPoint(state.startVb, factor, cpx, cpy)
-        setCurVb(vb)
-      }
-    }
-
-    const onPointerUpOrCancel = e => {
-      state.pointers.delete(e.pointerId)
-      if (state.pointers.size === 0) {
-        state.startVb = null
-        state.startDist = 0
-        state.startCenter = null
-        wrap.__mermaidLastSinglePointer = null
-      } else if (state.pointers.size === 1) {
-        // reset single pointer baseline to avoid jump
-        wrap.__mermaidLastSinglePointer = [...state.pointers.values()][0]
-      }
-    }
-
-    // Wheel zoom (mouse/trackpad)
-    const onWheel = e => {
-      // ctrlKey on mac trackpad pinch; we treat both as zoom
-      e.preventDefault()
-      const delta = e.deltaY
-      const zoomFactor = delta > 0 ? 1.1 : 0.9
-      const { x, y } = clientToViewBox(e.clientX, e.clientY)
-      const vb = (wrap.__mermaidCurViewBox || getSvgViewBox(svg)).slice()
-      setCurVb(zoomAtPoint(vb, zoomFactor, x, y))
-    }
-
-    const onDblClick = () => {
-      const init = wrap.__mermaidInitViewBox
-      if (!init) return
-      wrap.__mermaidCurViewBox = init.slice()
-      setSvgViewBox(svg, init)
-    }
-
-    svg.addEventListener('pointerdown', onPointerDown)
-    svg.addEventListener('pointermove', onPointerMove)
-    svg.addEventListener('pointerup', onPointerUpOrCancel)
-    svg.addEventListener('pointercancel', onPointerUpOrCancel)
-    svg.addEventListener('wheel', onWheel, { passive: false })
-    svg.addEventListener('dblclick', onDblClick)
-  }
-
-  const runMermaid = ele => {
-    window.loadMermaid = true
-    const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'default'
-
-    ele.forEach((item, index) => {
-      const mermaidSrc = item.firstElementChild
-
-      // Clear old render (themeChange/pjax will rerun)
-      const oldSvg = item.querySelector('svg')
-      if (oldSvg) oldSvg.remove()
-      item.__mermaidGestureBound = false
-
-      const config = mermaidSrc.dataset.config ? JSON.parse(mermaidSrc.dataset.config) : {}
-      if (!config.theme) {
-        config.theme = theme
-      }
-      const mermaidThemeConfig = `%%{init: ${JSON.stringify(config)}}%%\n`
-      const mermaidID = `mermaid-${index}`
-      const mermaidDefinition = mermaidThemeConfig + mermaidSrc.textContent
-
-      const renderFn = mermaid.render(mermaidID, mermaidDefinition)
-      const renderMermaid = svg => {
-        mermaidSrc.insertAdjacentHTML('afterend', svg)
-        if (false) initMermaidGestures(item)
-        item.__mermaidOriginalSvg = svg
-        if (false) attachMermaidViewerButton(item)
-      }
-
-
-      // mermaid v9 and v10 compatibility
-      typeof renderFn === 'string' ? renderMermaid(renderFn) : renderFn.then(({ svg }) => renderMermaid(svg))
-    })
-  }
-
-  const codeToMermaid = () => {
-    const codeMermaidEle = document.querySelectorAll('pre > code.mermaid')
-    if (codeMermaidEle.length === 0) return
-
-    codeMermaidEle.forEach(ele => {
-      const preEle = document.createElement('pre')
-      preEle.className = 'mermaid-src'
-      preEle.hidden = true
-      preEle.textContent = ele.textContent
-      const newEle = document.createElement('div')
-      newEle.className = 'mermaid-wrap'
-      newEle.appendChild(preEle)
-      ele.parentNode.replaceWith(newEle)
-    })
-  }
-
-  const loadMermaid = () => {
-    if (true) codeToMermaid()
-    const $mermaid = document.querySelectorAll('#article-container .mermaid-wrap')
-    if ($mermaid.length === 0) return
-
-    const runMermaidFn = () => runMermaid($mermaid)
-    btf.addGlobalFn('themeChange', runMermaidFn, 'mermaid')
-    window.loadMermaid ? runMermaidFn() : btf.getScript('https://cdn.jsdelivr.net/npm/mermaid@11.12.2/dist/mermaid.min.js').then(runMermaidFn)
-  }
-
-  btf.addGlobalFn('encrypt', loadMermaid, 'mermaid')
-  window.pjax ? loadMermaid() : document.addEventListener('DOMContentLoaded', loadMermaid)
-})()</script><script>(() => {
-  const isShuoshuo = GLOBAL_CONFIG_SITE.pageType === 'shuoshuo'
-  const option = null
-
-  const getGiscusTheme = theme => theme === 'dark' ? 'dark' : 'light'
-
-  const createScriptElement = config => {
-    const ele = document.createElement('script')
-    Object.entries(config).forEach(([key, value]) => {
-      ele.setAttribute(key, value)
-    })
-    return ele
-  }
-
-  const loadGiscus = (el = document, key) => {
-    const mappingConfig = isShuoshuo
-      ? { 'data-mapping': 'specific', 'data-term': key }
-      : { 'data-mapping': (option && option['data-mapping']) || 'pathname' }
-
-    const giscusConfig = {
-      src: 'https://giscus.app/client.js',
-      'data-repo': 'aCannedFish/giscus',
-      'data-repo-id': 'R_kgDOTFuj9Q',
-      'data-category-id': 'DIC_kwDOTFuj9c4C_64q',
-      'data-theme': getGiscusTheme(document.documentElement.getAttribute('data-theme')),
-      'data-reactions-enabled': '1',
-      crossorigin: 'anonymous',
-      async: true,
-      ...option,
-      ...mappingConfig
-    }
-
-    const scriptElement = createScriptElement(giscusConfig)
-
-    el.querySelector('#giscus-wrap').appendChild(scriptElement)
-
-    if (isShuoshuo) {
-      window.shuoshuoComment.destroyGiscus = () => {
-        if (el.children.length) {
-          el.innerHTML = ''
-          el.classList.add('no-comment')
-        }
-      }
-    }
-  }
-
-  const changeGiscusTheme = theme => {
-    const iframe = document.querySelector('#giscus-wrap iframe')
-    if (iframe) {
-      const message = {
-        giscus: {
-          setConfig: {
-            theme: getGiscusTheme(theme)
-          }
-        }
-      }
-      iframe.contentWindow.postMessage(message, 'https://giscus.app')
-    }
-  }
-
-  btf.addGlobalFn('themeChange', changeGiscusTheme, 'giscus')
-
-  if (isShuoshuo) {
-    'Giscus' === 'Giscus'
-      ? window.shuoshuoComment = { loadComment: loadGiscus }
-      : window.loadOtherComment = loadGiscus
-    return
-  }
-
-  if ('Giscus' === 'Giscus' || !false) {
-    if (false) btf.loadComment(document.getElementById('giscus-wrap'), loadGiscus)
-    else loadGiscus()
-  } else {
-    window.loadOtherComment = loadGiscus
-  }
-})()</script></div><script src="/js/site-navigation.js" defer></script><script src="/js/site-motion.js" defer></script><script src="https://cdn.jsdelivr.net/npm/pjax@0.2.8/pjax.min.js" defer="defer"></script><script>document.addEventListener('DOMContentLoaded', () => {
-  const pjaxSelectors = ["meta[property=\"og:image\"]","meta[property=\"og:title\"]","meta[property=\"og:url\"]","meta[property=\"og:description\"]","link[rel=\"canonical\"]","head > title","#config-diff","#route-state","#page-header","#route-content","#aside-content","#rightside-config-hide","#rightside-config-show",".js-pjax"]
-  const navigationSwitches = window.SiteNavigation ? window.SiteNavigation.switches : {}
-
-  window.pjax = new Pjax({
-    elements: 'a:not([target="_blank"])',
-    selectors: pjaxSelectors,
-    switches: navigationSwitches,
-    cacheBust: false,
-    analytics: false,
-    scrollRestoration: true,
-    // Route switches position new pages before their first painted frame.
-    scrollTo: false
-  })
-
-  const triggerPjaxFn = (val) => {
-    if (!val) return
-    Object.values(val).forEach(fn => {
-      try {
-        fn()
-      } catch (err) {
-        console.debug('Pjax callback failed:', err)
-      }
-    })
-  }
-
-  document.addEventListener('pjax:send', () => {
-    // removeEventListener
-    btf.removeGlobalFnEvent('pjaxSendOnce')
-    btf.removeGlobalFnEvent('themeChange')
-
-    // reset readmode
-    const $bodyClassList = document.body.classList
-    if ($bodyClassList.contains('read-mode')) $bodyClassList.remove('read-mode')
-
-    triggerPjaxFn(window.globalFn.pjaxSend)
-  })
-
-  document.addEventListener('pjax:complete', () => {
-    btf.removeGlobalFnEvent('pjaxCompleteOnce')
-    document.querySelectorAll('script[data-pjax]').forEach(item => {
-      const newScript = document.createElement('script')
-      const content = item.text || item.textContent || item.innerHTML || ""
-      Array.from(item.attributes).forEach(attr => newScript.setAttribute(attr.name, attr.value))
-      newScript.appendChild(document.createTextNode(content))
-      item.parentNode.replaceChild(newScript, item)
-    })
-
-    triggerPjaxFn(window.globalFn.pjaxComplete)
-  })
-
-  document.addEventListener('pjax:error', e => {
-    if (e.request.status === 404) {
-      false
-        ? pjax.loadUrl('/404.html')
-        : window.location.href = e.request.responseURL
-    }
-  })
-})</script><script async data-pjax src="//busuanzi.ibruce.info/busuanzi/2.3/busuanzi.pure.mini.js"></script></div></body></html>
+      </div>
+
+      
+        <aside class="post-copyright" aria-label="版权信息">
+          <div>作者：aCannedFish</div>
+          <div>许可：<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></div>
+        </aside>
+      
+
+      
+        <nav class="post-nav" aria-label="同系列章节导航">
+          
+            <a href="/2026/12/18/GAMES104_21/" class="post-nav__card">
+              <span class="post-nav__label">← 上一篇</span>
+              <span class="post-nav__title">GAMES104-21 动态全局光照与Lumen</span>
+            </a>
+          
+
+          
+            <div class="post-nav__card post-nav__card--next post-nav__card--empty">
+              <span class="post-nav__label">下一篇 →</span>
+              <span class="post-nav__title">已是最后一篇</span>
+            </div>
+          
+        </nav>
+      
+
+      
+<section class="giscus-section" aria-label="评论区">
+  <h2 class="giscus-section__title">COMMENTS</h2>
+  <div
+    id="giscus-container"
+    data-giscus="true"
+    data-repo="aCannedFish/giscus"
+    data-repo-id="R_kgDOTFuj9Q"
+    data-category-id="DIC_kwDOTFuj9c4C_64q"
+    data-mapping="pathname"
+    data-reactions-enabled="1"
+    data-light-theme="light"
+    data-dark-theme="dark"
+    data-lang="zh-CN"
+  ></div>
+</section>
+
+
+    </div>
+
+    
+      <aside class="post-toc" id="desktop-toc" aria-label="文章目录">
+        <p class="post-toc__label">目录</p>
+        <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E4%BC%A0%E7%BB%9F%E7%AE%A1%E7%BA%BF%E7%93%B6%E9%A2%88">传统管线瓶颈</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#GPU%E9%A9%B1%E5%8A%A8">GPU驱动</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E9%97%B4%E6%8E%A5%E7%BB%98%E5%88%B6">间接绘制</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%BD%91%E6%A0%BC%E7%B0%87%E6%B8%B2%E6%9F%93">网格簇渲染</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%B8%A4%E9%98%B6%E6%AE%B5%E5%89%94%E9%99%A4">两阶段剔除</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E5%8F%AF%E8%A7%81%E6%80%A7%E7%BC%93%E5%86%B2">可见性缓冲</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Nanite">Nanite</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E5%87%A0%E4%BD%95%E6%8E%A2%E7%B4%A2">虚拟几何探索</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%B0%87%E7%BB%84%E4%B8%8EDAG">簇组与DAG</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%B9%B6%E8%A1%8CLOD">并行LOD</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#BVH%E4%B8%8E%E5%B8%B8%E9%A9%BB">BVH与常驻</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%BD%AF%E7%A1%AC%E5%85%89%E6%A0%85%E5%8C%96">软硬光栅化</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BD%AF%E5%85%89%E6%A0%85%E5%8C%96">软光栅化</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%BB%B6%E8%BF%9F%E6%9D%90%E8%B4%A8%E5%88%86%E7%B1%BB">延迟材质分类</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E8%99%9A%E6%8B%9F%E9%98%B4%E5%BD%B1%E5%9B%BE">虚拟阴影图</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%B5%81%E5%BC%8F%E4%B8%8E%E5%8E%8B%E7%BC%A9">流式与压缩</a></li></ul>
+      </aside>
+    
+  </div>
+</article>
+
+    </div>
+  </main>
+
+  
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <span>© 2026 aCannedFish</span>
+    <div class="site-footer__links">
+      
+        <a href="https://github.com/aCannedFish" class="site-footer__link" target="_blank" rel="noopener noreferrer">GITHUB ↗</a>
+      
+      
+        <a href="mailto:yuguanting@sjtu.edu.cn" class="site-footer__link">EMAIL</a>
+      
+      <button type="button" class="site-footer__link" id="back-to-top">TOP ↑</button>
+    </div>
+  </div>
+</footer>
+
+
+  <div id="flat-lightbox" class="flat-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" aria-hidden="true">
+    <button type="button" class="flat-lightbox__close" id="flat-lightbox-close" aria-label="关闭图片预览">ESC ×</button>
+    <img id="flat-lightbox-img" class="flat-lightbox__img" alt="">
+    <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=e8aa5106581a"></script>
+</body>
+</html>
