@@ -15,6 +15,9 @@ let searchInstancePromise = null
 let mermaidPromise = null
 let mermaidRenderToken = 0
 let lastSearchSeq = 0
+let lastQuickSearchSeq = 0
+let quickSearchPanelAnim = null
+let quickSearchWrapAnim = null
 
 function getTheme() {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
@@ -53,6 +56,7 @@ function initHeaderControls() {
     menuBtn.dataset.bound = 'true'
     menuBtn.addEventListener('click', () => {
       const open = drawer.classList.toggle('is-open')
+      if (open) closeQuickSearch({ immediate: true })
       menuBtn.setAttribute('aria-expanded', open ? 'true' : 'false')
       drawer.setAttribute('aria-hidden', open ? 'false' : 'true')
     })
@@ -70,6 +74,10 @@ function initHeaderControls() {
     document.body.dataset.shortcutsBound = 'true'
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {
+        if (isQuickSearchOpen()) {
+          closeQuickSearch({ restoreFocus: true })
+          return
+        }
         closeLightbox()
         closeMobileDrawer()
         return
@@ -86,7 +94,7 @@ function initHeaderControls() {
           input.focus()
           input.select()
         } else {
-          navigateTo('/search/')
+          openQuickSearch()
         }
       }
     })
@@ -816,6 +824,408 @@ async function getSearchIndex(modulePath) {
   return searchInstancePromise
 }
 
+function isQuickSearchOpen() {
+  const panel = document.getElementById('quick-search-panel')
+  return Boolean(panel && !panel.hidden && panel.dataset.state !== 'closing')
+}
+
+function animateQuickResultsWrap(wrap, panel, show, updateDom) {
+  if (!wrap || !panel) return
+
+  if (quickSearchWrapAnim) {
+    quickSearchWrapAnim.cancel()
+    quickSearchWrapAnim = null
+  }
+
+  if (reducedMotion.matches || typeof wrap.animate !== 'function') {
+    if (show) {
+      updateDom()
+      wrap.hidden = false
+      panel.classList.add('has-results')
+    } else {
+      wrap.hidden = true
+      panel.classList.remove('has-results')
+      updateDom()
+    }
+    return
+  }
+
+  if (show) {
+    const wasHidden = wrap.hidden
+    const startHeight = wasHidden ? 0 : wrap.getBoundingClientRect().height
+    updateDom()
+    wrap.hidden = false
+    panel.classList.add('has-results')
+    const targetHeight = wrap.scrollHeight
+    if (Math.abs(targetHeight - startHeight) < 2) return
+    wrap.style.overflow = 'hidden'
+    quickSearchWrapAnim = wrap.animate(
+      [
+        { height: `${startHeight}px`, opacity: wasHidden ? 0 : 1 },
+        { height: `${targetHeight}px`, opacity: 1 }
+      ],
+      { duration: 180, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    )
+    quickSearchWrapAnim.onfinish = () => {
+      wrap.style.removeProperty('overflow')
+      quickSearchWrapAnim = null
+    }
+    quickSearchWrapAnim.oncancel = () => {
+      wrap.style.removeProperty('overflow')
+      quickSearchWrapAnim = null
+    }
+  } else {
+    if (wrap.hidden) {
+      panel.classList.remove('has-results')
+      updateDom()
+      return
+    }
+    const startHeight = wrap.getBoundingClientRect().height
+    wrap.style.overflow = 'hidden'
+    quickSearchWrapAnim = wrap.animate(
+      [
+        { height: `${startHeight}px`, opacity: 1 },
+        { height: '0px', opacity: 0 }
+      ],
+      { duration: 160, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    )
+    quickSearchWrapAnim.onfinish = () => {
+      wrap.hidden = true
+      panel.classList.remove('has-results')
+      updateDom()
+      wrap.style.removeProperty('overflow')
+      quickSearchWrapAnim = null
+    }
+    quickSearchWrapAnim.oncancel = () => {
+      wrap.style.removeProperty('overflow')
+      quickSearchWrapAnim = null
+    }
+  }
+}
+
+function openQuickSearch() {
+  const pageSearchInput = document.getElementById('search-input')
+  if (pageSearchInput) {
+    pageSearchInput.focus()
+    pageSearchInput.select()
+    return
+  }
+
+  const panel = document.getElementById('quick-search-panel')
+  const toggle = document.getElementById('quick-search-toggle')
+  const input = document.getElementById('quick-search-input')
+  if (!panel || !toggle || !input) return
+
+  closeMobileDrawer()
+
+  if (quickSearchPanelAnim) {
+    quickSearchPanelAnim.cancel()
+    quickSearchPanelAnim = null
+  }
+
+  panel.hidden = false
+  panel.dataset.state = 'open'
+  panel.setAttribute('aria-hidden', 'false')
+  toggle.setAttribute('aria-expanded', 'true')
+  toggle.classList.add('is-active')
+
+  if (!reducedMotion.matches && typeof panel.animate === 'function') {
+    quickSearchPanelAnim = panel.animate(
+      [
+        { opacity: 0, transform: 'translate3d(0, -10px, 0)' },
+        { opacity: 1, transform: 'translate3d(0, 0, 0)' }
+      ],
+      { duration: 200, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    )
+    quickSearchPanelAnim.onfinish = () => {
+      quickSearchPanelAnim = null
+    }
+    quickSearchPanelAnim.oncancel = () => {
+      quickSearchPanelAnim = null
+    }
+  }
+
+  input.focus()
+  if (input.value) input.select()
+  getSearchIndex(panel.dataset.pagefindModule || '/js/blog-search/pagefind.js').catch(() => {})
+}
+
+function closeQuickSearch(options = {}) {
+  const { immediate = false, clear = false, restoreFocus = false } = options
+  const panel = document.getElementById('quick-search-panel')
+  const toggle = document.getElementById('quick-search-toggle')
+  const input = document.getElementById('quick-search-input')
+  const clearBtn = document.getElementById('quick-search-clear')
+  const wrap = document.getElementById('quick-search-results-wrap')
+  const statusEl = document.getElementById('quick-search-status')
+  const resultsEl = document.getElementById('quick-search-results')
+
+  const resetFields = () => {
+    if (!clear) return
+    lastQuickSearchSeq += 1
+    if (input) input.value = ''
+    if (clearBtn) clearBtn.hidden = true
+    if (wrap) wrap.hidden = true
+    if (panel) panel.classList.remove('has-results')
+    if (statusEl) statusEl.textContent = ''
+    if (resultsEl) resultsEl.innerHTML = ''
+  }
+
+  if (!panel || panel.hidden) {
+    resetFields()
+    return
+  }
+
+  if (quickSearchPanelAnim) {
+    quickSearchPanelAnim.cancel()
+    quickSearchPanelAnim = null
+  }
+  if (quickSearchWrapAnim) {
+    quickSearchWrapAnim.cancel()
+    quickSearchWrapAnim = null
+  }
+
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', 'false')
+    toggle.classList.remove('is-active')
+  }
+  panel.setAttribute('aria-hidden', 'true')
+
+  const finalize = () => {
+    panel.hidden = true
+    delete panel.dataset.state
+    resetFields()
+    if (restoreFocus && toggle) toggle.focus()
+  }
+
+  if (immediate || reducedMotion.matches || typeof panel.animate !== 'function') {
+    finalize()
+    return
+  }
+
+  panel.dataset.state = 'closing'
+  quickSearchPanelAnim = panel.animate(
+    [
+      { opacity: 1, transform: 'translate3d(0, 0, 0)' },
+      { opacity: 0, transform: 'translate3d(0, -8px, 0)' }
+    ],
+    { duration: 150, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+  )
+  quickSearchPanelAnim.onfinish = () => {
+    quickSearchPanelAnim = null
+    finalize()
+  }
+  quickSearchPanelAnim.oncancel = () => {
+    quickSearchPanelAnim = null
+  }
+}
+
+function initQuickSearch() {
+  const panel = document.getElementById('quick-search-panel')
+  const toggle = document.getElementById('quick-search-toggle')
+  const input = document.getElementById('quick-search-input')
+  const clearBtn = document.getElementById('quick-search-clear')
+  const closeBtn = document.getElementById('quick-search-close')
+  const wrap = document.getElementById('quick-search-results-wrap')
+  const statusEl = document.getElementById('quick-search-status')
+  const resultsEl = document.getElementById('quick-search-results')
+  const moreLink = document.getElementById('quick-search-more')
+  const moreLabel = document.getElementById('quick-search-more-label')
+  if (!panel || !toggle || !input || panel.dataset.bound === 'true') return
+  panel.dataset.bound = 'true'
+
+  const MAX_QUICK_RESULTS = 5
+  const modulePath = panel.dataset.pagefindModule || '/js/blog-search/pagefind.js'
+  const searchUrl = panel.dataset.searchUrl || '/search/'
+  const baseUrl = panel.dataset.baseUrl || '/'
+
+  let timer = null
+  let selectedIdx = -1
+
+  const getSelectableItems = () => {
+    if (!wrap || wrap.hidden) return []
+    return Array.from(wrap.querySelectorAll('.quick-search__link, #quick-search-more'))
+  }
+
+  const updateSelection = nextIdx => {
+    const items = getSelectableItems()
+    if (!items.length) {
+      selectedIdx = -1
+      return
+    }
+    selectedIdx = ((nextIdx % items.length) + items.length) % items.length
+    items.forEach((el, idx) => {
+      const active = idx === selectedIdx
+      el.classList.toggle('is-selected', active)
+      if (active) el.scrollIntoView({ block: 'nearest' })
+    })
+  }
+
+  const buildMoreHref = query => {
+    const sep = searchUrl.includes('?') ? '&' : '?'
+    return `${searchUrl}${sep}q=${encodeURIComponent(query)}`
+  }
+
+  const clearSelection = () => {
+    selectedIdx = -1
+    if (wrap) {
+      wrap.querySelectorAll('.is-selected').forEach(el => el.classList.remove('is-selected'))
+    }
+  }
+
+  const collapseResults = () => {
+    clearSelection()
+    animateQuickResultsWrap(wrap, panel, false, () => {
+      statusEl.textContent = ''
+      resultsEl.innerHTML = ''
+    })
+  }
+
+  const runQuickSearch = async rawQuery => {
+    const query = rawQuery.trim()
+    clearBtn.hidden = query.length === 0
+
+    if (!query) {
+      lastQuickSearchSeq += 1
+      collapseResults()
+      return
+    }
+
+    moreLink.href = buildMoreHref(query)
+    const seq = ++lastQuickSearchSeq
+
+    if (wrap.hidden) {
+      animateQuickResultsWrap(wrap, panel, true, () => {
+        statusEl.textContent = '搜索中…'
+        resultsEl.innerHTML = ''
+        moreLabel.textContent = '在搜索页查看完整结果'
+      })
+    } else {
+      statusEl.textContent = '搜索中…'
+    }
+
+    try {
+      const index = await getSearchIndex(modulePath)
+      const response = await index.search(query)
+      if (seq !== lastQuickSearchSeq) return
+
+      const rawHits = response?.results || []
+      const totalHits = rawHits.length
+      const sliceHits = rawHits.slice(0, MAX_QUICK_RESULTS)
+      const loaded = await Promise.all(sliceHits.map(item => item.data()))
+      if (seq !== lastQuickSearchSeq) return
+
+      clearSelection()
+      animateQuickResultsWrap(wrap, panel, true, () => {
+        const shown = loaded.length
+        if (!shown) {
+          statusEl.textContent = '匹配 0 篇'
+          resultsEl.innerHTML = `<li class="quick-search__empty">未找到与「${escapeText(query)}」相关的结果</li>`
+          moreLabel.textContent = '前往搜索页筛选查看'
+          return
+        }
+
+        statusEl.textContent = totalHits > shown
+          ? `共 ${totalHits} 篇 · 显示前 ${shown} 篇`
+          : `匹配 ${totalHits} 篇`
+
+        resultsEl.innerHTML = loaded.map(item => {
+          const title = escapeText(item.meta?.title || '无标题')
+          const collection = escapeText(item.meta?.collection || '')
+          const topSub = Array.isArray(item.sub_results) && item.sub_results.length
+            ? item.sub_results[0]
+            : null
+          const href = escapeText(normalizeUrl(topSub?.url || item.url, baseUrl))
+          const rawSubTitle = (topSub?.title || '').trim()
+          const showSubTitle = rawSubTitle && rawSubTitle !== (item.meta?.title || '').trim()
+          const excerpt = topSub?.excerpt || item.excerpt || ''
+          return `
+            <li class="quick-search__item" role="option">
+              <a href="${href}" class="quick-search__link">
+                <div class="quick-search__row">
+                  <span class="quick-search__title">${title}</span>
+                  ${collection ? `<span class="quick-search__tag">${collection}</span>` : ''}
+                </div>
+                ${showSubTitle ? `<div class="quick-search__sub">${escapeText(rawSubTitle)}</div>` : ''}
+                ${excerpt ? `<div class="quick-search__excerpt">${excerpt}</div>` : ''}
+              </a>
+            </li>`
+        }).join('')
+
+        moreLabel.textContent = totalHits > shown
+          ? `查看全部 ${totalHits} 条结果`
+          : '在搜索页查看完整结果'
+      })
+    } catch (error) {
+      if (seq !== lastQuickSearchSeq) return
+      clearSelection()
+      animateQuickResultsWrap(wrap, panel, true, () => {
+        statusEl.textContent = '索引加载失败'
+        resultsEl.innerHTML = '<li class="quick-search__empty">无法加载搜索索引，请前往搜索页重试。</li>'
+        moreLabel.textContent = '前往搜索页'
+      })
+      console.warn('[minimalist-flat] Quick search failed:', error)
+    }
+  }
+
+  toggle.addEventListener('click', () => {
+    if (isQuickSearchOpen()) closeQuickSearch()
+    else openQuickSearch()
+  })
+
+  closeBtn?.addEventListener('click', () => {
+    closeQuickSearch({ restoreFocus: true })
+  })
+
+  clearBtn?.addEventListener('click', () => {
+    clearTimeout(timer)
+    input.value = ''
+    clearBtn.hidden = true
+    collapseResults()
+    input.focus()
+  })
+
+  input.addEventListener('input', () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => runQuickSearch(input.value), 120)
+  })
+
+  input.addEventListener('keydown', event => {
+    if (event.key === 'ArrowDown') {
+      const items = getSelectableItems()
+      if (!items.length) return
+      event.preventDefault()
+      updateSelection(selectedIdx + 1)
+    } else if (event.key === 'ArrowUp') {
+      const items = getSelectableItems()
+      if (!items.length) return
+      event.preventDefault()
+      updateSelection(selectedIdx - 1)
+    } else if (event.key === 'Enter') {
+      event.preventDefault()
+      const items = getSelectableItems()
+      const active = selectedIdx >= 0 ? items[selectedIdx] : null
+      if (active?.href) {
+        navigateTo(active.href, { push: true })
+        return
+      }
+      const query = input.value.trim()
+      if (query) {
+        navigateTo(buildMoreHref(query), { push: true })
+      }
+    } else if (event.key === 'Escape') {
+      event.preventDefault()
+      closeQuickSearch({ restoreFocus: true })
+    }
+  })
+
+  document.addEventListener('click', event => {
+    if (!isQuickSearchOpen()) return
+    if (panel.contains(event.target) || toggle.contains(event.target)) return
+    closeQuickSearch()
+  })
+}
+
 function initSearchPage() {
   const root = document.getElementById('site-search')
   if (!root || root.dataset.bound === 'true') return
@@ -832,11 +1242,29 @@ function initSearchPage() {
   let currentFilter = 'all'
   let timer = null
 
-  const syncUrl = query => {
+  const backBtn = document.getElementById('search-back-btn')
+  if (backBtn && !backBtn.dataset.bound) {
+    backBtn.dataset.bound = 'true'
+    backBtn.addEventListener('click', () => {
+      let sameOriginReferrer = false
+      try {
+        sameOriginReferrer = Boolean(document.referrer) && new URL(document.referrer).origin === window.location.origin
+      } catch (_) {}
+      if (history.state?.canGoBack || (sameOriginReferrer && window.history.length > 1)) {
+        window.history.back()
+      } else {
+        navigateTo('/', { push: true })
+      }
+    })
+  }
+
+  const syncUrl = (query, filter) => {
     try {
       const url = new URL(window.location.href)
       if (query) url.searchParams.set('q', query)
       else url.searchParams.delete('q')
+      if (filter && filter !== 'all') url.searchParams.set('type', filter)
+      else url.searchParams.delete('type')
       history.replaceState(history.state, '', url.pathname + url.search)
     } catch (_) {}
   }
@@ -848,7 +1276,7 @@ function initSearchPage() {
   const runSearch = async rawQuery => {
     const query = rawQuery.trim()
     clearBtn.classList.toggle('is-visible', query.length > 0)
-    syncUrl(query)
+    syncUrl(query, currentFilter)
 
     if (!query) {
       statusEl.textContent = ''
@@ -936,7 +1364,14 @@ function initSearchPage() {
     })
   })
 
-  const initialQuery = new URLSearchParams(window.location.search).get('q') || ''
+  const params = new URLSearchParams(window.location.search)
+  const initialType = params.get('type')
+  if (initialType === 'Note' || initialType === 'Blog') {
+    currentFilter = initialType
+    filterBtns.forEach(b => b.classList.toggle('is-active', b.dataset.filter === currentFilter))
+  }
+
+  const initialQuery = params.get('q') || ''
   if (initialQuery) {
     input.value = initialQuery
     runSearch(initialQuery)
@@ -1014,18 +1449,28 @@ async function navigateTo(targetUrl, options = {}) {
     return
   }
 
-  // Same-document hash jump
-  if (url.pathname === window.location.pathname && url.search === window.location.search && url.hash) {
-    const target = document.getElementById(decodeURIComponent(url.hash.slice(1)))
-    if (target) {
-      target.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' })
-      if (push) history.pushState({ scrollTop: window.scrollY }, '', url.href)
-    }
-    return
-  }
-
+  closeQuickSearch({ immediate: true, clear: url.pathname.startsWith('/search/') })
   closeMobileDrawer()
   closeLightbox()
+
+  // Same-document navigation (hash jump or back from hash to top/saved scroll)
+  if (url.pathname === window.location.pathname && url.search === window.location.search) {
+    if (url.hash) {
+      const target = document.getElementById(decodeURIComponent(url.hash.slice(1)))
+      if (target) {
+        if (push) {
+          history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+          history.pushState({ scrollTop: null, canGoBack: true }, '', url.href)
+        }
+        target.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+      }
+      return
+    }
+    if (!push) {
+      window.scrollTo({ top: typeof scrollTop === 'number' ? scrollTop : 0, behavior: 'auto' })
+      return
+    }
+  }
 
   if (activeRouteController) activeRouteController.abort()
   const controller = new AbortController()
@@ -1051,7 +1496,7 @@ async function navigateTo(targetUrl, options = {}) {
     const swap = () => {
       if (push) {
         history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
-        history.pushState({ scrollTop: 0 }, '', url.href)
+        history.pushState({ scrollTop: 0, canGoBack: true }, '', url.href)
       }
       document.title = doc.title || document.title
       currentMain.replaceWith(incomingMain)
@@ -1140,6 +1585,7 @@ window.addEventListener('site:themechange', event => {
 })
 
 initHeaderControls()
+initQuickSearch()
 initLightboxControls()
 initRouter()
 initPage()
