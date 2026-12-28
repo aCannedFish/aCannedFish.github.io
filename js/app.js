@@ -7,10 +7,13 @@
 const THEME_KEY = 'mf-theme'
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const pageCache = new Map()
+const articleSectionCache = new WeakMap()
 let activeRouteController = null
 let activeTocObserver = null
 let activeTocCleanup = null
 let activeScrollCleanup = null
+let activeJumpHighlightTimer = null
+let activeJumpHighlightEl = null
 let searchInstancePromise = null
 let mermaidPromise = null
 let mermaidRenderToken = 0
@@ -824,6 +827,227 @@ async function getSearchIndex(modulePath) {
   return searchInstancePromise
 }
 
+function canonicalPathname(pathname) {
+  let p = String(pathname || '/')
+  try {
+    p = decodeURIComponent(p)
+  } catch (_) {}
+  p = p.replace(/\/index\.html$/i, '/').replace(/\/+$/, '')
+  return p || '/'
+}
+
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+function extractCleanText(root) {
+  if (!root) return ''
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+    acceptNode(node) {
+      const parent = node.parentElement
+      if (!parent) return NodeFilter.FILTER_REJECT
+      if (parent.closest('.katex-mathml, .gutter, .code-toolbar, script, style')) {
+        return NodeFilter.FILTER_REJECT
+      }
+      return NodeFilter.FILTER_ACCEPT
+    }
+  })
+  const parts = []
+  let current
+  while ((current = walker.nextNode())) {
+    if (current.nodeValue) parts.push(current.nodeValue)
+  }
+  return parts.join(' ').replace(/\s+/g, ' ').trim()
+}
+
+function getArticleSections(article) {
+  if (!article) return []
+  const cached = articleSectionCache.get(article)
+  if (cached) return cached
+
+  const sections = []
+  let current = { id: '', title: '文章开头', headingEl: null, blocks: [] }
+  const pushCurrent = () => {
+    if (current.headingEl || current.blocks.length) {
+      sections.push(current)
+    }
+  }
+
+  const walk = container => {
+    for (const child of Array.from(container.children)) {
+      if (child.tagName === 'DETAILS' && child.classList.contains('flat-toggle')) {
+        const body = child.querySelector(':scope > .flat-toggle__body')
+        if (body) walk(body)
+        continue
+      }
+      if (/^H[1-4]$/.test(child.tagName)) {
+        pushCurrent()
+        current = {
+          id: child.id || '',
+          title: extractCleanText(child) || '小节',
+          headingEl: child,
+          blocks: []
+        }
+        continue
+      }
+      if (/^(P|UL|OL|BLOCKQUOTE|PRE|FIGURE|TABLE)$/.test(child.tagName) ||
+          child.classList.contains('table-wrap')) {
+        const text = extractCleanText(child)
+        if (text) current.blocks.push({ el: child, text })
+      }
+    }
+  }
+
+  walk(article)
+  pushCurrent()
+  articleSectionCache.set(article, sections)
+  return sections
+}
+
+function buildLocalExcerpt(text, query, tokens) {
+  const source = String(text || '').replace(/\s+/g, ' ').trim()
+  if (!source) return ''
+
+  const lower = source.toLowerCase()
+  const qLower = String(query || '').toLowerCase()
+  let matchIdx = qLower ? lower.indexOf(qLower) : -1
+  if (matchIdx === -1) {
+    for (const token of tokens) {
+      const idx = lower.indexOf(token)
+      if (idx !== -1 && (matchIdx === -1 || idx < matchIdx)) {
+        matchIdx = idx
+      }
+    }
+  }
+
+  const windowSize = 96
+  let snippet = source
+  if (source.length > windowSize) {
+    const start = matchIdx === -1 ? 0 : Math.max(0, matchIdx - 28)
+    const end = Math.min(source.length, start + windowSize)
+    const prefix = start > 0 ? '…' : ''
+    const suffix = end < source.length ? '…' : ''
+    snippet = `${prefix}${source.slice(start, end).trim()}${suffix}`
+  }
+
+  const escaped = escapeText(snippet)
+  const uniqueTokens = Array.from(new Set(tokens.filter(Boolean)))
+    .sort((a, b) => b.length - a.length)
+  if (!uniqueTokens.length) return escaped
+
+  const pattern = new RegExp(`(${uniqueTokens.map(escapeRegExp).join('|')})`, 'gi')
+  return escaped.replace(pattern, '<mark>$1</mark>')
+}
+
+function searchCurrentArticle(rawQuery) {
+  const article = document.getElementById('article-body')
+  if (!article) return []
+
+  const query = String(rawQuery || '').trim()
+  const tokens = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (!tokens.length) return []
+
+  const qLower = query.toLowerCase()
+  const sections = getArticleSections(article)
+  const matches = []
+
+  sections.forEach((section, order) => {
+    const titleLower = section.title.toLowerCase()
+    const bodyText = section.blocks.map(b => b.text).join(' ')
+    const combinedLower = `${titleLower} ${bodyText.toLowerCase()}`
+    if (!tokens.every(token => combinedLower.includes(token))) return
+
+    const headingPhraseHit = titleLower.includes(qLower)
+    const headingAllHit = tokens.every(token => titleLower.includes(token))
+    const headingAnyHit = tokens.some(token => titleLower.includes(token))
+    const bodyPhraseHit = bodyText.toLowerCase().includes(qLower)
+
+    let bestBlock = null
+    let bestBlockScore = -1
+    for (const block of section.blocks) {
+      const bLower = block.text.toLowerCase()
+      const allHit = tokens.every(token => bLower.includes(token))
+      const phraseHit = bLower.includes(qLower)
+      const hitCount = tokens.reduce((sum, token) => sum + (bLower.includes(token) ? 1 : 0), 0)
+      if (!hitCount) continue
+      const bScore = (phraseHit ? 40 : 0) + (allHit ? 20 : 0) + hitCount
+      if (bScore > bestBlockScore) {
+        bestBlockScore = bScore
+        bestBlock = block
+      }
+    }
+
+    let score = 0
+    if (headingPhraseHit) score += 120
+    else if (headingAllHit) score += 80
+    else if (headingAnyHit) score += 40
+    if (bodyPhraseHit) score += 35
+    if (bestBlock && bestBlockScore >= 20) score += 15
+
+    const targetEl = headingAnyHit && section.headingEl
+      ? section.headingEl
+      : (bestBlock?.el || section.headingEl || article)
+    const excerptSource = bestBlock?.text || bodyText
+    const excerpt = excerptSource ? buildLocalExcerpt(excerptSource, query, tokens) : ''
+
+    matches.push({
+      title: section.title,
+      excerpt,
+      hash: section.id,
+      targetEl,
+      score,
+      order
+    })
+  })
+
+  matches.sort((a, b) => (b.score - a.score) || (a.order - b.order))
+  return matches
+}
+
+function jumpToElementInPage(targetEl, hashId, push = true) {
+  if (!targetEl) return
+
+  let ancestor = targetEl.closest('details')
+  while (ancestor) {
+    ancestor.setAttribute('open', '')
+    ancestor.dataset.expanded = 'true'
+    ancestor = ancestor.parentElement?.closest('details') || null
+  }
+
+  if (push && hashId) {
+    try {
+      const nextUrl = new URL(window.location.href)
+      nextUrl.hash = encodeURIComponent(hashId)
+      history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+      history.pushState({ scrollTop: null, canGoBack: true }, '', nextUrl.href)
+    } catch (_) {}
+  } else if (push) {
+    history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+  }
+
+  const blockPos = /^H[1-6]$/.test(targetEl.tagName) ? 'start' : 'center'
+  targetEl.scrollIntoView({
+    behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    block: blockPos
+  })
+
+  if (activeJumpHighlightTimer) {
+    clearTimeout(activeJumpHighlightTimer)
+    activeJumpHighlightTimer = null
+  }
+  if (activeJumpHighlightEl) {
+    activeJumpHighlightEl.classList.remove('is-jump-target')
+    activeJumpHighlightEl = null
+  }
+  targetEl.classList.add('is-jump-target')
+  activeJumpHighlightEl = targetEl
+  activeJumpHighlightTimer = window.setTimeout(() => {
+    targetEl.classList.remove('is-jump-target')
+    if (activeJumpHighlightEl === targetEl) activeJumpHighlightEl = null
+    activeJumpHighlightTimer = null
+  }, 1100)
+}
+
 function isQuickSearchOpen() {
   const panel = document.getElementById('quick-search-panel')
   return Boolean(panel && !panel.hidden && panel.dataset.state !== 'closing')
@@ -1041,6 +1265,7 @@ function initQuickSearch() {
 
   let timer = null
   let selectedIdx = -1
+  let currentLocalMatches = []
 
   const getSelectableItems = () => {
     if (!wrap || wrap.hidden) return []
@@ -1075,10 +1300,89 @@ function initQuickSearch() {
 
   const collapseResults = () => {
     clearSelection()
+    currentLocalMatches = []
     animateQuickResultsWrap(wrap, panel, false, () => {
       statusEl.textContent = ''
       resultsEl.innerHTML = ''
     })
+  }
+
+  const renderQuickResults = (query, localAll, otherLoaded, globalTotalHits, pagefindFailed = false) => {
+    const maxLocal = otherLoaded.length > 0 ? 3 : MAX_QUICK_RESULTS
+    const localShown = localAll.slice(0, maxLocal)
+    const otherShown = otherLoaded.slice(0, MAX_QUICK_RESULTS - localShown.length)
+    currentLocalMatches = localShown
+
+    const totalShown = localShown.length + otherShown.length
+    if (!totalShown) {
+      if (pagefindFailed) {
+        statusEl.textContent = '索引加载失败'
+        resultsEl.innerHTML = '<li class="quick-search__empty">无法加载搜索索引，请前往搜索页重试。</li>'
+        moreLabel.textContent = '前往搜索页'
+      } else {
+        statusEl.textContent = '匹配 0 篇'
+        resultsEl.innerHTML = `<li class="quick-search__empty">未找到与「${escapeText(query)}」相关的结果</li>`
+        moreLabel.textContent = '前往搜索页筛选查看'
+      }
+      return
+    }
+
+    if (localAll.length > 0 && globalTotalHits > 0) {
+      statusEl.textContent = `本页 ${localAll.length} 处 · 全站 ${globalTotalHits} 篇`
+    } else if (localAll.length > 0) {
+      statusEl.textContent = `本页 ${localAll.length} 处匹配`
+    } else {
+      statusEl.textContent = globalTotalHits > otherShown.length
+        ? `共 ${globalTotalHits} 篇 · 显示前 ${otherShown.length} 篇`
+        : `匹配 ${globalTotalHits} 篇`
+    }
+
+    const localHtml = localShown.map((item, idx) => {
+      const href = item.hash ? `#${escapeText(encodeURIComponent(item.hash))}` : '#article-body'
+      return `
+        <li class="quick-search__item" role="option">
+          <a href="${href}" class="quick-search__link" data-quick-local-idx="${idx}">
+            <div class="quick-search__row">
+              <span class="quick-search__title">${escapeText(item.title)}</span>
+              <span class="quick-search__tag quick-search__tag--local">本页</span>
+            </div>
+            ${item.excerpt ? `<div class="quick-search__excerpt">${item.excerpt}</div>` : ''}
+          </a>
+        </li>`
+    }).join('')
+
+    const otherHtml = otherShown.map(item => {
+      const title = escapeText(item.meta?.title || '无标题')
+      const collection = escapeText(item.meta?.collection || '')
+      const topSub = Array.isArray(item.sub_results) && item.sub_results.length
+        ? item.sub_results[0]
+        : null
+      const href = escapeText(normalizeUrl(topSub?.url || item.url, baseUrl))
+      const rawSubTitle = (topSub?.title || '').trim()
+      const showSubTitle = rawSubTitle && rawSubTitle !== (item.meta?.title || '').trim()
+      const excerpt = topSub?.excerpt || item.excerpt || ''
+      return `
+        <li class="quick-search__item" role="option">
+          <a href="${href}" class="quick-search__link">
+            <div class="quick-search__row">
+              <span class="quick-search__title">${title}</span>
+              ${collection ? `<span class="quick-search__tag">${collection}</span>` : ''}
+            </div>
+            ${showSubTitle ? `<div class="quick-search__sub">${escapeText(rawSubTitle)}</div>` : ''}
+            ${excerpt ? `<div class="quick-search__excerpt">${excerpt}</div>` : ''}
+          </a>
+        </li>`
+    }).join('')
+
+    resultsEl.innerHTML = localHtml + otherHtml
+
+    if (pagefindFailed) {
+      moreLabel.textContent = '前往搜索页'
+    } else if (otherLoaded.length > otherShown.length || globalTotalHits > otherShown.length + (localAll.length > 0 ? 1 : 0)) {
+      moreLabel.textContent = `查看全部 ${globalTotalHits} 条结果`
+    } else {
+      moreLabel.textContent = '在搜索页查看完整结果'
+    }
   }
 
   const runQuickSearch = async rawQuery => {
@@ -1093,8 +1397,14 @@ function initQuickSearch() {
 
     moreLink.href = buildMoreHref(query)
     const seq = ++lastQuickSearchSeq
+    const localAll = searchCurrentArticle(query)
 
-    if (wrap.hidden) {
+    if (localAll.length > 0) {
+      clearSelection()
+      animateQuickResultsWrap(wrap, panel, true, () => {
+        renderQuickResults(query, localAll, [], 0, false)
+      })
+    } else if (wrap.hidden) {
       animateQuickResultsWrap(wrap, panel, true, () => {
         statusEl.textContent = '搜索中…'
         resultsEl.innerHTML = ''
@@ -1110,63 +1420,44 @@ function initQuickSearch() {
       if (seq !== lastQuickSearchSeq) return
 
       const rawHits = response?.results || []
-      const totalHits = rawHits.length
-      const sliceHits = rawHits.slice(0, MAX_QUICK_RESULTS)
+      const globalTotalHits = rawHits.length
+      const sliceHits = rawHits.slice(0, 8)
       const loaded = await Promise.all(sliceHits.map(item => item.data()))
       if (seq !== lastQuickSearchSeq) return
 
+      const currentPath = canonicalPathname(window.location.pathname)
+      const otherLoaded = loaded.filter(item => {
+        try {
+          const itemPath = new URL(normalizeUrl(item.url, baseUrl), window.location.origin).pathname
+          return canonicalPathname(itemPath) !== currentPath
+        } catch (_) {
+          return true
+        }
+      })
+
       clearSelection()
       animateQuickResultsWrap(wrap, panel, true, () => {
-        const shown = loaded.length
-        if (!shown) {
-          statusEl.textContent = '匹配 0 篇'
-          resultsEl.innerHTML = `<li class="quick-search__empty">未找到与「${escapeText(query)}」相关的结果</li>`
-          moreLabel.textContent = '前往搜索页筛选查看'
-          return
-        }
-
-        statusEl.textContent = totalHits > shown
-          ? `共 ${totalHits} 篇 · 显示前 ${shown} 篇`
-          : `匹配 ${totalHits} 篇`
-
-        resultsEl.innerHTML = loaded.map(item => {
-          const title = escapeText(item.meta?.title || '无标题')
-          const collection = escapeText(item.meta?.collection || '')
-          const topSub = Array.isArray(item.sub_results) && item.sub_results.length
-            ? item.sub_results[0]
-            : null
-          const href = escapeText(normalizeUrl(topSub?.url || item.url, baseUrl))
-          const rawSubTitle = (topSub?.title || '').trim()
-          const showSubTitle = rawSubTitle && rawSubTitle !== (item.meta?.title || '').trim()
-          const excerpt = topSub?.excerpt || item.excerpt || ''
-          return `
-            <li class="quick-search__item" role="option">
-              <a href="${href}" class="quick-search__link">
-                <div class="quick-search__row">
-                  <span class="quick-search__title">${title}</span>
-                  ${collection ? `<span class="quick-search__tag">${collection}</span>` : ''}
-                </div>
-                ${showSubTitle ? `<div class="quick-search__sub">${escapeText(rawSubTitle)}</div>` : ''}
-                ${excerpt ? `<div class="quick-search__excerpt">${excerpt}</div>` : ''}
-              </a>
-            </li>`
-        }).join('')
-
-        moreLabel.textContent = totalHits > shown
-          ? `查看全部 ${totalHits} 条结果`
-          : '在搜索页查看完整结果'
+        renderQuickResults(query, localAll, otherLoaded, globalTotalHits, false)
       })
     } catch (error) {
       if (seq !== lastQuickSearchSeq) return
       clearSelection()
       animateQuickResultsWrap(wrap, panel, true, () => {
-        statusEl.textContent = '索引加载失败'
-        resultsEl.innerHTML = '<li class="quick-search__empty">无法加载搜索索引，请前往搜索页重试。</li>'
-        moreLabel.textContent = '前往搜索页'
+        renderQuickResults(query, localAll, [], 0, true)
       })
       console.warn('[minimalist-flat] Quick search failed:', error)
     }
   }
+
+  resultsEl.addEventListener('click', event => {
+    const anchor = event.target.closest('a[data-quick-local-idx]')
+    if (!anchor) return
+    event.preventDefault()
+    const match = currentLocalMatches[Number(anchor.dataset.quickLocalIdx)]
+    if (!match) return
+    closeQuickSearch()
+    jumpToElementInPage(match.targetEl, match.hash, true)
+  })
 
   toggle.addEventListener('click', () => {
     if (isQuickSearchOpen()) closeQuickSearch()
@@ -1205,6 +1496,14 @@ function initQuickSearch() {
       event.preventDefault()
       const items = getSelectableItems()
       const active = selectedIdx >= 0 ? items[selectedIdx] : null
+      if (active?.dataset.quickLocalIdx !== undefined) {
+        const match = currentLocalMatches[Number(active.dataset.quickLocalIdx)]
+        if (match) {
+          closeQuickSearch()
+          jumpToElementInPage(match.targetEl, match.hash, true)
+        }
+        return
+      }
       if (active?.href) {
         navigateTo(active.href, { push: true })
         return
@@ -1454,15 +1753,12 @@ async function navigateTo(targetUrl, options = {}) {
   closeLightbox()
 
   // Same-document navigation (hash jump or back from hash to top/saved scroll)
-  if (url.pathname === window.location.pathname && url.search === window.location.search) {
+  if (canonicalPathname(url.pathname) === canonicalPathname(window.location.pathname) && url.search === window.location.search) {
     if (url.hash) {
-      const target = document.getElementById(decodeURIComponent(url.hash.slice(1)))
+      const hashId = decodeURIComponent(url.hash.slice(1))
+      const target = document.getElementById(hashId)
       if (target) {
-        if (push) {
-          history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
-          history.pushState({ scrollTop: null, canGoBack: true }, '', url.href)
-        }
-        target.scrollIntoView({ behavior: reducedMotion.matches ? 'auto' : 'smooth' })
+        jumpToElementInPage(target, hashId, push)
       }
       return
     }
