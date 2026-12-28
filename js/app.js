@@ -396,6 +396,7 @@ function initTocSpy() {
   })
   if (!targets.length) return
 
+  const desktopTocScroll = desktopToc ? (desktopToc.querySelector('.toc') || desktopToc) : null
   let activeHeading = null
   const setActive = heading => {
     if (!heading || heading === activeHeading) return
@@ -408,13 +409,13 @@ function initTocSpy() {
     const mActive = mobileLinkMap.get(heading)
     if (dActive) {
       dActive.classList.add('is-active')
-      if (desktopToc && desktopToc.offsetParent !== null) {
-        const tocRect = desktopToc.getBoundingClientRect()
+      if (desktopTocScroll && desktopToc && desktopToc.offsetParent !== null) {
+        const tocRect = desktopTocScroll.getBoundingClientRect()
         const linkRect = dActive.getBoundingClientRect()
         if (linkRect.top < tocRect.top + 24) {
-          desktopToc.scrollTop -= (tocRect.top + 24 - linkRect.top)
+          desktopTocScroll.scrollTop -= (tocRect.top + 24 - linkRect.top)
         } else if (linkRect.bottom > tocRect.bottom - 24) {
-          desktopToc.scrollTop += (linkRect.bottom - (tocRect.bottom - 24))
+          desktopTocScroll.scrollTop += (linkRect.bottom - (tocRect.bottom - 24))
         }
       }
     }
