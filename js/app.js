@@ -722,10 +722,34 @@ async function renderMermaidBoxes(root = document) {
 }
 
 /* ---------------- Giscus Comments ---------------- */
+function isSafariBrowser() {
+  const ua = navigator.userAgent || ''
+  return /Safari/i.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Firefox|FxiOS/i.test(ua)
+}
+
+function normalizeOrigin(urlStr) {
+  if (!urlStr) return ''
+  try {
+    return new URL(urlStr).origin
+  } catch (_) {
+    return urlStr.replace(/\/+$/, '')
+  }
+}
+
 function getGiscusTheme(container, theme) {
-  return theme === 'dark'
+  const raw = theme === 'dark'
     ? (container.dataset.darkTheme || 'dark')
     : (container.dataset.lightTheme || 'light')
+  if (raw.startsWith('/')) {
+    const siteOrigin = normalizeOrigin(container.dataset.siteOrigin || '')
+    const useHttpsFallback =
+      window.location.protocol === 'http:' &&
+      isSafariBrowser() &&
+      /^https:\/\//i.test(siteOrigin)
+    const origin = useHttpsFallback ? siteOrigin : window.location.origin
+    return `${origin}${raw}`
+  }
+  return raw
 }
 
 function mountGiscus() {
