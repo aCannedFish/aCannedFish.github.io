@@ -5,6 +5,7 @@
  */
 
 const THEME_KEY = 'mf-theme'
+const PENDING_HIGHLIGHT_KEY = 'mf-pending-highlight'
 const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
 const pageCache = new Map()
 const articleSectionCache = new WeakMap()
@@ -14,6 +15,7 @@ let activeTocCleanup = null
 let activeScrollCleanup = null
 let activeJumpHighlightTimer = null
 let activeJumpHighlightEl = null
+let activeSearchHighlightCleanup = null
 let searchInstancePromise = null
 let mermaidPromise = null
 let mermaidRenderToken = 0
@@ -21,6 +23,8 @@ let lastSearchSeq = 0
 let lastQuickSearchSeq = 0
 let quickSearchPanelAnim = null
 let quickSearchWrapAnim = null
+let quickSearchSyncForPage = null
+let quickSearchRenderedPath = ''
 
 function getTheme() {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
@@ -1004,33 +1008,50 @@ function searchCurrentArticle(rawQuery) {
   return matches
 }
 
-function jumpToElementInPage(targetEl, hashId, push = true) {
-  if (!targetEl) return
+function clearActiveSearchHighlights() {
+  if (activeSearchHighlightCleanup) {
+    activeSearchHighlightCleanup()
+    activeSearchHighlightCleanup = null
+  }
+  if (activeJumpHighlightTimer) {
+    clearTimeout(activeJumpHighlightTimer)
+    activeJumpHighlightTimer = null
+  }
+  if (activeJumpHighlightEl) {
+    activeJumpHighlightEl.classList.remove('is-jump-target')
+    activeJumpHighlightEl = null
+  }
+}
 
-  let ancestor = targetEl.closest('details')
+function expandAncestorDetails(el) {
+  if (!el) return
+  let ancestor = el.closest('details')
   while (ancestor) {
     ancestor.setAttribute('open', '')
     ancestor.dataset.expanded = 'true'
     ancestor = ancestor.parentElement?.closest('details') || null
   }
+}
 
-  if (push && hashId) {
-    try {
-      const nextUrl = new URL(window.location.href)
-      nextUrl.hash = encodeURIComponent(hashId)
-      history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
-      history.pushState({ scrollTop: null, canGoBack: true }, '', nextUrl.href)
-    } catch (_) {}
-  } else if (push) {
-    history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+function collectSectionElements(headingEl) {
+  if (!headingEl) return []
+  const match = headingEl.tagName?.match(/^H([1-6])$/)
+  if (!match) return [headingEl]
+
+  const rank = Number(match[1])
+  const elements = [headingEl]
+  let sibling = headingEl.nextElementSibling
+  while (sibling) {
+    const nextHeading = sibling.tagName?.match(/^H([1-6])$/)
+    if (nextHeading && Number(nextHeading[1]) <= rank) break
+    elements.push(sibling)
+    sibling = sibling.nextElementSibling
   }
+  return elements
+}
 
-  const blockPos = /^H[1-6]$/.test(targetEl.tagName) ? 'start' : 'center'
-  targetEl.scrollIntoView({
-    behavior: reducedMotion.matches ? 'auto' : 'smooth',
-    block: blockPos
-  })
-
+function applyFallbackJumpHighlight(targetEl) {
+  if (!targetEl) return
   if (activeJumpHighlightTimer) {
     clearTimeout(activeJumpHighlightTimer)
     activeJumpHighlightTimer = null
@@ -1045,7 +1066,202 @@ function jumpToElementInPage(targetEl, hashId, push = true) {
     targetEl.classList.remove('is-jump-target')
     if (activeJumpHighlightEl === targetEl) activeJumpHighlightEl = null
     activeJumpHighlightTimer = null
-  }, 1100)
+  }, 2700)
+}
+
+function highlightTermsInElements(elements, rawQuery) {
+  const query = String(rawQuery || '').trim()
+  if (!query || !Array.isArray(elements) || !elements.length) return []
+
+  const splitTokens = query.split(/\s+/).filter(Boolean)
+  const rawTokens = splitTokens.length > 1 ? [query, ...splitTokens] : splitTokens
+  const uniqueTokens = Array.from(new Set(rawTokens))
+    .sort((a, b) => b.length - a.length)
+  if (!uniqueTokens.length) return []
+
+  const regex = new RegExp(`(${uniqueTokens.map(escapeRegExp).join('|')})`, 'gi')
+  const MAX_MARKS = 24
+  const textNodes = []
+
+  for (const el of elements) {
+    if (!el || !el.isConnected) continue
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT
+        const parent = node.parentElement
+        if (!parent) return NodeFilter.FILTER_REJECT
+        if (parent.closest('.katex-mathml, .katex, .mermaid-box, .gutter, .code-toolbar, script, style, mark.search-jump-mark')) {
+          return NodeFilter.FILTER_REJECT
+        }
+        return NodeFilter.FILTER_ACCEPT
+      }
+    })
+    let node
+    while ((node = walker.nextNode())) {
+      regex.lastIndex = 0
+      if (regex.test(node.nodeValue)) {
+        textNodes.push(node)
+      }
+    }
+  }
+
+  const createdMarks = []
+  for (const node of textNodes) {
+    if (createdMarks.length >= MAX_MARKS) break
+    const text = node.nodeValue
+    regex.lastIndex = 0
+    const frag = document.createDocumentFragment()
+    let cursor = 0
+    let match
+    let replaced = false
+
+    while ((match = regex.exec(text)) !== null) {
+      if (createdMarks.length >= MAX_MARKS) break
+      if (match.index > cursor) {
+        frag.appendChild(document.createTextNode(text.slice(cursor, match.index)))
+      }
+      const mark = document.createElement('mark')
+      mark.className = 'search-jump-mark'
+      mark.textContent = match[0]
+      frag.appendChild(mark)
+      createdMarks.push(mark)
+      cursor = match.index + match[0].length
+      replaced = true
+      if (match[0].length === 0) regex.lastIndex += 1
+    }
+
+    if (!replaced) continue
+    if (cursor < text.length) {
+      frag.appendChild(document.createTextNode(text.slice(cursor)))
+    }
+    node.replaceWith(frag)
+  }
+
+  if (!createdMarks.length) return []
+
+  let timerId = null
+  const unwrap = () => {
+    if (timerId) {
+      clearTimeout(timerId)
+      timerId = null
+    }
+    const parents = new Set()
+    for (const mark of createdMarks) {
+      if (!mark.isConnected) continue
+      const parent = mark.parentNode
+      if (!parent) continue
+      parents.add(parent)
+      mark.replaceWith(document.createTextNode(mark.textContent || ''))
+    }
+    parents.forEach(parent => {
+      if (typeof parent.normalize === 'function') parent.normalize()
+    })
+  }
+
+  timerId = window.setTimeout(() => {
+    unwrap()
+    if (activeSearchHighlightCleanup === unwrap) {
+      activeSearchHighlightCleanup = null
+    }
+  }, 2900)
+
+  activeSearchHighlightCleanup = unwrap
+  return createdMarks
+}
+
+function jumpToElementInPage(targetEl, hashId, push = true, searchQuery = '') {
+  if (!targetEl) return
+
+  clearActiveSearchHighlights()
+  expandAncestorDetails(targetEl)
+
+  if (push && hashId) {
+    try {
+      const nextUrl = new URL(window.location.href)
+      nextUrl.hash = encodeURIComponent(hashId)
+      history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+      history.pushState({ scrollTop: null, canGoBack: true }, '', nextUrl.href)
+    } catch (_) {}
+  } else if (push) {
+    history.replaceState({ ...(history.state || {}), scrollTop: window.scrollY }, '')
+  }
+
+  const behavior = reducedMotion.matches ? 'auto' : 'smooth'
+  if (searchQuery) {
+    const scope = /^H[1-6]$/.test(targetEl.tagName) ? collectSectionElements(targetEl) : [targetEl]
+    const marks = highlightTermsInElements(scope, searchQuery)
+    if (marks.length > 0) {
+      expandAncestorDetails(marks[0])
+      if (/^H[1-6]$/.test(targetEl.tagName) && targetEl.contains(marks[0])) {
+        targetEl.scrollIntoView({ behavior, block: 'start' })
+      } else {
+        marks[0].scrollIntoView({ behavior, block: 'center' })
+      }
+      return
+    }
+  }
+
+  const blockPos = /^H[1-6]$/.test(targetEl.tagName) ? 'start' : 'center'
+  targetEl.scrollIntoView({ behavior, block: blockPos })
+  applyFallbackJumpHighlight(targetEl)
+}
+
+function applyCrossPageSearchHighlight(hash, searchQuery) {
+  clearActiveSearchHighlights()
+  if (!searchQuery) return false
+
+  const article = document.getElementById('article-body')
+  if (!article) return false
+
+  if (hash) {
+    let hashId = hash.replace(/^#/, '')
+    try {
+      hashId = decodeURIComponent(hashId)
+    } catch (_) {}
+    const anchor = hashId ? document.getElementById(hashId) : null
+    if (anchor) {
+      expandAncestorDetails(anchor)
+      const scope = /^H[1-6]$/.test(anchor.tagName) ? collectSectionElements(anchor) : [anchor]
+      const marks = highlightTermsInElements(scope, searchQuery)
+      if (marks.length > 0) {
+        expandAncestorDetails(marks[0])
+        if (anchor.contains(marks[0])) {
+          anchor.scrollIntoView({ behavior: 'auto', block: 'start' })
+        } else {
+          marks[0].scrollIntoView({ behavior: 'auto', block: 'center' })
+        }
+      } else {
+        anchor.scrollIntoView({ behavior: 'auto', block: 'start' })
+        applyFallbackJumpHighlight(anchor)
+      }
+      return true
+    }
+  }
+
+  const localHits = searchCurrentArticle(searchQuery)
+  if (localHits.length > 0) {
+    const best = localHits[0]
+    expandAncestorDetails(best.targetEl)
+    const scope = /^H[1-6]$/.test(best.targetEl.tagName) ? collectSectionElements(best.targetEl) : [best.targetEl]
+    const marks = highlightTermsInElements(scope, searchQuery)
+    if (marks.length > 0) {
+      expandAncestorDetails(marks[0])
+      marks[0].scrollIntoView({ behavior: 'auto', block: 'center' })
+    } else {
+      best.targetEl.scrollIntoView({ behavior: 'auto', block: 'center' })
+      applyFallbackJumpHighlight(best.targetEl)
+    }
+    return true
+  }
+
+  const marks = highlightTermsInElements([article], searchQuery)
+  if (marks.length > 0) {
+    expandAncestorDetails(marks[0])
+    marks[0].scrollIntoView({ behavior: 'auto', block: 'center' })
+    return true
+  }
+
+  return false
 }
 
 function isQuickSearchOpen() {
@@ -1061,7 +1277,7 @@ function animateQuickResultsWrap(wrap, panel, show, updateDom) {
     quickSearchWrapAnim = null
   }
 
-  if (reducedMotion.matches || typeof wrap.animate !== 'function') {
+  if (panel.hidden || reducedMotion.matches || typeof wrap.animate !== 'function') {
     if (show) {
       updateDom()
       wrap.hidden = false
@@ -1169,6 +1385,9 @@ function openQuickSearch() {
     }
   }
 
+  if (typeof quickSearchSyncForPage === 'function') {
+    quickSearchSyncForPage()
+  }
   input.focus()
   if (input.value) input.select()
   getSearchIndex(panel.dataset.pagefindModule || '/js/blog-search/pagefind.js').catch(() => {})
@@ -1181,17 +1400,16 @@ function closeQuickSearch(options = {}) {
   const input = document.getElementById('quick-search-input')
   const clearBtn = document.getElementById('quick-search-clear')
   const wrap = document.getElementById('quick-search-results-wrap')
-  const statusEl = document.getElementById('quick-search-status')
   const resultsEl = document.getElementById('quick-search-results')
 
   const resetFields = () => {
     if (!clear) return
     lastQuickSearchSeq += 1
+    quickSearchRenderedPath = ''
     if (input) input.value = ''
     if (clearBtn) clearBtn.hidden = true
     if (wrap) wrap.hidden = true
     if (panel) panel.classList.remove('has-results')
-    if (statusEl) statusEl.textContent = ''
     if (resultsEl) resultsEl.innerHTML = ''
   }
 
@@ -1251,7 +1469,6 @@ function initQuickSearch() {
   const clearBtn = document.getElementById('quick-search-clear')
   const closeBtn = document.getElementById('quick-search-close')
   const wrap = document.getElementById('quick-search-results-wrap')
-  const statusEl = document.getElementById('quick-search-status')
   const resultsEl = document.getElementById('quick-search-results')
   const moreLink = document.getElementById('quick-search-more')
   const moreLabel = document.getElementById('quick-search-more-label')
@@ -1301,8 +1518,8 @@ function initQuickSearch() {
   const collapseResults = () => {
     clearSelection()
     currentLocalMatches = []
+    quickSearchRenderedPath = ''
     animateQuickResultsWrap(wrap, panel, false, () => {
-      statusEl.textContent = ''
       resultsEl.innerHTML = ''
     })
   }
@@ -1316,25 +1533,13 @@ function initQuickSearch() {
     const totalShown = localShown.length + otherShown.length
     if (!totalShown) {
       if (pagefindFailed) {
-        statusEl.textContent = '索引加载失败'
         resultsEl.innerHTML = '<li class="quick-search__empty">无法加载搜索索引，请前往搜索页重试。</li>'
         moreLabel.textContent = '前往搜索页'
       } else {
-        statusEl.textContent = '匹配 0 篇'
         resultsEl.innerHTML = `<li class="quick-search__empty">未找到与「${escapeText(query)}」相关的结果</li>`
         moreLabel.textContent = '前往搜索页筛选查看'
       }
       return
-    }
-
-    if (localAll.length > 0 && globalTotalHits > 0) {
-      statusEl.textContent = `本页 ${localAll.length} 处 · 全站 ${globalTotalHits} 篇`
-    } else if (localAll.length > 0) {
-      statusEl.textContent = `本页 ${localAll.length} 处匹配`
-    } else {
-      statusEl.textContent = globalTotalHits > otherShown.length
-        ? `共 ${globalTotalHits} 篇 · 显示前 ${otherShown.length} 篇`
-        : `匹配 ${globalTotalHits} 篇`
     }
 
     const localHtml = localShown.map((item, idx) => {
@@ -1363,7 +1568,7 @@ function initQuickSearch() {
       const excerpt = topSub?.excerpt || item.excerpt || ''
       return `
         <li class="quick-search__item" role="option">
-          <a href="${href}" class="quick-search__link">
+          <a href="${href}" class="quick-search__link" data-search-query="${escapeText(query)}">
             <div class="quick-search__row">
               <span class="quick-search__title">${title}</span>
               ${collection ? `<span class="quick-search__tag">${collection}</span>` : ''}
@@ -1397,6 +1602,8 @@ function initQuickSearch() {
 
     moreLink.href = buildMoreHref(query)
     const seq = ++lastQuickSearchSeq
+    const currentPath = canonicalPathname(window.location.pathname)
+    quickSearchRenderedPath = currentPath
     const localAll = searchCurrentArticle(query)
 
     if (localAll.length > 0) {
@@ -1406,12 +1613,11 @@ function initQuickSearch() {
       })
     } else if (wrap.hidden) {
       animateQuickResultsWrap(wrap, panel, true, () => {
-        statusEl.textContent = '搜索中…'
-        resultsEl.innerHTML = ''
+        resultsEl.innerHTML = '<li class="quick-search__empty">搜索中…</li>'
         moreLabel.textContent = '在搜索页查看完整结果'
       })
-    } else {
-      statusEl.textContent = '搜索中…'
+    } else if (!resultsEl.querySelector('.quick-search__link')) {
+      resultsEl.innerHTML = '<li class="quick-search__empty">搜索中…</li>'
     }
 
     try {
@@ -1425,7 +1631,6 @@ function initQuickSearch() {
       const loaded = await Promise.all(sliceHits.map(item => item.data()))
       if (seq !== lastQuickSearchSeq) return
 
-      const currentPath = canonicalPathname(window.location.pathname)
       const otherLoaded = loaded.filter(item => {
         try {
           const itemPath = new URL(normalizeUrl(item.url, baseUrl), window.location.origin).pathname
@@ -1449,14 +1654,32 @@ function initQuickSearch() {
     }
   }
 
+  quickSearchSyncForPage = () => {
+    const currentPath = canonicalPathname(window.location.pathname)
+    const query = input.value.trim()
+    if (!query) {
+      quickSearchRenderedPath = ''
+      currentLocalMatches = []
+      return
+    }
+    if (quickSearchRenderedPath === currentPath) return
+    clearTimeout(timer)
+    lastQuickSearchSeq += 1
+    clearSelection()
+    currentLocalMatches = []
+    resultsEl.innerHTML = ''
+    runQuickSearch(query)
+  }
+
   resultsEl.addEventListener('click', event => {
     const anchor = event.target.closest('a[data-quick-local-idx]')
     if (!anchor) return
     event.preventDefault()
     const match = currentLocalMatches[Number(anchor.dataset.quickLocalIdx)]
     if (!match) return
+    const query = input.value.trim()
     closeQuickSearch()
-    jumpToElementInPage(match.targetEl, match.hash, true)
+    jumpToElementInPage(match.targetEl, match.hash, true, query)
   })
 
   toggle.addEventListener('click', () => {
@@ -1499,13 +1722,14 @@ function initQuickSearch() {
       if (active?.dataset.quickLocalIdx !== undefined) {
         const match = currentLocalMatches[Number(active.dataset.quickLocalIdx)]
         if (match) {
+          const query = input.value.trim()
           closeQuickSearch()
-          jumpToElementInPage(match.targetEl, match.hash, true)
+          jumpToElementInPage(match.targetEl, match.hash, true, query)
         }
         return
       }
       if (active?.href) {
-        navigateTo(active.href, { push: true })
+        navigateTo(active.href, { push: true, searchQuery: active.dataset.searchQuery || '' })
         return
       }
       const query = input.value.trim()
@@ -1621,7 +1845,7 @@ function initSearchPage() {
           const href = escapeText(normalizeUrl(sec.url || item.url, baseUrl))
           const secTitle = escapeText(sec.title || '文章开头')
           const excerpt = sec.excerpt || ''
-          return `<li><a href="${href}" class="search-section-link"><span class="search-section-link__title">${secTitle}</span><span class="search-section-link__excerpt">${excerpt}</span></a></li>`
+          return `<li><a href="${href}" class="search-section-link" data-search-query="${escapeText(query)}"><span class="search-section-link__title">${secTitle}</span><span class="search-section-link__excerpt">${excerpt}</span></a></li>`
         }).join('')
 
         return `
@@ -1696,7 +1920,25 @@ function initPage() {
   initReadingProgress()
   initTocSpy()
   initSearchPage()
+  if (typeof quickSearchSyncForPage === 'function') {
+    quickSearchSyncForPage()
+  }
   mountGiscus()
+
+  try {
+    const rawPending = sessionStorage.getItem(PENDING_HIGHLIGHT_KEY)
+    if (rawPending) {
+      sessionStorage.removeItem(PENDING_HIGHLIGHT_KEY)
+      const pending = JSON.parse(rawPending)
+      if (
+        pending?.query &&
+        Date.now() - Number(pending.ts || 0) < 15000 &&
+        pending.path === canonicalPathname(window.location.pathname)
+      ) {
+        applyCrossPageSearchHighlight(window.location.hash, pending.query)
+      }
+    }
+  } catch (_) {}
 }
 
 /* ---------------- Lightweight PJAX Router + Prefetch ---------------- */
@@ -1739,7 +1981,7 @@ function fetchPageHtml(url) {
 }
 
 async function navigateTo(targetUrl, options = {}) {
-  const { push = true, scrollTop = null } = options
+  const { push = true, scrollTop = null, searchQuery = '' } = options
   let url
   try {
     url = new URL(targetUrl, window.location.href)
@@ -1751,6 +1993,7 @@ async function navigateTo(targetUrl, options = {}) {
   closeQuickSearch({ immediate: true, clear: url.pathname.startsWith('/search/') })
   closeMobileDrawer()
   closeLightbox()
+  clearActiveSearchHighlights()
 
   // Same-document navigation (hash jump or back from hash to top/saved scroll)
   if (canonicalPathname(url.pathname) === canonicalPathname(window.location.pathname) && url.search === window.location.search) {
@@ -1758,8 +2001,12 @@ async function navigateTo(targetUrl, options = {}) {
       const hashId = decodeURIComponent(url.hash.slice(1))
       const target = document.getElementById(hashId)
       if (target) {
-        jumpToElementInPage(target, hashId, push)
+        jumpToElementInPage(target, hashId, push, searchQuery)
       }
+      return
+    }
+    if (push && searchQuery) {
+      applyCrossPageSearchHighlight('', searchQuery)
       return
     }
     if (!push) {
@@ -1798,17 +2045,20 @@ async function navigateTo(targetUrl, options = {}) {
       currentMain.replaceWith(incomingMain)
       initPage()
 
-      if (url.hash) {
-        const anchor = document.getElementById(decodeURIComponent(url.hash.slice(1)))
-        if (anchor) {
-          anchor.scrollIntoView({ behavior: 'auto' })
+      const didHighlightJump = Boolean(searchQuery) && applyCrossPageSearchHighlight(url.hash, searchQuery)
+      if (!didHighlightJump) {
+        if (url.hash) {
+          const anchor = document.getElementById(decodeURIComponent(url.hash.slice(1)))
+          if (anchor) {
+            anchor.scrollIntoView({ behavior: 'auto' })
+          } else {
+            window.scrollTo(0, 0)
+          }
+        } else if (typeof scrollTop === 'number') {
+          window.scrollTo(0, scrollTop)
         } else {
           window.scrollTo(0, 0)
         }
-      } else if (typeof scrollTop === 'number') {
-        window.scrollTo(0, scrollTop)
-      } else {
-        window.scrollTo(0, 0)
       }
 
       if (!reducedMotion.matches && typeof incomingMain.animate === 'function') {
@@ -1837,6 +2087,15 @@ async function navigateTo(targetUrl, options = {}) {
     swap()
   } catch (error) {
     if (!controller.signal.aborted) {
+      if (searchQuery) {
+        try {
+          sessionStorage.setItem(PENDING_HIGHLIGHT_KEY, JSON.stringify({
+            path: canonicalPathname(url.pathname),
+            query: searchQuery,
+            ts: Date.now()
+          }))
+        } catch (_) {}
+      }
       window.location.href = url.href
     }
   } finally {
@@ -1856,7 +2115,7 @@ function initRouter() {
     const anchor = event.target.closest('a')
     if (!isInternalNavigable(anchor)) return
     event.preventDefault()
-    navigateTo(anchor.href, { push: true })
+    navigateTo(anchor.href, { push: true, searchQuery: anchor.dataset.searchQuery || '' })
   })
 
   document.addEventListener('pointerenter', event => {
