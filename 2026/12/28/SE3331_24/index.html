@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  
+  <title>计算机系统工程-24：ROP、控制流完整性与 Blind ROP | aCannedFish&#39;s Home</title>
+  <link rel="icon" href="/img/favicon.png">
+  <meta name="theme-color" content="#ffffff" id="meta-theme-color">
+  <meta name="description" content="aCannedFish&#39;s Home">
+
+  <script>
+    (function () {
+      try {
+        var saved = localStorage.getItem('mf-theme');
+        var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var next = saved === 'dark' || saved === 'light' ? saved : (prefersDark ? 'dark' : 'light');
+        document.documentElement.dataset.theme = next;
+        var meta = document.getElementById('meta-theme-color');
+        if (meta) meta.setAttribute('content', next === 'dark' ? '#0a0a0a' : '#ffffff');
+      } catch (e) {
+        document.documentElement.dataset.theme = 'light';
+      }
+    })();
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&family=JetBrains+Mono:wght@400;600;700&display=swap">
+
+  <link rel="stylesheet" href="/lib/katex/katex.min.css">
+  <style data-katex-display>
+    .katex .katex-mathml { display: none !important; }
+    .katex { display: inline !important; }
+    .katex-display > .katex { display: block !important; }
+  </style>
+
+  <link rel="stylesheet" href="/css/tokens.css?v=6739b6ef7253">
+  <link rel="stylesheet" href="/css/base.css?v=6739b6ef7253">
+  <link rel="stylesheet" href="/css/layout.css?v=6739b6ef7253">
+  <link rel="stylesheet" href="/css/prose.css?v=6739b6ef7253">
+<meta name="generator" content="Hexo 7.3.0"></head>
+<body>
+  <div id="route-progress" aria-hidden="true"></div>
+  <div id="read-progress" aria-hidden="true"></div>
+
+  
+<header class="site-header" id="site-header">
+  <div class="container site-header__inner">
+    <a href="/" class="site-brand" aria-label="返回主页">
+      <span>aCannedFish</span>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
+      
+        
+        
+        <a href="/" class="site-nav__link" data-nav-path="/">主页</a>
+      
+        
+        
+        <a href="/notes/" class="site-nav__link is-active" data-nav-path="/notes/" aria-current="page">笔记</a>
+      
+        
+        
+        <a href="/blogs/" class="site-nav__link" data-nav-path="/blogs/">博客</a>
+      
+        
+        
+        <a href="/about/" class="site-nav__link" data-nav-path="/about/">关于</a>
+      
+        
+        
+        <a href="/friends/" class="site-nav__link" data-nav-path="/friends/">友链</a>
+      
+        
+        
+        <a href="/search/" class="site-nav__link" data-nav-path="/search/">搜索</a>
+      
+    </nav>
+
+    <div class="site-actions">
+      <a href="/search/" class="icon-btn" aria-label="搜索 (快捷键 /)" title="搜索 (/)">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <circle cx="11" cy="11" r="7"></circle>
+          <line x1="20" y1="20" x2="16.2" y2="16.2"></line>
+        </svg>
+        <span class="search-shortcut__kbd" aria-hidden="true">/</span>
+      </a>
+
+      <button type="button" class="icon-btn" id="theme-toggle" aria-label="切换深浅色主题" title="切换深浅色">
+        <span class="theme-toggle__moon" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"></path>
+          </svg>
+        </span>
+        <span class="theme-toggle__sun" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square">
+            <circle cx="12" cy="12" r="4"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <line x1="4.9" y1="4.9" x2="7.1" y2="7.1"></line>
+            <line x1="16.9" y1="16.9" x2="19.1" y2="19.1"></line>
+            <line x1="16.9" y1="7.1" x2="19.1" y2="4.9"></line>
+            <line x1="4.9" y1="19.1" x2="7.1" y2="16.9"></line>
+          </svg>
+        </span>
+      </button>
+
+      <button type="button" class="icon-btn menu-toggle" id="menu-toggle" aria-label="打开菜单" aria-expanded="false" aria-controls="mobile-drawer">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<nav class="mobile-drawer" id="mobile-drawer" aria-label="移动端导航" aria-hidden="true">
+  <ul class="mobile-drawer__list">
+    
+      
+      
+      <li>
+        <a href="/" class="mobile-drawer__link" data-nav-path="/">
+          <span>主页</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/notes/" class="mobile-drawer__link is-active" data-nav-path="/notes/" aria-current="page">
+          <span>笔记</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/blogs/" class="mobile-drawer__link" data-nav-path="/blogs/">
+          <span>博客</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/about/" class="mobile-drawer__link" data-nav-path="/about/">
+          <span>关于</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/friends/" class="mobile-drawer__link" data-nav-path="/friends/">
+          <span>友链</span>
+        </a>
+      </li>
+    
+      
+      
+      <li>
+        <a href="/search/" class="mobile-drawer__link" data-nav-path="/search/">
+          <span>搜索</span>
+        </a>
+      </li>
+    
+  </ul>
+</nav>
+
+
+  
+  <main id="main-content" class="site-main" data-nav-active="/notes/" data-page-kind="post">
+    <div class="container">
+      
+
+<article class="post-shell" data-has-toc="true" data-has-mermaid="false" data-mermaid-cdn="https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs">
+  <header class="post-header">
+    <h1 class="post-header__title">24 ROP、控制流完整性与 Blind ROP</h1>
+    <div class="post-header__meta">
+      
+        <a href="/notes/" class="label-tag">SE3331 · 计算机系统工程</a>
+      
+      <span>发布 <time datetime="2026-12-28T08:00:00.000Z">2026-12-28</time></span>
+      
+        <span>更新 <time datetime="2026-12-28T16:32:53.902Z">2026-12-29</time></span>
+      
+      <span>约 20 分钟</span>
+    </div>
+  </header>
+
+  
+    <div class="mobile-toc-sentinel" aria-hidden="true"></div>
+    <div class="mobile-toc-dock" id="mobile-toc-dock">
+      <details class="mobile-toc" id="mobile-toc">
+        <summary class="mobile-toc__summary" aria-expanded="false">
+          <span class="mobile-toc__meta">
+            <span class="mobile-toc__badge">目录</span>
+            <span class="mobile-toc__current" id="mobile-toc-current"></span>
+          </span>
+          <span class="mobile-toc__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="mobile-toc__body">
+          <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E6%B5%81%E5%8A%AB%E6%8C%81%E6%A6%82%E8%BF%B0">控制流劫持概述</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%A0%88%E6%BA%A2%E5%87%BA%E4%B8%8E%E4%BB%A3%E7%A0%81%E5%A4%8D%E7%94%A8">栈溢出与代码复用</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%88%E7%BC%93%E5%86%B2%E5%8C%BA%E6%BA%A2%E5%87%BA%E4%B8%8E-DEP">栈缓冲区溢出与 DEP</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%94%E5%9B%9E%E5%AF%BC%E5%90%91%E7%BC%96%E7%A8%8B-ROP">返回导向编程 ROP</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%A0%E7%BB%9F%E7%BC%93%E8%A7%A3%E6%8E%AA%E6%96%BD">传统缓解措施</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E6%B5%81%E5%AE%8C%E6%95%B4%E6%80%A7-CFI">控制流完整性 CFI</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E6%80%9D%E6%83%B3%E4%B8%8E%E5%88%86%E6%94%AF">核心思想与分支</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%87%E7%AD%BE%E4%B8%8E%E4%BA%8C%E8%BF%9B%E5%88%B6%E6%8F%92%E6%A1%A9">标签与二进制插桩</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%B2%BE%E5%BA%A6%E4%B8%8E%E7%A1%AC%E4%BB%B6%E6%BC%94%E8%BF%9B">精度与硬件演进</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Blind-ROP-%E5%8E%9F%E7%90%86%E5%89%96%E6%9E%90">Blind ROP 原理剖析</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B%E4%B8%8E%E7%9B%AE%E6%A0%87">威胁模型与目标</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BE%A7%E4%BF%A1%E9%81%93%E9%80%90%E5%AD%97%E8%8A%82%E8%AF%BB%E6%A0%88">侧信道逐字节读栈</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A2%E6%B5%8B-BROP-%E7%89%87%E6%AE%B5">探测 BROP 片段</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9A%E4%BD%8D-PLT%E3%80%81strcmp-%E4%B8%8E-write">定位 PLT、strcmp 与 write</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%8D%E6%9D%82%E5%BA%A6%E4%B8%8E%E9%98%B2%E5%BE%A1%E5%90%AF%E7%A4%BA">复杂度与防御启示</a></li></ul>
+        </div>
+      </details>
+    </div>
+  
+
+  <div class="post-layout">
+    <div class="post-main">
+      <div class="prose" id="article-body">
+        <h2 id="控制流劫持概述">控制流劫持概述</h2>
+<p>从底层的系统架构视角审视程序安全，绝大多数通用防护技术都可以归入两条主线：控制流完整性（Control-Flow Integrity）与数据流完整性（Data-Flow Integrity）。本章先聚焦控制流安全，下一章再展开数据流安全。</p>
+<p>在正常执行过程中，程序会沿着源代码既定的分支和函数调用路径逐步推进；即便程序因自身逻辑缺陷崩溃，依然属于原有控制流范畴。控制流劫持（Control-Flow Hijacking）的本质则是诱导程序在某个跳转或返回点脱离原本路径，改去执行违背程序员意图的目标逻辑。正如老电影里为了隐藏笔迹而从报纸上剪下零散字母拼成信件一样，现代内存安全攻防的核心演变正是从“直接注入外部代码”走向“拼接程序原有指令片段”。</p>
+<p>在工程认证实践中，系统安全目标同样需要形式化定义与验证。例如鸿蒙操作系统内核通过了国际通用准则（Common Criteria）EAL6+ 认证，其核心流程是先在保护轮廓（Protection Profile）中明确列出必须杜绝的安全属性（例如禁止释放后重用、禁止读取未初始化内存；由于 Linux 出于性能考虑在 <code>free</code> 后不会主动清零内存，残留数据可能被后续分配者读到），再借助形式化方法证明实现代码与安全目标严格一致。</p>
+<h2 id="栈溢出与代码复用">栈溢出与代码复用</h2>
+<h3 id="栈缓冲区溢出与-DEP">栈缓冲区溢出与 DEP</h3>
+<p>最经典的控制流劫持源于栈缓冲区溢出（Stack Buffer Overflow）。对照下图所示的栈帧布局：函数 <code>function(char *str)</code> 在栈上声明了 16 字节的局部数组 <code>buf[16]</code>，却调用了不做边界检查的 <code>strcpy(buf, str)</code>。当输入数据超过 16 字节时，超出部分会沿着高地址方向依次覆写保存的帧指针 <code>saved ebp</code> 与函数返回地址 <code>return addr</code>。在早期的未设防环境中，只要将返回地址改写为 <code>buf</code> 起始位置并在缓冲区内放入一段仅 21 字节左右的紧凑机器码（即通过 <code>int 0x80</code> 触发 <code>execve(&quot;/bin/sh&quot;, ...)</code> 系统调用的指令序列），函数执行 <code>ret</code> 返回时就会转而运行这段注入代码。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002349075.png" alt="栈缓冲区溢出覆写保存帧指针与返回地址并转向缓冲区代码的示意图"></p>
+<p>为了彻底阻断代码注入，现代处理器与操作系统引入了数据执行保护（DEP，Data Execution Prevention），在硬件页表层对应不可执行位（NX，Non-Executable）。其核心原则是“只执行代码，不执行数据”：将栈区和堆区标记为可读可写但不可执行，把代码段标记为可读可执行但不可写。启用 DEP 后，即便缓冲区溢出仍能把数据写入栈或堆中，处理器在试图跳转过去取指执行时会立即触发硬件异常。</p>
+<h3 id="返回导向编程-ROP">返回导向编程 ROP</h3>
+<p>DEP 堵死了代码注入，却没有消除“栈上返回地址仍可被覆盖”这一根源。既然程序自身的代码段（<code>.text</code>）以及链接的 <code>libc</code> 等共享库原本就是合法且可执行的，就可以放弃注入新代码，转为复用程序已有代码，这就是返回导向编程（ROP，Return-Oriented Programming）。</p>
+<p>ROP 的基本组成单元称为指令片段（gadget）：它们是原本存在于代码段或库函数中的短小指令序列，通常只有 1 到 3 条指令，且末尾以 <code>ret</code> 指令结束（既可以是编译器正常生成的函数尾声，也可以在变长指令集 x86 上从某条长指令的中间字节切入得到的非预期指令）。如下图所示，通过在栈上按顺序排布多个 gadget 的地址，第一条 <code>ret</code> 会从栈顶弹出第 1 个 gadget 的地址并跳转执行；该 gadget 执行完毕遇到自身的 <code>ret</code> 时，又会自动从栈上弹出下一个 gadget 的地址继续跳转，从而像链条一样把零散片段串联成全新的控制流。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002349706.png" alt="ROP 借助栈上连续排布的返回地址依次串联代码段中以 ret 结尾的指令片段"></p>
+<p>下面的抽象示例直观展示了如何把一条普通的内存写入逻辑 <code>Mem[v2] = v1</code> 翻译为基于栈驱动的 ROP 执行流：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002350419.png" alt="用三条以 ret 结尾的 gadget 与对应栈帧排布实现将 v1 写入 v2 所指内存"></p>
+<p>常规汇编写法直接用立即数传送指令完成 <code>mov %eax, v1</code>、<code>mov %ebx, v2</code> 与 <code>mov [%ebx], %eax</code>。在 ROP 模式下，由于能操控的只有栈上内容，需要先在已有二进制中定位三个片段：<code>a1: pop eax; ret</code>、<code>a2: pop ebx; ret</code> 以及 <code>a3: mov [ebx], eax</code>，再在栈上自低地址向高地址依次布置 <code>[a1, v1, a2, v2, a3]</code>。执行流程如下：</p>
+<ol>
+<li>函数返回时弹出并跳转到 <code>a1</code>，执行 <code>pop eax</code> 把紧邻的栈上数据 <code>v1</code> 装入 <code>eax</code>，随后的 <code>ret</code> 弹出并跳转到 <code>a2</code>。</li>
+<li><code>a2</code> 执行 <code>pop ebx</code> 把栈上的 <code>v2</code> 装入 <code>ebx</code>，随后的 <code>ret</code> 弹出并跳转到 <code>a3</code>。</li>
+<li><code>a3</code> 执行 <code>mov [ebx], eax</code>，将 <code>v1</code> 写入地址 <code>v2</code> 指向的内存单元，全程未注入任何一条新指令。</li>
+</ol>
+<h3 id="传统缓解措施">传统缓解措施</h3>
+<p>经典 ROP 的成立依赖两项前提：能够获取目标程序的二进制文件以离线扫描 gadget，且能够预知这些 gadget 加载到内存后的运行时地址。针对这两项前提以及栈溢出本身，系统演化出三类经典防御机制：</p>
+<ul>
+<li>隐藏或重排二进制文件：不对外公开二进制副本，或在分发时对每份二进制做指令重排，使外部难以预知 gadget 偏移。</li>
+<li>地址空间布局随机化（ASLR，Address Space Layout Randomization）：每次启动进程时，操作系统将代码段、栈、堆和共享库映射到随机的虚拟基址上，使固定硬编码的 gadget 地址失效。</li>
+<li>栈金丝雀（Stack Canary）：编译器（例如 GCC 的 StackGuard 补丁）在每个函数栈帧的局部变量缓冲区与返回地址之间插入一个随机数值（即金丝雀值）。如下图所示，由于溢出必然沿着连续内存从缓冲区向高地址蔓延，覆盖 <code>Return Addr</code> 前不可避免地会先破坏紧邻的 <code>Canary</code>。函数返回前，编译器插入的校验指令会核对栈上的金丝雀是否仍等于安全副本，一旦发现被篡改便立即终止进程。StackGuard 需要重新编译程序，在 Apache 等典型服务器上的性能开销约为 8%。</li>
+</ul>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002351034.png" alt="栈金丝雀位于局部缓冲区与返回地址之间，函数返回前校验其完整性"></p>
+<h2 id="控制流完整性-CFI">控制流完整性 CFI</h2>
+<h3 id="核心思想与分支">核心思想与分支</h3>
+<p>上述缓解手段各有盲区（例如金丝雀防不住非连续指针改写，ASLR 怕信息泄露）。2005–2006 年由微软研究院（MSR）提出、并在 Windows 8 与 Windows 10 中落地应用的控制流完整性（CFI，Control-Flow Integrity）给出了更本质的防护范式：在程序运行前，通过源码静态分析、二进制静态分析、执行剖析或显式策略预先确定合法的控制流图（CFG，Control-Flow Graph），随后在二进制中插入运行时检查，强制每一次控制流转移都必须落在 CFG 允许的边上。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002351634.png" alt="CFI 核心思想：可执行程序结合静态控制流图生成具备自检能力的程序"></p>
+<p>如上图所示，原本毫无约束的一整块可执行代码与静态控制流图结合后，转化成了一个自检程序（Self-checking program）。CFI 的检查重点在于分支指令。分支分为两类：直接分支（Direct call / Direct jump）的目标地址硬编码在只读代码段中，运行时不会被篡改；真正危险的是目标地址来自寄存器或内存栈的间接分支（Indirect call、Indirect jump 与 Return）。</p>
+<p>下表给出了 Apache 及其依赖库中五类分支指令的静态占比与运行时动态占比：</p>
+<table>
+<thead>
+<tr>
+<th>分支类型</th>
+<th>二进制静态占比</th>
+<th>运行时动态占比</th>
+<th>是否需要 CFI 校验</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>直接调用（Direct call）</td>
+<td>16.8%</td>
+<td>14.5%</td>
+<td>否（目标固定在只读代码段）</td>
+</tr>
+<tr>
+<td>直接跳转（Direct jump）</td>
+<td>74.3%</td>
+<td>0.8%</td>
+<td>否（目标固定在只读代码段）</td>
+</tr>
+<tr>
+<td>函数返回（Return）</td>
+<td>6.3%</td>
+<td>16.3%</td>
+<td>是（返回地址来自可写栈）</td>
+</tr>
+<tr>
+<td>间接调用（Indirect call）</td>
+<td>2.1%</td>
+<td>0.2%</td>
+<td>是（如函数指针、虚表调用）</td>
+</tr>
+<tr>
+<td>间接跳转（Indirect jump）</td>
+<td>0.5%</td>
+<td>68.3%</td>
+<td>是（如 <code>switch</code> 跳转表、动态链接）</td>
+</tr>
+</tbody>
+</table>
+<p>可以看到，直接分支虽占静态指令的 91% 以上，但运行时动态执行最多的恰恰是间接跳转（68.3%）和函数返回（16.3%），两者合计约占 85%，这正是 CFI 保护的核心对象。</p>
+<h3 id="标签与二进制插桩">标签与二进制插桩</h3>
+<p>为了在不破坏性能的前提下实现运行时校验，CFI 通过二进制重写（Binary Rewriting）在每个合法跳转目标处嵌入唯一位模式标签（ID），并在每条间接跳转或返回指令前校验目标地址处的标签是否匹配。对照下图 <code>sort2</code>、<code>sort</code>、<code>lt</code> 与 <code>gt</code> 的示例：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002352246.png" alt="sort2 与回调函数 lt、gt 的控制流图及 CFI 标签分配示例"></p>
+<ul>
+<li><code>sort2</code> 在两处调用 <code>sort</code>，并分别传入比较函数指针 <code>lt</code> 和 <code>gt</code>。</li>
+<li>在 <code>sort</code> 内部，通过函数指针发起的间接调用可能指向 <code>lt</code> 或 <code>gt</code>，因此 <code>lt</code> 和 <code>gt</code> 的入口都标上相同标签 <code>label 17</code>，对应 <code>call 17, R</code>。</li>
+<li><code>lt</code> 和 <code>gt</code> 执行结束时都只应返回到 <code>sort</code> 中紧跟间接调用的下一条指令，该处标上 <code>label 23</code>，两者末尾均执行带校验的 <code>ret 23</code>，从而彻底锁死返回目标。</li>
+<li><code>sort</code> 执行结束时可能返回到 <code>sort2</code> 中两处调用点的任意一处，因此这两处调用点之后均标上 <code>label 55</code>，<code>sort</code> 末尾执行 <code>ret 55</code>。</li>
+</ul>
+<p>在指令层面，基础二进制插桩如何检查标签？对照下图左侧的基本改写方案：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002352845.png" alt="CFI 基础二进制插桩：跳转前比对目标地址处的 4 字节 ID 标签并跳过数据区"></p>
+<p>原本的间接跳转 <code>jmp ecx</code> 被改写为先比对 <code>[ecx]</code> 处存放的 4 字节 ID 是否等于 <code>12345678h</code>，不等则跳往 <code>error_label</code> 终止，相等则执行 <code>lea ecx, [ecx+4]</code> 跳过这 4 字节数据区后再 <code>jmp ecx</code> 到真正的 <code>mov eax, [esp+4]</code>。</p>
+<p>但这种直接把纯数据插进代码流的做法有两项工程隐患：第一，若未插桩的外部模块直接跳转到目标地址，CPU 会把 <code>12345678h</code> 当成机器指令译码导致非法指令崩溃；第二，插桩代码自身的 <code>cmp [ecx], 12345678h</code> 指令字节里也出现了 <code>12345678h</code>，可能被恶意跳转当作合法标签滥用。成熟的 CFI 实现采用下图所示的两项精巧改进：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002353446.png" alt="利用 prefetchnta 指令封装标签并用 ID-1 加 1 避免检查代码自身包含目标 ID"></p>
+<ol>
+<li>用 <code>prefetchnta [12345678h]</code> 包装 ID 标签：<code>prefetchnta</code> 本身是一条合法的缓存预取优化指令，当操作数地址无效或不可访问时硬件会自动将其视作空操作（<code>nop</code>）且不触发异常，从而兼容未插桩调用方的直接跳入。</li>
+<li>用 <code>mov eax, 12345677h; inc eax</code> 动态拼出比对值：检查指令的机器码中不再出现 <code>12345678h</code>（字节序 <code>78 56 34 12</code>），杜绝了检查点自身变成伪造合法目标的可能。</li>
+</ol>
+<h3 id="精度与硬件演进">精度与硬件演进</h3>
+<p>静态 CFI 标签方案存在固有的精度损失。回到上面的 <code>sort2</code> 图例：<code>sort</code> 的两处调用点都贴着 <code>label 55</code>。假如程序第 1 次调用 <code>sort</code> 时返回地址被篡改成了第 2 处调用点后的地址，由于两处标签都是 <code>55</code>，纯静态 CFI 无法察觉这一跨调用点错返；如果一个通用库函数在全程序有 100 处调用点，它的 <code>ret</code> 就能合法返回到这 100 个位置中的任意一个。类似地，若 <code>A</code> 仅调用 <code>C</code>，而 <code>B</code> 既调用 <code>C</code> 又调用 <code>D</code>，静态等价类合并后会把 <code>C</code> 和 <code>D</code> 赋予同一标签，从而放行了原本非法的 <code>A -&gt; D</code> 跳转。</p>
+<p>提高 CFI 精度的软件思路包括代码复制、内联或为多组边分配多个标签；针对函数返回精度问题的根本解法则是引入影子调用栈（Shadow Call Stack）。由于栈溢出泛滥的根源在于“控制数据（返回地址）与普通局部数据混在同一张栈上”，影子栈额外开辟一块程序员不可直接寻址的独立内存栈，仅在函数调用时备份返回地址；函数返回时同时从普通栈和影子栈弹出地址比对，不一致则立刻拦截。纯软件维护影子栈开销偏高，后来 Intel 在处理器硬件层面推出了控制流强制技术（Intel CET，Control-flow Enforcement Technology），原生提供硬件影子栈和间接分支追踪，大幅压低了防护性能税（软件 CFI 典型开销约 5% 左右，现实工程中常因性能与安全的权衡未能覆盖全部代码）。</p>
+<p>从安全边界来看，CFI 能有效抵御所有违背静态 CFG 的非法控制流转移（如栈溢出劫持、ROP、指针篡改跳转），但无法拦截完全沿合法 CFG 路径发起的数据型攻击（Data-only Attack），例如不改变函数调用关系，只篡改系统调用参数或替换待打开的文件名。</p>
+<p>下图对比了四种体系结构与防护组合下，内存空间中允许被当作控制流转移目标的位置分布（红色表示合法/可被劫持的控制流落点，绿色表示安全受限区域）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002354084.png" alt="四种防护模式下内存可执行与合法控制流落点分布对比：x86、x86+NX、RISC+NX 与 x86+CFI"></p>
+<ul>
+<li><code>x86</code>（无防护）：数据区与代码区全部可执行，且 x86 指令变长（最短 1 字节），从代码段任意字节偏移切入都可能译出有效指令，攻击面几乎铺满整片内存。</li>
+<li><code>x86+NX</code>：启用 DEP/NX 后，顶部数据区全部变绿（不可执行），但代码区任意字节仍可作为 ROP 落点。</li>
+<li><code>RISC+NX</code>：ARM、RISC-V 等定长指令集要求指令必须按 4 字节对齐，非对齐偏移跳入会直接报错，代码区潜在落点缩减为每 4 字节一格。</li>
+<li><code>x86+CFI</code>：结合控制流完整性后，无论数据区还是绝大多数代码区均被封锁，单条间接转移只允许落到极少数带有匹配标签的红色合法入口。</li>
+</ul>
+<h2 id="Blind-ROP-原理剖析">Blind ROP 原理剖析</h2>
+<p>前文提到，传统 ROP 依赖两项条件：拿得到目标二进制文件以寻找 gadget，以及绕过 ASLR 获知代码地址。那么，如果目标服务器同时开启了 DEP/NX、ASLR 和栈金丝雀，而且运行的是完全闭源、连二进制文件都无法获取的专有服务（Closed-binary &amp; Closed-source），ROP 还有可能成立吗？</p>
+<p>斯坦福大学学者 Andrea Bittau 等人在 2014 年 IEEE S&amp;P 上发表的《Hacking Blind》给出了令人警醒的答案：提出了盲目返回导向编程（BROP，Blind Return-Oriented Programming）。理解这一经典研究能让我们看清“隐藏二进制”和传统多进程模型下 ASLR 的结构性弱点。</p>
+<h3 id="威胁模型与目标">威胁模型与目标</h3>
+<p>BROP 研究面向一类在工业界极其普遍的服务器架构（如 Nginx、MySQL、Apache、OpenSSH、Samba），其成立前提仅需两条：</p>
+<ol>
+<li>目标服务存在一个可远程触发的栈缓冲区溢出漏洞。</li>
+<li>服务器采用主进程预派生模型，且工作子进程在崩溃后会由父进程自动重启（respawn after crash）。</li>
+</ol>
+<p>第二条架构特征恰恰削弱了 ASLR 与栈金丝雀的防护效力：在 Unix/Linux 下，工作子进程是由长期存活的父进程通过 <code>fork</code> 创建的，所有子进程都会完整继承父进程的内存布局、ASLR 随机基址以及初始栈金丝雀值。只要父进程不重启，即便单个子进程因探测崩溃，新拉起的子进程依然拥有完全相同的基址和金丝雀，这为远程侧信道试探提供了稳定重复的实验环境。</p>
+<p>对于开启了 NX 与 ASLR 的远程服务，研究论文将最终目标拆分为逻辑清晰的两阶段（先侦察、后利用）：</p>
+<ol>
+<li>打破 ASLR 并泄露内存中的二进制代码：在完全看不见代码的情况下，通过远程试探拼凑出足够调用 <code>write(sock, addr, len)</code> 系统调用的最小 gadget 集合，把服务器内存 <code>.text</code> 代码段通过已建立的网络套接字直接写回远端；一旦拿到内存代码镜像，攻击者就不再“盲目”。</li>
+<li>离线分析符号表与完成控制流构造：在取回的二进制镜像中定位标准库调用（如用 <code>dup2(sock, 0)</code>、<code>dup2(sock, 1)</code> 重定向输入输出并调用 <code>execve</code>），构造完整的常规 ROP 链（如下图所示，栈上依次排布三个片段的地址）。</li>
+</ol>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002354687.png" alt="开启 NX 时借助代码段中已有函数片段串联实现远程交互的 ROP 链示意"></p>
+<h3 id="侧信道逐字节读栈">侧信道逐字节读栈</h3>
+<p>在盲测阶段，远端能够观测到的外部反馈极其有限，但足以区分三种状态：</p>
+<ul>
+<li>正常响应（如返回 <code>HTTP/1.0 404 Not Found</code>）：说明未触发崩溃，程序沿原路返回。</li>
+<li>连接瞬间断开（<code>connection closed</code>）：说明覆盖了关键值或跳转到了非法地址，工作进程发生段错误或金丝雀校验失败而崩溃。</li>
+<li>连接挂起无响应（<code>connection hangs</code>）：说明控制流跳转到了某段阻塞或死循环逻辑，进程既未正常返回也未崩溃。</li>
+</ul>
+<p>借助“崩溃 vs 未崩溃”这一布尔预言机（Oracle），BROP 第一步执行逐字节读栈（Stack Reading）来同时泄露栈金丝雀和栈上的合法返回地址。对照下图所示过程：先填充刚好填满 <code>buf[1024]</code> 的数据，再多覆写 1 个字节并从 <code>0x00</code> 到 <code>0xFF</code> 逐一试探；猜错的 255 个值都会触发崩溃断开连接，唯独猜中与原栈字节完全一致的值时连接保持正常。确定第 1 字节后，再如法炮制探测第 2 字节、第 3 字节，直至完整还原出 8 字节金丝雀与 8 字节原始返回地址（例如 <code>0x401183</code>）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002355308.png" alt="逐字节覆写并依据是否崩溃推断栈上原始返回地址与金丝雀值的过程"></p>
+<p>这里有一个反直觉的现象：在多进程 <code>fork</code> 自动重启的模型下，栈金丝雀反而帮了探测者的忙。因为金丝雀紧贴在返回地址之前，只要溢出多跨过 1 字节触碰到金丝雀就必然立刻崩溃，从而替探测者精准标定了缓冲区边界和返回地址的起始偏移。</p>
+<h3 id="探测-BROP-片段">探测 BROP 片段</h3>
+<p>拿到一个位于 <code>.text</code> 段内的返回地址（如 <code>0x401183</code>）后，就在其附近区域逐地址试探跳转目标，可以把未知代码段中的地址分为三类：</p>
+<ul>
+<li>崩溃片段（Crash gadget，如 <code>abort()</code> 或非法指令中间字节）：跳入后必然直接崩溃。</li>
+<li>停止片段（Stop gadget，如 <code>sleep</code>、阻塞读或死循环）：跳入后进程挂起不断开连接。</li>
+<li>有用片段（Useful gadget）：执行若干指令后以 <code>ret</code> 返回，是否崩溃取决于栈上下一个返回地址。</li>
+</ul>
+<p>如何从表面上都会导致崩溃的地址中筛选出末尾带 <code>ret</code> 的有用片段？对照下图：先在栈上用某个候选地址（<code>0x401170</code>）覆盖返回地址，其上方紧跟随机数据（<code>other</code>），此时进程崩溃；接着把 <code>other</code> 换成先前已经找到的停止片段地址（<code>0x401150</code>）。如果候选地址 <code>0x401170</code> 自身就崩溃（不含 <code>ret</code>），换不换上方地址都会继续崩溃；但如果换成 <code>0x401150</code> 后连接突然从崩溃变为挂起（No crash），就证明 <code>0x401170</code> 确实执行到了 <code>ret</code> 并把控制流交给了栈上下一项！</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002355922.png" alt="通过在候选地址上方放置停止片段 0x401150，区分真正执行 ret 的有用片段与崩溃片段"></p>
+<p>接下来，为了远程调用 <code>write(int sock, void *buf, int len)</code>，在 x86-64 调用约定下需要分别控制前三个参数寄存器 <code>rdi</code>（文件描述符 <code>sock</code>）、<code>rsi</code>（内存起始地址 <code>buf</code>）和 <code>rdx</code>（输出长度 <code>len</code>），以及调用 <code>write</code>。这意味着需要凑齐四块拼图：<code>pop rdi; ret</code>、<code>pop rsi; ret</code>、<code>pop rdx; ret</code> 和 <code>call write; ret</code>。</p>
+<p>前两块拼图来自编译器几乎在每个非叶函数尾声都会生成的通用被调用者保存寄存器恢复序列（论文将其命名为 BROP gadget）：</p>
+<figure class="highlight plaintext"><table><tr><td class="gutter"><pre><span class="line">1</span><br><span class="line">2</span><br><span class="line">3</span><br><span class="line">4</span><br><span class="line">5</span><br><span class="line">6</span><br><span class="line">7</span><br></pre></td><td class="code"><pre><span class="line">pop %rbx        ; 5b</span><br><span class="line">pop %rbp        ; 5d</span><br><span class="line">pop %r12        ; 41 5c</span><br><span class="line">pop %r13        ; 41 5d</span><br><span class="line">pop %r14        ; 41 5e</span><br><span class="line">pop %r15        ; 41 5f</span><br><span class="line">ret             ; c3</span><br></pre></td></tr></table></figure>
+<p>奇妙之处在于 x86-64 的变长指令编码：从第 5 条指令 <code>pop %r14</code>（<code>41 5e</code>）的第 2 个字节 <code>5e</code> 切入，后面的 <code>5e 41 5f c3</code> 恰好译码为 <code>pop %rsi; pop %r15; ret</code>；从第 6 条指令 <code>pop %r15</code>（<code>41 5f</code>）的第 2 个字节 <code>5f</code> 切入，后面的 <code>5f c3</code> 恰好译码为 <code>pop %rdi; ret</code>！</p>
+<p>要在未知代码段里盲扫定位这段“连 pop 六次再 ret”的特征序列，只需对照下图布置探测栈帧：在候选地址之上连续放入 6 个已知的崩溃片段地址，再在第 7 个槽位放 1 个停止片段地址。如果候选地址 pop 次数少于 6 次，它的 <code>ret</code> 会落入某个崩溃片段导致断开；唯独恰好命中 6 次 pop 加 1 次 <code>ret</code> 的 BROP gadget 时，前 6 个崩溃地址全部被当作数据弹进寄存器消耗掉，最后的 <code>ret</code> 精准落入顶部的停止片段，使连接挂起！</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002356530.png" alt="用 6 个崩溃地址加 1 个停止片段的栈帧指纹在未知代码段中定位 BROP gadget"></p>
+<h3 id="定位-PLT、strcmp-与-write">定位 PLT、strcmp 与 write</h3>
+<p>拿到了能控制 <code>rdi</code> 和 <code>rsi</code> 的前两块拼图后，剩下两块拼图（设置长度寄存器 <code>rdx</code> 与调用 <code>write</code>）并不容易直接找到现成的 <code>pop rdx; ret</code>。BROP 转而利用动态链接程序普遍包含的过程链接表（PLT，Procedure Linkage Table）和全局偏移表（GOT，Global Offset Table）。</p>
+<p>当程序首次调用外部库函数（如 <code>printf</code>、<code>write</code>、<code>strcmp</code>、<code>sleep</code>）时，代码段先跳转到 PLT 对应表项，由动态链接器（<code>ld.so</code>）查找到 <code>libc</code> 中的真实函数地址并回填进 GOT，后续调用便直接经 GOT 跳转。对照下图可以看到，PLT 在内存中有极强的规整结构：每个表项严格按 16 字节对齐，包含一条 6 字节跳转、一条 5 字节 <code>push</code>（偏移 6 字节处）和一条 5 字节 <code>jmp dlresolve</code>（偏移 11 字节处）。只要从代码段地址起每隔 16 字节试探跳转（或以偏移 6 字节的慢路径探测），发现连续多个每隔 16 字节均不崩溃的规律区块，就能锁定 PLT 表的精确位置。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002357120.png" alt=".text、16 字节对齐的 PLT 表项、GOT 表与 libc 之间的动态链接结构"></p>
+<p>锁定 PLT 后，如何区分其中的哪一项是 <code>strcmp</code>、哪一项是 <code>write</code>？</p>
+<ol>
+<li>指纹识别 <code>strcmp</code>（替代 <code>pop rdx</code>）：为什么用 <code>strcmp</code>？因为 <code>libc</code> 的 <code>strcmp</code> 实现在执行结束后有一个有用的副作用，会把 <code>rdx</code> 寄存器顺带设为待比较字符串的长度（从而间接控制了 <code>write</code> 的输出长度参数）。识别方法是利用已经掌握的 <code>rdi</code>、<code>rsi</code> 控制权，向每个 PLT 候选表项依次传入三组参数测试：</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th><code>arg1</code> (<code>rdi</code>)</th>
+<th><code>arg2</code> (<code>rsi</code>)</th>
+<th>观测结果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>可读有效地址</td>
+<td><code>0x0</code>（空指针）</td>
+<td>崩溃（解引用空指针）</td>
+</tr>
+<tr>
+<td><code>0x0</code>（空指针）</td>
+<td>可读有效地址</td>
+<td>崩溃（解引用空指针）</td>
+</tr>
+<tr>
+<td>可读有效地址</td>
+<td>可读有效地址</td>
+<td>不崩溃（正常返回）</td>
+</tr>
+</tbody>
+</table>
+<p>在 PLT 表中逐项筛查出符合“崩、崩、不崩”特征的表项，即可定位 <code>strcmp</code>。<br>
+2. 识别 <code>write</code> 与套接字文件描述符 <code>sock</code>：由于 POSIX 规范要求内核每次分配当前未使用的最小空闲文件描述符（如 <code>0</code>、<code>1</code>、<code>2</code> 之后依次为 <code>3</code>、<code>4</code>、<code>5</code>），当前连接对应的 <code>sock</code> 编号通常是一个很小的整数。依次遍历 PLT 表项并小范围枚举 <code>sock</code> 编号尝试输出一段可读代码区数据，一旦远端网络套接字收到了回传字节，就同时确认了 <code>write</code> 的 PLT 地址与 <code>sock</code> 编号。</p>
+<p>下图汇总了 BROP 四块拼图的完整来源：利用 BROP gadget 的字节偏移切出 <code>pop rsi</code> 和 <code>pop rdi</code>，借助 PLT 中的 <code>strcmp</code> 间接设置 <code>rdx</code>，再调用 PLT 中的 <code>write</code> 将整片 <code>.text</code> 内存代码回传到网络。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002357810.png" alt="BROP 四块拼图总览：由 BROP gadget 切分出前两参数控制，结合 PLT 中的 strcmp 与 write 完成代码转储"></p>
+<h3 id="复杂度与防御启示">复杂度与防御启示</h3>
+<p>论文作者用约 2,000 行 Ruby 代码实现了名为 Braille 的全自动化原型工具（实验中对 Nginx、MySQL 和自研原型服务测试，仅需数十行漏洞触发封装函数 <code>try_exp(data)</code> 返回是否崩溃的布尔值）。下图展示了针对 Nginx 完成一次完整远程代码转储所需的总请求次数分布，合计约 2,331 次请求即可把整个二进制从内存完整导出：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229002358424.png" alt="Braille 工具针对 Nginx 执行 Blind ROP 各阶段请求次数分布饼图"></p>
+<ul>
+<li>逐字节读栈（<code>stack reading</code>）：846 次（同时还原金丝雀与返回地址）。</li>
+<li>定位 PLT 表（<code>find PLT</code>）：702 次。</li>
+<li>定位 BROP gadget（<code>find BROP gadget</code>）：409 次。</li>
+<li>分批转储二进制镜像（<code>dump bin</code>）：222 次（因 <code>strcmp</code> 设定的单次 <code>rdx</code> 长度有限，需分多轮读完）。</li>
+<li>定位 <code>write</code>（<code>find write</code>）：101 次。</li>
+<li>定位 <code>strcmp</code>（<code>find strcmp</code>）：51 次。</li>
+</ul>
+<p>BROP 带来的系统安全启示非常深刻：第一，绝不能把“闭源隐藏二进制”当作可靠的安全边界；第二，依赖单一长期父进程 <code>fork</code> 派生工作进程的架构会使 ASLR 和栈金丝雀在面对重复崩溃探测时形同虚设，彻底加固需要配合崩溃后重随机化（如重新 <code>exec</code>）、进程异常崩溃告警限流以及前文讨论的 CFI 保护。</p>
+
+      </div>
+
+      
+        <aside class="post-copyright" aria-label="版权信息">
+          <div>作者：aCannedFish</div>
+          <div>许可：<a href="https://creativecommons.org/licenses/by-nc-sa/4.0/" target="_blank" rel="noopener noreferrer">CC BY-NC-SA 4.0</a></div>
+        </aside>
+      
+
+      
+        <nav class="post-nav" aria-label="同系列章节导航">
+          
+            <a href="/2026/12/27/SE3331_23/" class="post-nav__card">
+              <span class="post-nav__label">← 上一篇</span>
+              <span class="post-nav__title">23 系统安全基础与身份认证</span>
+            </a>
+          
+
+          
+            <a href="/2026/12/29/SE3331_25/" class="post-nav__card post-nav__card--next">
+              <span class="post-nav__label">下一篇 →</span>
+              <span class="post-nav__title">25 安全数据流与污点追踪</span>
+            </a>
+          
+        </nav>
+      
+
+      
+<section class="giscus-section" aria-label="评论区">
+  <h2 class="giscus-section__title">COMMENTS</h2>
+  <div
+    id="giscus-container"
+    data-giscus="true"
+    data-repo="aCannedFish/giscus"
+    data-repo-id="R_kgDOTFuj9Q"
+    data-category-id="DIC_kwDOTFuj9c4C_64q"
+    data-mapping="pathname"
+    data-reactions-enabled="1"
+    data-light-theme="light"
+    data-dark-theme="dark"
+    data-lang="zh-CN"
+  ></div>
+</section>
+
+
+    </div>
+
+    
+      <aside class="post-toc" id="desktop-toc" aria-label="文章目录">
+        <p class="post-toc__label">目录</p>
+        <ul class="toc"><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E6%B5%81%E5%8A%AB%E6%8C%81%E6%A6%82%E8%BF%B0">控制流劫持概述</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%A0%88%E6%BA%A2%E5%87%BA%E4%B8%8E%E4%BB%A3%E7%A0%81%E5%A4%8D%E7%94%A8">栈溢出与代码复用</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%88%E7%BC%93%E5%86%B2%E5%8C%BA%E6%BA%A2%E5%87%BA%E4%B8%8E-DEP">栈缓冲区溢出与 DEP</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E8%BF%94%E5%9B%9E%E5%AF%BC%E5%90%91%E7%BC%96%E7%A8%8B-ROP">返回导向编程 ROP</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BC%A0%E7%BB%9F%E7%BC%93%E8%A7%A3%E6%8E%AA%E6%96%BD">传统缓解措施</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#%E6%8E%A7%E5%88%B6%E6%B5%81%E5%AE%8C%E6%95%B4%E6%80%A7-CFI">控制流完整性 CFI</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%B8%E5%BF%83%E6%80%9D%E6%83%B3%E4%B8%8E%E5%88%86%E6%94%AF">核心思想与分支</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%A0%87%E7%AD%BE%E4%B8%8E%E4%BA%8C%E8%BF%9B%E5%88%B6%E6%8F%92%E6%A1%A9">标签与二进制插桩</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E7%B2%BE%E5%BA%A6%E4%B8%8E%E7%A1%AC%E4%BB%B6%E6%BC%94%E8%BF%9B">精度与硬件演进</a></li><li class="toc-item toc-level-2"><a class="toc-link" href="#Blind-ROP-%E5%8E%9F%E7%90%86%E5%89%96%E6%9E%90">Blind ROP 原理剖析</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A8%81%E8%83%81%E6%A8%A1%E5%9E%8B%E4%B8%8E%E7%9B%AE%E6%A0%87">威胁模型与目标</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E4%BE%A7%E4%BF%A1%E9%81%93%E9%80%90%E5%AD%97%E8%8A%82%E8%AF%BB%E6%A0%88">侧信道逐字节读栈</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E6%8E%A2%E6%B5%8B-BROP-%E7%89%87%E6%AE%B5">探测 BROP 片段</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%AE%9A%E4%BD%8D-PLT%E3%80%81strcmp-%E4%B8%8E-write">定位 PLT、strcmp 与 write</a></li><li class="toc-item toc-level-3"><a class="toc-link" href="#%E5%A4%8D%E6%9D%82%E5%BA%A6%E4%B8%8E%E9%98%B2%E5%BE%A1%E5%90%AF%E7%A4%BA">复杂度与防御启示</a></li></ul>
+      </aside>
+    
+  </div>
+</article>
+
+    </div>
+  </main>
+
+  
+<footer class="site-footer">
+  <div class="container site-footer__inner">
+    <span>© 2026 aCannedFish</span>
+    <div class="site-footer__links">
+      
+        <a href="https://github.com/aCannedFish" class="site-footer__link" target="_blank" rel="noopener noreferrer">GITHUB ↗</a>
+      
+      
+        <a href="mailto:yuguanting@sjtu.edu.cn" class="site-footer__link">EMAIL</a>
+      
+      <button type="button" class="site-footer__link" id="back-to-top">TOP ↑</button>
+    </div>
+  </div>
+</footer>
+
+
+  <div id="flat-lightbox" class="flat-lightbox" role="dialog" aria-modal="true" aria-label="图片预览" aria-hidden="true">
+    <button type="button" class="flat-lightbox__close" id="flat-lightbox-close" aria-label="关闭图片预览">ESC ×</button>
+    <img id="flat-lightbox-img" class="flat-lightbox__img" alt="">
+    <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
+  </div>
+
+  <script type="module" src="/js/app.js?v=6739b6ef7253"></script>
+</body>
+</html>
