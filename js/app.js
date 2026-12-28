@@ -426,8 +426,9 @@ function initTocSpy() {
     }
   }
 
+  const narrowQuery = window.matchMedia('(max-width: 860px)')
   const pickActiveHeading = () => {
-    const threshold = window.matchMedia('(max-width: 1080px)').matches ? 148 : 128
+    const threshold = narrowQuery.matches ? 148 : 128
     let current = targets[0]
     for (const heading of targets) {
       if (heading.getBoundingClientRect().top <= threshold) {
@@ -550,7 +551,6 @@ function initTocSpy() {
     sentinelObserver.observe(sentinel)
   }
 
-  const narrowQuery = window.matchMedia('(max-width: 1080px)')
   let scrollTicking = false
 
   const updateOnScroll = () => {
