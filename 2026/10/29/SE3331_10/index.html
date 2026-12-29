@@ -35,10 +35,10 @@
     .katex-display > .katex { display: block !important; }
   </style>
 
-  <link rel="stylesheet" href="/css/tokens.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/base.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/layout.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/prose.css?v=389e2a89026c">
+  <link rel="stylesheet" href="/css/tokens.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/base.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/layout.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/prose.css?v=a95e58097e1f">
 <meta name="generator" content="Hexo 7.3.0"></head>
 <body>
   <div id="route-progress" aria-hidden="true"></div>
@@ -236,9 +236,9 @@
       
       <span>发布 <time datetime="2026-10-29T06:02:28.000Z">2026-10-29</time></span>
       
-        <span>更新 <time datetime="2026-12-27T15:57:03.604Z">2026-12-27</time></span>
+        <span>更新 <time datetime="2026-12-29T12:15:14.875Z">2026-12-29</time></span>
       
-      <span>约 39 分钟</span>
+      <span>约 44 分钟</span>
     </div>
   </header>
 
@@ -296,11 +296,21 @@
 <p>不过，集合相交本身只是信息得以传递的必要条件。要真正守住安全性，节点还必须把做过的承诺与接受记录持久保存到磁盘等可靠存储中（避免重启后“失忆”），同时新的 proposer（提议者）必须严格按照带回的历史记录来确定候选值，而不能在拿到旧记录后仍随意覆盖。</p>
 <h2 id="Paxos">Paxos</h2>
 <h3 id="单值共识">单值共识</h3>
-<p>单值 Paxos（single-decree Paxos）解决的是“为一个实例选定一个值”的问题。可以把一个实例理解为一个带编号的槽位：例如槽位 37 一旦最终选定为 <code>foo</code>，之后就永远不能再改写为 <code>bar</code>；下一次业务决策必须使用另一个新的实例。</p>
-<p>若系统只允许一个永不更换的固定写者，一旦该写者崩溃，整个服务就会停滞；而如果允许任意节点随时提出新值，又可能覆盖此前已经达成的决定。Paxos 通过引入全局可比较的提案编号（允许后来者抢占并接续工作），同时利用准备阶段的回复约束新轮次的选值，从而兼顾了“写者可替换”与“已定结果不可更改”。</p>
+<p>单值 Paxos（single-decree Paxos）解决的是“为一个实例选定一个值”的问题。Leslie Lamport（同时也提出了前文介绍的逻辑时钟）最早用希腊小岛 <strong>Paxos 的议会立法</strong>来类比这一问题：议员对应服务器，第 37 号法令对应待选定的值 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>V</mi></mrow><annotation encoding="application/x-tex">V</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">V</span></span></span></span>，议员的账本对应持久磁盘，不可靠的信使对应会丢包延迟的网络，凑齐法定人数对应多数派 quorum。如果每个节点只是简单记下自己最先听到的提议，三台节点就会各自记成 <code>x</code>、<code>y</code>、<code>z</code> 而无法达成一致；因此槽位 37 一旦最终选定为 <code>foo</code>，之后就永远不能再改写为 <code>bar</code>，下一次业务决策必须使用新的实例。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184753574.png" alt="议会要为第 37 号法令选择共同内容，独自采用最先听到的提议会产生三个结果"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184750471.png" alt="议会角色和计算机系统角色的对应，以及三个客户端提出不同值"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184745328.png" alt="三台服务器中的两台形成多数派，失效节点稍后恢复"></p>
+<p>顺着“如何防止多个写者互相覆盖”来推导，第一步是要求写者先向多数派申请独占写入资格（例如 <code>S1</code> 拿到 <code>S1, S2</code> 多数批准后，<code>S3</code> 最多只剩 1 票无法再拿到同一份授权）：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184748442.png" alt="多数派批准一个写者后，另一申请者无法再拿到同一份独占授权"></p>
+<blockquote>
+<p>如果拿到资格的 <code>S1</code> 在真正写值之前崩溃了，其他节点怎样继续？</p>
+<p>如果授权永不过期，整个服务就会卡死；如果允许任意节点直接覆盖，又可能推翻已经写入的结果。Paxos 因此引入<strong>单调递增且全局可比较的提案编号</strong>：<code>S3</code> 可以用更高的编号 <code>#2</code> 重新向多数派申请承诺，借此抢占 <code>#1</code> 的资格并封锁迟到的 <code>#1</code> 写入，同时在准备回复中回收历史已接受的值，兼顾“写者可替换”与“已定结果不可更改”。</p>
+</blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184749475.png" alt="S1 取得编号 1 的承诺后崩溃，S3 用编号 2 重新取得多数派承诺"></p>
 <h3 id="协议角色">协议角色</h3>
 <p>Paxos 将参与共识的职责划分为三种逻辑角色：proposer 负责发起提案、收集回复并按规则选值；acceptor 负责保存承诺和接受记录并响应请求；learner 负责在某个值已经选定后获知结果，并将其交付给上层应用使用。</p>
 <p>这三种划分代表的是职责，并不要求部署在三组物理隔离的机器上。在实际系统中，同一台服务器往往同时承担这三种角色——既能向客户端提供服务并提出提案，又在本地保存协议状态并学习最终结果。因此在阅读协议交互图时，需要先分清该节点在当前步骤中正以哪种角色行动。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184755957.png" alt="每台机器都可以运行 proposer、acceptor 和 learner"></p>
 <table>
 <thead>
 <tr>
@@ -324,7 +334,11 @@
 </tbody>
 </table>
 <h3 id="提案编号">提案编号</h3>
-<p>proposal number（也称 ballot）用于标识每一次提案尝试的轮次，必须满足两个条件：全局唯一，且能够进行全序比较。工程上常见的构造方式是二元组 <code>(counter, node_id)</code>，比较时先对比自增计数 <code>counter</code>，若相同再比较节点标识 <code>node_id</code>。这样可以避免两个不同的节点同时使用整数 <code>1</code> 却携带不同的提议值，从而破坏协议对唯一性的要求。</p>
+<p>proposal number（也称 ballot）用于标识每一次提案尝试的轮次，必须满足两个条件：全局唯一，且能够进行全序比较。工程上常见的构造方式是二元组 <code>(counter, node_id)</code>（如后文 Multi-Paxos 课件中常见的 <code>S1:19</code> 即表示 <code>counter=19, node_id=S1</code>），比较时先对比自增计数 <code>counter</code>，若相同再比较节点标识 <code>node_id</code>。</p>
+<blockquote>
+<p>如果 <code>S1</code> 和 <code>S3</code> 都选择编号 <code>1</code>，会怎样？</p>
+<p>acceptor 在门槛检查时只拿提案编号与本地 <code>Nh</code> 比较，根本无法区分 <code>(1, foo)</code> 与 <code>(1, bar)</code>，两个不同提议可能各自被部分节点接受，直接破坏唯一性前提。因此提案编号必须全局唯一。</p>
+</blockquote>
 <p>此外，节点崩溃重启后仍不能不安全地复用旧编号，通常需要将使用过的计数持久保存，或采用能保证单调递增的生成策略。同时，同一实例下使用同一编号的重试请求，其提议的值也必须保持完全一致，不能用同一个编号改提另一个值。</p>
 <h3 id="持久状态">持久状态</h3>
 <p>为了在并发抢占和崩溃重启下保持一致，acceptor 需要维护三项核心持久状态：<code>Nh</code>（对应 <code>promised_n</code>）记录自己已承诺不再接受低于该编号的提案门槛；<code>Na</code>（对应 <code>accepted_n</code>）和 <code>Va</code>（对应 <code>accepted_v</code>）则成对记录自己最近一次实际接受的提案编号与对应的值。协议要求 acceptor 必须在发出对应的成功回复之前，将这些状态可靠写入持久化存储。</p>
@@ -334,6 +348,7 @@
 <tr>
 <th>本文符号</th>
 <th>课件符号</th>
+<th>所属角色与存储</th>
 <th>含义</th>
 </tr>
 </thead>
@@ -341,36 +356,55 @@
 <tr>
 <td><code>promised_n</code></td>
 <td><code>Nh</code></td>
+<td>acceptor（持久磁盘）</td>
 <td>已承诺不再接受低于该编号的提案</td>
 </tr>
 <tr>
 <td><code>accepted_n</code></td>
 <td><code>Na</code></td>
+<td>acceptor（持久磁盘）</td>
 <td>最近接受的提案编号，可为空</td>
 </tr>
 <tr>
 <td><code>accepted_v</code></td>
 <td><code>Va</code></td>
+<td>acceptor（持久磁盘）</td>
 <td>与 <code>accepted_n</code> 对应的值，可为空</td>
+</tr>
+<tr>
+<td>本轮提案号</td>
+<td><code>Mn</code></td>
+<td>proposer（本轮内存）</td>
+<td>当前正在推进的提案编号（须高于历史已用编号）</td>
+</tr>
+<tr>
+<td>本轮提议值</td>
+<td><code>V</code></td>
+<td>proposer（本轮内存）</td>
+<td>本轮准备或按历史继承后要提议的值</td>
 </tr>
 </tbody>
 </table>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184757677.png" alt="每个节点磁盘上的 Nh、Na、Va 与内存中的本轮 Mn、V"></p>
 <h3 id="准备阶段">准备阶段</h3>
 <p>当 proposer 决定推进共识时，它选择一个更高的提案编号 <code>n</code>（即 <code>Mn = n</code>），并向所有 acceptor 发送准备请求 <code>PREPARE(n)</code>。acceptor 收到后检查 <code>n</code> 与本地 <code>Nh</code>：若已经承诺过更高的编号，则拒绝该请求；否则将 <code>Nh</code> 更新为 <code>n</code> 并持久化，随后回复承诺确认，并在回复中携带自己当前的 <code>(Na, Va)</code>。由此可见，一条成功的准备回复同时传递了两层作用：向未来立下更高的拒绝门槛，并向当前提议者汇报过去的历史记录。</p>
 <p>如图所示，当 S1 作为 leader 发出第 1 步 <code>&lt;proposal, 1&gt;</code>（蓝色箭头）后，S1、S2、S3 均将本地存储中的 <code>Nh</code> 推进并持久化为 <code>1</code>（图中左侧黄色圆柱旁的 <code>Nh = 1</code>），随后 S2 与 S3 在第 2 步返回 <code>&lt;promise-ok&gt;</code>（绿色箭头）。凑齐 <code>3/3 ✓</code> 多数承诺后，S1 才具备足够的历史信息，可以按规则确定本轮候选值并进入接受阶段。</p>
 <p>按照课件中的规则，acceptor 只拒绝 <code>n &lt; Nh</code> 的请求，从而允许同一编号因网络丢包而重试，前提是重复请求携带的语义完全一致。同时，获得 <code>promise</code> 并不意味着本轮永久独占该实例：随后出现的更高提案编号依然可以向 acceptor 索取新的承诺，并打断当前尚未完成接受的轮次。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141542754.png" alt="Paxos 准备阶段用提案编号获取承诺，并把 Nh 保存到接受者（课件第 11 页）"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184753920.png" alt="Prepare 的原始伪代码及尚未接受值时的节点状态"></p>
 <h3 id="继承旧值">继承旧值</h3>
 <p>收集到多数派的准备回复后，proposer 必须按规则决定本轮究竟要提议什么值：如果所有返回回复的 acceptor 都没有任何接受历史（<code>Na</code> 均为空），proposer 才可以使用自己原本准备的候选值；只要有至少一个回复带回了接受记录，proposer 就必须从中找出 <code>Na</code> 最大的那一条，并强制选用它对应的 <code>Va</code> 作为本轮的值。例如回复中同时出现 <code>(3, foo)</code> 和 <code>(5, bar)</code>，就必须选择 <code>bar</code>。</p>
 <p>之所以选择 <code>Na</code> 最大的记录，是因为提案编号越大，代表该接受记录所属的轮次越新，越有可能反映了此前已经选定或沿袭下来的决定。哪怕只有一个回复带回接受记录，其他未及回复的节点也可能同样接受过该提案（甚至已构成多数），因此这份记录绝不能被忽略。</p>
-<p>下方的反例图直观说明了缺少这一继承规则的后果：编号 <code>#1</code> 的提议者 S1 此前已经让 S1、S2 接受了 <code>V1</code>（<code>Va = V1</code>）。随后编号 <code>#2</code> 的提议者 S3 虽通过更高编号将 S2、S3 的 <code>Nh</code> 提高到 <code>2</code>，但如果它无视 S2 已经接受的 <code>V1</code>，强行在第 4 步发出 <code>&lt;accept, 2, V2&gt;</code>，S2 本地的 <code>Va</code> 就会被改写为 <code>V2</code>（图中橙色框 <code>Va = V1 -&gt; V2</code>），进而在第 5 步使 <code>V2</code> 也在 S2、S3 上凑齐 <code>2/3 ✓</code> 多数。同一实例同时产生了两个“已选定”的值，安全性随即被破坏。旧值继承规则正是通过强迫 S3 沿用交集节点 S2 带回的历史，堵住了这一漏洞。</p>
+<p>下方的反例图直观说明了缺少这一继承规则的后果：编号 <code>#1</code> 的提议者 S1 此前已经让 S1、S2 接受了 <code>V1</code>（<code>Va = V1</code>）。随后编号 <code>#2</code> 的提议者 S3 虽通过更高编号将 S2、S3 的 <code>Nh</code> 提高到 <code>2</code>，但如果它无视 S2 已经接受的 <code>V1</code>，强行在第 4 步发出 <code>&lt;accept, 2, V2&gt;</code>，S2 本地的 <code>Va</code> 就会被改写为 <code>V2</code>（图中橙色框 <code>Va = V1 -&gt; V2</code>），进而在第 5 步使 <code>V2</code> 也在 S2、S3 上凑齐 <code>2/3 ✓</code> 多数。同一实例同时产生了两个“已选定”的值，安全性随即被破坏。旧值继承规则正是通过强迫 S3 沿用交集节点 S2 带回的历史，堵住了这一漏洞。如下方正向示意所示，<code>Nh = 2</code> 与此前接受的 <code>(Na = 1, Va = V1)</code> 共存，S2 在 Prepare 回复中把 <code>V1</code> 带回，新提议者只能把 <code>V1</code> 带入自己的 Accept：</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543041.png" alt="没有旧值继承规则时，更高编号仍可能选出与已有决定冲突的值（课件第 13 页）"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184752355.png" alt="更高编号 Prepare 返回已有值，新提议者把它带入自己的 Accept"></p>
 <blockquote>
 <p>某提案只被一个 acceptor 接受，新 proposer 能否直接忽略？</p>
 <p>不能。只要该记录出现在本次准备回复中，就必须参与最大已接受编号 <code>Na</code> 的比较与选择。因为 proposer 只联系了多数派，并不一定知道未回复的其他节点是否也接受过同一提案。</p>
 </blockquote>
 <h3 id="接受阶段">接受阶段</h3>
-<p>确定本轮提议值 <code>v</code> 后，proposer 向各 acceptor 发送接受请求 <code>ACCEPT(n, v)</code>。acceptor 再次检查 <code>n</code> 是否仍满足本地承诺门槛（<code>n &gt;= Nh</code>）：若此前尚未答应过更高编号，则把 <code>(n, v)</code> 可靠写入持久状态（更新 <code>Na</code> 与 <code>Va</code>）后再回复确认；若在此期间已经有更高编号抢先取得承诺，则直接拒绝该请求。</p>
+<p>确定本轮提议值 <code>v</code> 后（注意“是否存在旧值”必须在<strong>本轮收齐的多数 promise 回复</strong>中统一比较并取最大 <code>Na</code>），proposer 向各 acceptor 发送接受请求 <code>ACCEPT(n, v)</code>。acceptor 再次检查 <code>n</code> 是否仍满足本地承诺门槛（<code>n &gt;= Nh</code>）：若此前尚未答应过更高编号，则原子地把 <code>Na = n, Va = v, Nh = n</code> 可靠写入持久状态后再回复确认；若在此期间已经有更高编号抢先取得承诺，则直接拒绝该请求，proposer 失败后换用更高的提案编号重试。proposer 统计多数确认时也只计入与本轮 <code>(n, v)</code> 匹配的 <code>accept-ok</code>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184743490.png" alt="取得多数 promise 后选值，发送 Accept，并在多数确认后通知决定的伪代码"></p>
 <p>当同一提案 <code>(n, v)</code> 被多数 acceptor 实际持久接受时，值 <code>v</code> 在客观上就已经被选定了。proposer 在收到多数接受确认时才会知道这一事实，随后向客户端返回结果，并由 proposer 通知各 learner（或各节点间同步）使其获知决定。正如图所示，在 S1、S2、S3 均已将 <code>Va = V1</code> 写入持久存储之后，leader S1 向左侧客户端返回成功（绿色箭头），同时在第 5 步发出 <code>&lt;decide, V1&gt;</code>（蓝色箭头）通知 S2、S3。即便这条决定通知在网络中丢失，也不会撤销已经达成的决定。</p>
 <p>在判断“值何时真正选定”时，有两个常见误区需要注意：仅仅“多数节点收到了 <code>ACCEPT</code> 消息”还不够，因为它们可能因门槛过期而拒绝，或在落盘前崩溃；同样，仅仅获得“多数 <code>promise</code>”也还没有选定任何值——不仅因为接受阶段尚未完成，而且最后实际写定并选出的值，还可能是从历史中继承来的另一位客户端的请求。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141542884.png" alt="接受者持久保存 Va 后，提议者通知学习者并返回客户端（课件第 12 页）"></p>
@@ -385,6 +419,10 @@
 <p>接下来对 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span> 之间的所有中间轮次做归纳：假设存在比 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 更高的提案选出了不同于 <code>foo</code> 的值，那么其中必然存在一个编号最小的偏离提案 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>k</mi><mo separator="true">,</mo><mtext>bar</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(k, \text{bar})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">bar</span></span><span class="mclose">)</span></span></span></span>（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>&gt;</mo><mi>n</mi></mrow><annotation encoding="application/x-tex">k &gt; n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7335em;vertical-align:-0.0391em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&gt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span>，<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mtext>bar</mtext><mo mathvariant="normal">≠</mo><mtext>foo</mtext></mrow><annotation encoding="application/x-tex">\text{bar} \neq \text{foo}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="mord text"><span class="mord">bar</span></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel"><span class="mrel"><span class="mord vbox"><span class="thinbox"><span class="rlap"><span class="strut" style="height:0.8889em;vertical-align:-0.1944em;"></span><span class="inner"><span class="mord"><span class="mrel"></span></span></span><span class="fix"></span></span></span></span></span><span class="mrel">=</span></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord text"><span class="mord">foo</span></span></span></span></span>）曾成功集齐多数承诺并进入接受阶段。由于 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span></span></span></span> 是第一个偏离 <code>foo</code> 的更高编号，任何编号落在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mi>n</mi><mo separator="true">,</mo><mi>k</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">[n, k)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord mathnormal">n</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mclose">)</span></span></span></span> 区间内且被接受的提案，其值都只能是 <code>foo</code>。但 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">(</mo><mi>k</mi><mo separator="true">,</mo><mtext>bar</mtext><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">(k, \text{bar})</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord text"><span class="mord">bar</span></span><span class="mclose">)</span></span></span></span> 自己的准备多数派同样与 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Q</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">Q_1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">1</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 相交，因此在回复中必然至少见过一个 <code>Na &gt;= n</code> 且值为 <code>foo</code> 的记录，且区间内不存在比 <code>foo</code> 更新的非 <code>foo</code> 值。按照继承规则，编号 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi></mrow><annotation encoding="application/x-tex">k</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.03148em;">k</span></span></span></span> 必须选择 <code>foo</code>，这与它提议 <code>bar</code> 矛盾。因此所有高于 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>n</mi></mrow><annotation encoding="application/x-tex">n</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">n</span></span></span></span> 的成功提案都只能延续 <code>foo</code>。</p>
 <p>与此同时，一旦 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>Q</mi><mn>2</mn></msub></mrow><annotation encoding="application/x-tex">Q_2</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8778em;vertical-align:-0.1944em;"></span><span class="mord"><span class="mord mathnormal">Q</span><span class="msupsub"><span class="vlist-t vlist-t2"><span class="vlist-r"><span class="vlist" style="height:0.3011em;"><span style="top:-2.55em;margin-left:0em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight">2</span></span></span></span><span class="vlist-s">​</span></span><span class="vlist-r"><span class="vlist" style="height:0.15em;"><span></span></span></span></span></span></span></span></span></span> 向 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span> 承诺并持久化 <code>Nh = m</code>，它们便会拒绝所有低于 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>m</mi></mrow><annotation encoding="application/x-tex">m</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.4306em;"></span><span class="mord mathnormal">m</span></span></span></span> 的新接受请求，使得旧轮次无法再绕开新门槛去凑出另一个多数派。可见，门槛 <code>Nh</code> 封锁了旧请求，历史继承规则约束了新请求，两者共同维持了安全性。</p>
 <h3 id="三节点示例">三节点示例</h3>
+<blockquote>
+<p><code>S1</code> 已经提议 <code>foo</code> 后崩溃，<code>S3</code> 想写 <code>bar</code>，第 2 轮可以改写成 <code>bar</code> 吗？</p>
+</blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184748127.png" alt="S1 崩溃后 S3 想改写 bar，需要先检查 Prepare 的回复"></p>
 <p>下面通过三节点 A、B、C（对应下图中的 S1、S2、S3，多数为 2）追踪一次完整的崩溃交接过程：</p>
 <ol>
 <li>P1（即 S1）用编号 1 发出 <code>&lt;prepare, 1&gt;</code>。虽然发往 S3 的消息丢失（红叉），但 S1 与 S2 已构成 <code>2/3 ✓</code> 多数，返回 <code>&lt;promise, null, null&gt;</code>。</li>
@@ -432,7 +470,8 @@
 <p>图中还可以看到，每个节点的本地框内都区分了左侧的 Proposer 状态与右侧的 Acceptor 状态；即便网络消息出现红叉，只要可靠写入存储的 <code>Nh</code>、<code>Na</code>、<code>Va</code> 不丢失，后续轮次就能准确恢复并延续已选定的值。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543177.png" alt="交集节点 S2 把已经接受的 foo 带回，新提议者继续提出 foo（课件第 17 页）"></p>
 <h3 id="故障分析">故障分析</h3>
-<p>把不同时间点上的崩溃与网络异常放在协议流程中逐一检验，可以看到持久状态与多数派交集各自承担的责任：若 acceptor 在发出 <code>promise</code> 后崩溃，重启后必须恢复 <code>Nh</code> 以继续拒绝更低编号的提案；若它在接受值之后、回复确认之前崩溃，只要 <code>(Na, Va)</code> 已在确认前落盘，后续更高轮次在准备阶段仍能把这份历史查询出来。如果 proposer 只把值复制到少数派就崩溃，该值未必已经选定，新 proposer 重新执行准备阶段，并严格按返回的接受历史（或无历史时按自身新值）推进即可。相反，一旦多数派已经接受但确认消息在半路丢失，决定其实已经形成，只是原 proposer 尚不知晓，后续轮次会将其保留并重新传出通知。而在网络分区场景下，无论如何切分，协议在两侧都能保持安全性，只是只有拥有多数派且满足通信条件的那一侧才有机会推进新决定。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184754543.png" alt="值何时选定，以及 acceptor、proposer 在不同阶段失效的问题"></p>
+<p>把不同时间点上的崩溃与网络异常放在协议流程中逐一检验，可以看到持久状态与多数派交集各自承担的责任：若 acceptor 在发出 <code>promise</code> 后崩溃，重启后必须恢复 <code>Nh</code> 以继续拒绝更低编号的提案；若它在接受值之后、回复确认之前崩溃，只要 <code>(Na, Va)</code> 已在确认前落盘，后续更高轮次在准备阶段仍能把这份历史查询出来。如果 proposer 只把值复制到少数派就崩溃，该值未必已经选定（但也仍有可能被后续 proposer 在准备阶段带回并最终选定），新 proposer 重新执行准备阶段，并严格按返回的接受历史（或无历史时按自身新值）推进即可。相反，一旦多数派已经接受但确认消息在半路丢失，决定其实已经形成，只是原 proposer 尚不知晓，客户端没收到成功回复也<strong>不能推断该实例一定没有达成决定</strong>，后续轮次会将其保留并重新传出通知。而在网络分区场景下，无论如何切分，协议在两侧都能保持安全性，只是只有拥有多数派且满足通信条件的那一侧才有机会推进新决定。</p>
 <table>
 <thead>
 <tr>
@@ -475,27 +514,38 @@
 </tbody>
 </table>
 <h3 id="活性条件">活性条件</h3>
+<blockquote>
+<p>只要多数机器活着，Paxos 就一定马上能结束吗？</p>
+</blockquote>
 <p>虽然上述规则守住了安全性，却不保证系统在任意碰撞下都能立即完成写入。一个典型的活锁（livelock）场景是两个 proposer 相互抢占：P1 刚完成编号 1 的准备阶段，正要发 <code>ACCEPT</code>，P2 就用编号 2 抢先拿走了多数 <code>promise</code>，导致 P1 的 <code>ACCEPT(1, ...)</code> 被拒绝；接着 P1 又用编号 3 抢先打断 P2 的 <code>ACCEPT(2, ...)</code>，如此循环往复，安全规则始终阻止了矛盾决定，但没有任何一轮能顺利走完接受阶段。</p>
 <p>因此，要让系统满足活性，除了需要多数节点彼此可达、消息最终能够送达之外，还必须保证在某一段时间内至少有一个 proposer 不被持续打断。工程上常通过随机退避时间（backoff）或选举出一个稳定的 leader 来减少并发抢占。同时需要明确的是，在 Paxos 中，安全性并不依赖用某次超时去“证明”另一个节点已经死亡——即便超时误判了慢节点，安全性依然不会受损；超时机制主要用于决定何时重试或重新发起接管。</p>
 <h2 id="扩展成日志">扩展成日志</h2>
 <h3 id="日志扩展">日志扩展</h3>
+<blockquote>
+<p>单值 Paxos 可以直接实现一个持续换主的 View Server 吗？</p>
+<p>不能。由 <code>Na/Va</code> 的旧值继承规则可知，单个 Paxos 实例一旦选定 <code>view 1</code> 就永久不可改写；要让 View Server 持续演化出 <code>view 2</code>、<code>view 3</code>，必须把每一次视图变更分别映射到不同的 Paxos 实例。</p>
+</blockquote>
 <p>单值 Paxos 每次只能为一个位置选定一个值，而构建复制状态机（replicated state machine）需要让所有副本按相同顺序执行一连串客户端命令。Multi-Paxos 的思路是将单值共识直接扩展到有序日志序列：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184751420.png" alt="单值 Paxos 选定一项，Multi-Paxos 为多个日志位置分别达成共识"></p>
 <p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi mathvariant="normal">log</mi><mo>⁡</mo><mo stretchy="false">[</mo><mn>0</mn><mo stretchy="false">]</mo><mo separator="true">,</mo><mi mathvariant="normal">log</mi><mo>⁡</mo><mo stretchy="false">[</mo><mn>1</mn><mo stretchy="false">]</mo><mo separator="true">,</mo><mi mathvariant="normal">log</mi><mo>⁡</mo><mo stretchy="false">[</mo><mn>2</mn><mo stretchy="false">]</mo><mo separator="true">,</mo><mo>…</mo></mrow><annotation encoding="application/x-tex">\operatorname{log}[0],\operatorname{log}[1],\operatorname{log}[2],\ldots
 </annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mop"><span class="mord mathrm" style="margin-right:0.01389em;">log</span></span><span class="mopen">[</span><span class="mord">0</span><span class="mclose">]</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mord mathrm" style="margin-right:0.01389em;">log</span></span><span class="mopen">[</span><span class="mord">1</span><span class="mclose">]</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mop"><span class="mord mathrm" style="margin-right:0.01389em;">log</span></span><span class="mopen">[</span><span class="mord">2</span><span class="mclose">]</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="minner">…</span></span></span></span></span></p>
 <p>日志中的每一个索引位置都对应一个相互独立的 Paxos 实例，各自维护一套 <code>Na</code>、<code>Va</code>、<code>Nh</code> 状态并分别选定该位置的命令，状态机随后严格按照索引从小到大的顺序逐条应用。例如下图展示的视图复制模型中，客户端向由 S1、S2、S3 组成的单值 Paxos 组提交配置变更，<code>instance 1</code> 选定初始视图 <code>view 1 (A | B, C)</code>；在主节点 A 失效后，<code>instance 2</code> 选定新视图 <code>view 2 (B | C)</code>，而 <code>instance 3</code>、<code>instance 4</code> 等后续槽位则继续按相同方式依次确定，从而形成连续的配置历史。</p>
 <p>在多个 proposer 并发向日志追加命令时，不仅可能出现多个提议者争抢同一个日志位置的情况，也可能因为网络延迟或局部失败，导致靠后的位置先完成选定，而在日志中间留下尚未填入命令的空位。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543321.png" alt="使用不同 Paxos 实例依次确定视图，形成复制的配置历史（课件第 24 页）"></p>
 <h3 id="位置竞争">位置竞争</h3>
-<p>当客户端提交的新命令与已有历史在同一个日志位置发生碰撞时，提议者必须严格服从单值 Paxos 的继承规则。观察下方第一张图：顶部方框列出了 <code>Paxos 0</code> 到 <code>Paxos 4</code> 各自独立的状态，其中位置 <code>0</code>、<code>1</code>、<code>2</code> 已确定为 <code>add</code>、<code>cmp</code>、<code>xxx</code>。此时客户端想提交 <code>yyy</code>，节点 S1 挑选下一个可用位置 <code>3</code>（<code>Select 3</code>）并发起 <code>&lt;prepare, 3, S1:2&gt;</code>。然而在第 2 步的准备回复中，节点带回了橙色标注的 <code>&lt;promise, S2:1, zzz&gt;</code>，说明位置 <code>3</code> 此前已经接受过 <code>zzz</code>。因此 S1 必须先搁置客户端想要的 <code>yyy</code>（图中被划掉），转而在第 3–5 步为位置 <code>3</code> 提出并最终确定 <code>zzz</code>。</p>
+<p>当客户端提交的新命令与已有历史在同一个日志位置发生碰撞时，提议者必须严格服从单值 Paxos 的继承规则。先看无冲突的基线流程——S1 为位置 <code>3</code> 完整运行 Prepare、Accept 与 Decide，直接写入 <code>yyy</code>：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184756645.png" alt="S1 为位置 3 运行 Prepare、Accept 和 decide，写入 yyy"></p>
+<p>再观察发生冲突时的情况（注意区分两层竞争：<strong>槽位竞争</strong>指多个提议者争抢同一个日志位置 <code>3</code>，失败方必须把自己的请求顺延到位置 <code>4</code>；<strong>提案编号竞争</strong>则发生在单个槽位内部）：顶部方框列出了 <code>Paxos 0</code> 到 <code>Paxos 4</code> 各自独立的状态，其中位置 <code>0</code>、<code>1</code>、<code>2</code> 已确定为 <code>add</code>、<code>cmp</code>、<code>xxx</code>。此时客户端想提交 <code>yyy</code>，节点 S1 挑选下一个可用位置 <code>3</code>（<code>Select 3</code>）并发起 <code>&lt;prepare, 3, S1:2&gt;</code>。然而在第 2 步的准备回复中，节点带回了橙色标注的 <code>&lt;promise, S2:1, zzz&gt;</code>，说明位置 <code>3</code> 此前已经接受过 <code>zzz</code>。因此 S1 必须先搁置客户端想要的 <code>yyy</code>（图中被划掉），转而在第 3–5 步为位置 <code>3</code> 提出并最终确定 <code>zzz</code>。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543456.png" alt="位置 3 已有需要继承的 zzz，本轮必须先为它确定 zzz（课件第 27 页）"></p>
 <p>接着看第二张图：在位置 <code>3</code> 正式确定为 <code>zzz</code> 之后，S1 为原请求 <code>yyy</code> 重新选择空余的位置 <code>4</code>（<code>Select 4</code>）。这次第 2 步收到的回复为 <code>&lt;promise, null, null&gt;</code>，表明 <code>Paxos 4</code> 没有任何历史包袱，S1 得以在第 3–5 步顺利提议并确定 <code>yyy</code>，使三台节点上的 <code>0</code> 到 <code>4</code> 槽位全部连续填满。可见在并发写入下，客户端希望提交的值与本轮为恢复历史而必须提议的值往往并不相同，提议者需要把原请求顺延到后续空闲位置重试。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543648.png" alt="原请求换到新位置 4，继续执行一轮共识后进入日志（课件第 28 页）"></p>
-<p>第三张图则展示了另一种常见情形——日志空洞：S1 与 S3 的位置 <code>3</code> 已经选定了 <code>yyy</code>，但位置 <code>2</code> 仍处于空白状态（S2 甚至只保存了位置 <code>0</code> 和 <code>1</code>）。由于日志中的命令可能存在前后状态依赖，状态机不能越过尚未知晓结果的位置 <code>2</code> 直接执行位置 <code>3</code> 的 <code>yyy</code>；节点必须先对位置 <code>2</code> 发起恢复或确定操作（若确认没有业务命令写入过，则以一条不改变业务状态的 <code>no-op</code> 空操作填补该槽位），再沿着没有空洞的连续前缀依次向状态机应用。</p>
+<p>第三张图则展示了另一种常见情形——日志空洞：S1 与 S3 的位置 <code>3</code> 已经选定了 <code>yyy</code>，但位置 <code>2</code> 仍处于空白状态（S2 甚至只保存了位置 <code>0</code> 和 <code>1</code>）。由于日志中的命令可能存在前后状态依赖，状态机不能越过尚未知晓结果的位置 <code>2</code> 直接执行位置 <code>3</code> 的 <code>yyy</code>；节点必须先对位置 <code>2</code> 发起恢复或确定操作（若确认没有业务命令写入过，则通过一次 Paxos 共识为该槽位正式选定一条不改变业务状态的 <code>no-op</code> 空操作——不能仅在本地私自填入），再沿着没有空洞的连续前缀依次向状态机应用。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543962.png" alt="日志位置 2 为空，即使位置 3 已选定也不能直接越过执行（课件第 34 页）"></p>
 <h3 id="稳定主节点">稳定主节点</h3>
 <p>如果为日志中的每一个位置都完整走一遍 Prepare 和 Accept 两阶段，即便没有任何并发冲突，达成一次共识在理想情况下也要消耗两轮网络往返（2 RTT，Round-Trip Time），这还不包括客户端到服务端的通信以及状态机执行的耗时；一旦多个 proposer 互相竞争槽位和提案编号，重试开销还会进一步放大。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184758938.png" alt="稳定 leader 为每项命令单独 Prepare 和 Accept，平均每项两轮往返"></p>
 <p>为了消除正常路径上的多余往返，工程上通常在 Multi-Paxos 中引入一个稳定的 leader 来统一分配日志位置，并用同一个提案编号批量为后续所有未确定实例执行一次准备。如图所示，S1 在第 1 步发出 <code>Prepare 2..∞</code>，一次性将 <code>Paxos 2</code>、<code>Paxos 3</code>、<code>Paxos 4</code> 等后续实例的 <code>Nh</code> 统一设为 <code>S1:19</code>；此后在没有被更高编号抢占的稳定期内，S1 收到客户端发来的 <code>xxx</code> 和 <code>yyy</code> 后，只需按序分配槽位 <code>2</code> 和 <code>3</code>，分别直接执行第 2 步 <code>Accept 2</code> 与第 3 步 <code>Accept 3</code> 即可，平均每条命令的协议通信开销降为图右下角标注的 <code>1 RTT / entry</code>。</p>
-<p>当然，这并不意味着准备阶段可以永久省略：一旦 leader 发生更换，新的 leader 仍必须重新对未确定范围发起 Prepare，查清并恢复各槽位可能残留的接受历史与空洞。归根结底，Paxos 的安全性本身并不依赖单一 leader（多个 proposer 并发仍保持安全），引入稳定 leader 主要是为了优化正常路径的延迟并改善系统活性。</p>
+<p>当然，这并不意味着准备阶段可以永久省略：一旦 leader 发生更换，新的 leader 仍必须重新对未确定范围发起 Prepare，查清并恢复各槽位可能残留的接受历史与空洞。归根结底，Paxos 的安全性本身并不依赖单一 leader（多个 proposer 并发仍保持安全），引入稳定 leader 主要是为了优化正常路径的延迟并改善系统活性。但正如 Google Chubby 锁服务的实现者和后来 Raft 论文作者指出的那样：单值 Paxos 的论文虽然简洁，真正落地成一套生产级复制日志服务时，故障检测、主节点选举、日志空洞修复与成员变更等工程细节之间存在巨大鸿沟，这正是 Raft 诞生的直接背景。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141543805.png" alt="稳定 leader 为后续实例统一准备，使新条目通常只需 Accept 往返（课件第 31 页）"></p>
 <table>
 <thead>
@@ -525,7 +575,9 @@
 </table>
 <h2 id="Raft-选主">Raft 选主</h2>
 <h3 id="共识分解">共识分解</h3>
-<p>与 Multi-Paxos 先定义单值共识再拼接成日志的思路不同，Raft 从一开始就围绕“复制日志”来组织协议，并将问题清晰地拆解为领导者选举（leader election）、日志复制（log replication）与安全性提交约束三个部分。集群中的每个节点在任意时刻都处于以下三种角色之一：follower 被动响应来自 leader 或 candidate 的请求；candidate 主动发起投票以竞选主节点；leader 负责接收客户端业务请求并向所有 follower 复制日志。</p>
+<p>与 Multi-Paxos 先定义单值共识再拼接成日志的思路不同，Raft 从一开始就围绕“复制日志”来组织协议，并将问题清晰地拆解为领导者选举（leader election）、日志复制（log replication）与安全性提交约束三个部分，如今广泛用于 <strong>etcd</strong>（支撑 <strong>Kubernetes</strong> 控制面）、<strong>TiDB</strong>、<strong>CockroachDB</strong> 等工业系统中。集群中的每个节点在任意时刻都处于以下三种角色之一：follower 被动响应来自 leader 或 candidate 的请求；candidate 主动发起投票以竞选主节点；leader 负责接收客户端业务请求并向所有 follower 复制日志。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184754866.png" alt="Raft 共识模块复制命令日志，各状态机按相同顺序执行"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184758337.png" alt="采用 Raft 或相关共识复制设计的系统实例"></p>
 <p>节点间的状态流转规则如下图所示（对应课件状态机）：节点启动时默认作为 Follower 运行；若在选举超时时间内未收到有效 leader 的消息，便触发超时转为 Candidate 发起选举；如果本轮选举超时仍未产生赢家，则提高任期继续重选；若在同任期内赢得多数派选票，即成为 Leader；而在竞选或执政过程中，一旦收到合法 leader 的消息（对 Candidate 而言）或发现更高的任期号（对 Candidate 与 Leader 均适用），节点都会立即退回 Follower。</p>
 <pre><code class="highlight mermaid">stateDiagram-v2
     [*] --&gt; Follower
@@ -540,8 +592,13 @@
 <p>协议规定所有节点在 RPC 请求和回复中都必须携带各自的任期号：任何节点只要发现对方携带的任期高于自己的 <code>currentTerm</code>，就立即更新 <code>currentTerm</code>、退回 follower 状态，并清除上一任期的投票记录；反之，收到来自旧任期的请求时则直接拒绝。由于同一任期内每个节点至多投出一票，一个任期至多只能选出一个 leader。需要留意的是，若旧 leader 陷入网络分区的少数派一侧，它可能一时还不知道集群已经进入更高任期，仍会继续把客户端发来的命令追加到本地日志中；但由于无法凑齐多数确认，这些新增条目始终处于未提交状态。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141544256.png" alt="任期长度不同，分票可以使某个任期没有 leader（课件第 41 页）"></p>
 <h3 id="选举流程">选举流程</h3>
-<p>当 follower 的选举计时器超时后，它会先将本地 <code>currentTerm</code> 加 1，转换角色为 candidate，把本任期这一票投给自己，并向其余节点广播 <code>RequestVote</code> 请求。在同一任期内，每个节点最多只能支持一位 candidate；即便是同一位 candidate 因网络重传发来的重复拉票，也只能算作同一张选票，不会重复计票。</p>
-<p>为了保证“一任期至多一票”的约束在节点崩溃重启后依然成立，<code>votedFor</code> 必须在发出赞成回复之前可靠落盘。下方的反例图演示了遗忘 <code>votedFor</code> 引发的双主故障：在五节点集群的任期 2 选举中，第 1 步 <code>S1</code> 向 <code>S2</code>、<code>S3</code> 发送的 <code>RequestVote</code> 成功（发往 <code>S4</code>、<code>S5</code> 的两路虚线消息丢失），于是第 2 步 <code>S1</code> 凑齐 <code>3/5 ✓</code> 票成为 <code>leader t2</code>；然而第 3 步 <code>S3</code> 发生重启且丢失了原本记下的 <code>votedFor = S1</code>，导致第 4 步 <code>S5</code> 发起竞选时，<code>S3</code> 与 <code>S4</code> 均向 <code>S5</code> 投出赞成票，令 <code>S5</code> 在第 5 步同样获得 <code>3/5 ✓</code> 票并成为 <code>leader t2</code>（左侧状态表显示五台节点 <code>currentTerm</code> 同为 <code>2</code>，但前两台 <code>votedFor</code> 为 <code>S1</code>、后三台却为 <code>S5</code>）。如果 <code>S3</code> 持久记住了自己的投票，两个多数派的交集就绝不允许同一任期内出现两位赢家。</p>
+<p>当 follower 的选举计时器超时后，它会先将本地 <code>currentTerm</code> 加 1，转换角色为 candidate，把本任期这一票投给自己，并向其余节点广播 <code>RequestVote</code> 请求。在同一任期内，每个节点最多只能支持一位 candidate；即便是同一位 candidate 因网络重传发来的重复拉票，也只能算作同一张选票，不会重复计票。因此五台机器中一旦有三票投给同一候选者，剩余两票绝无法再凑出另一个多数派：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184800278.png" alt="五台机器中三票已经投给同一候选者，剩余两票无法组成另一个多数派"></p>
+<blockquote>
+<p><code>currentTerm</code> 和 <code>votedFor</code> 哪些需要持久化？</p>
+<p>两者都必须在发出赞成投票之前可靠落盘。若遗忘 <code>votedFor</code>，节点重启后可能在同一任期投出第二张票，直接打破多数派唯一性。</p>
+</blockquote>
+<p>下方的反例图演示了遗忘 <code>votedFor</code> 引发的双主故障：在五节点集群的任期 2 选举中，第 1 步 <code>S1</code> 向 <code>S2</code>、<code>S3</code> 发送的 <code>RequestVote</code> 成功（发往 <code>S4</code>、<code>S5</code> 的两路虚线消息丢失），于是第 2 步 <code>S1</code> 凑齐 <code>3/5 ✓</code> 票成为 <code>leader t2</code>；然而第 3 步 <code>S3</code> 发生重启且丢失了原本记下的 <code>votedFor = S1</code>，导致第 4 步 <code>S5</code> 发起竞选时，<code>S3</code> 与 <code>S4</code> 均向 <code>S5</code> 投出赞成票，令 <code>S5</code> 在第 5 步同样获得 <code>3/5 ✓</code> 票并成为 <code>leader t2</code>（左侧状态表显示五台节点 <code>currentTerm</code> 同为 <code>2</code>，但前两台 <code>votedFor</code> 为 <code>S1</code>、后三台却为 <code>S5</code>）。如果 <code>S3</code> 持久记住了自己的投票，两个多数派的交集就绝不允许同一任期内出现两位赢家。</p>
 <p>在实际运行中，不同任期的 leader 仍有可能在网络分区期间暂时并存（例如旧主在少数派一侧尚未退位，新主已在多数派一侧当选），但只要接受了更高任期的节点都会拒绝旧任期发来的请求，旧 leader 便无法再凑齐多数确认来提交任何新条目。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141544411.png" alt="节点重启后若遗忘 votedFor，可能在同一任期支持两个赢家（课件第 46 页）"></p>
 <blockquote>
@@ -549,10 +606,17 @@
 <p>两个多数派必定相交。交集中的节点在参与选出更高任期的 leader 后，<code>currentTerm</code> 已经更新，会直接拒绝旧任期发来的请求，因此旧 leader 拿不到多数确认。它在少数派一侧本地追加的未提交日志尾部，之后仍可能被新主覆盖。</p>
 </blockquote>
 <h3 id="选举超时">选举超时</h3>
-<p>如果多个 follower 在同一时刻超时并同时转为 candidate，选票往往会被分散到多个候选人身上，导致谁也拿不到多数而不断重选。为此，Raft 为每个节点设置随机化的选举超时时间（常见示意区间为 <code>[T, 2T]</code>，具体毫秒量级需结合集群网络往返延迟与心跳间隔来设定），让各节点大概率错开发起竞选，从而由最先超时的那一方抢先集齐多数选票。</p>
+<p>如果多个 follower 在同一时刻超时并同时转为 candidate，选票往往会被分散到多个候选人身上，导致谁也拿不到多数而不断重选——例如三节点集群中 1 个 leader 宕机后，剩下 2 个节点若几乎同时超时并各自投票给自己，双方都只拿到 1 票而达不到多数 2 票，没有随机错开就会不断重复分票。为此，Raft 为每个节点设置随机化的选举超时时间（教学常见典型区间如 <code>100–500 ms</code>，或按心跳间隔构造 <code>[T, 2T]</code>，具体需结合集群网络 RTT 与心跳周期设定），让各节点大概率错开发起竞选，从而由最先超时的那一方抢先集齐多数选票。</p>
 <p>此外，节点只能在收到当前有效 leader 发来的消息（包含心跳）或按协议实际向某个 candidate 授出选票时，才重置自己的选举计时器；若连过期的无效请求或被拒绝的拉票也重置计时器，持续的无效消息就可能让集群一直无法启动新一轮选举。</p>
 <h3 id="日志新旧">日志新旧</h3>
-<p>在 Raft 中，仅凭先发起拉票还不足以赢得选举，candidate 还必须拥有“至少与投票者一样新”的日志，才能避免尚未包含已提交条目的落后节点当选为主节点。为此，<code>RequestVote</code> 请求会携带 candidate 最后一条日志的任期 <code>lastLogTerm</code> 和索引 <code>lastLogIndex</code>。投票者收到后按字典序比较两者的最后一条日志：</p>
+<p>在 Raft 中，仅凭先发起拉票还不足以赢得选举，candidate 还必须拥有“至少与投票者一样新”的日志，才能避免尚未包含已提交条目的落后节点当选为主节点。</p>
+<blockquote>
+<p><code>index 4</code> 已经复制到 <code>S1</code>、<code>S2</code>、<code>S3</code>，五台节点中有三台保存了它，就能确定它永远不会被覆盖吗？</p>
+<p><strong>如果没有选举时的候选日志新旧检查，并不能保证！</strong> 观察下方反例：任期 2 的 leader <code>S1</code> 已把 <code>index 4</code> 复制到 <code>S1, S2, S3</code>（3/5 多数）后崩溃；若允许任意节点当选，只保存了前 2 条日志的落后节点 <code>S5</code> 在任期 3 当选后，就会在 <code>index 3</code> 写入自己的新条目并覆盖 <code>S2, S3</code>，直接抹掉原本已有多数副本的 <code>index 4</code>。</p>
+</blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184750149.png" alt="index 4 的 term 2 条目已经存在于五台机器中的三台"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184745988.png" alt="缺少候选日志检查时，落后的 S5 当选后覆盖了原先的多数副本"></p>
+<p>为此，<code>RequestVote</code> 请求会携带 candidate 最后一条日志的任期 <code>lastLogTerm</code> 和索引 <code>lastLogIndex</code>。投票者收到后按字典序比较两者的最后一条日志：</p>
 <p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mo stretchy="false">(</mo><mi>l</mi><mi>a</mi><mi>s</mi><mi>t</mi><mi>L</mi><mi>o</mi><mi>g</mi><mi>T</mi><mi>e</mi><mi>r</mi><msub><mi>m</mi><mi>C</mi></msub><mo separator="true">,</mo><mi>l</mi><mi>a</mi><mi>s</mi><mi>t</mi><mi>L</mi><mi>o</mi><mi>g</mi><mi>I</mi><mi>n</mi><mi>d</mi><mi>e</mi><msub><mi>x</mi><mi>C</mi></msub><mo stretchy="false">)</mo><msub><mo>≥</mo><mrow><mi mathvariant="normal">l</mi><mi mathvariant="normal">e</mi><mi mathvariant="normal">x</mi></mrow></msub><mo stretchy="false">(</mo><mi>l</mi><mi>a</mi><mi>s</mi><mi>t</mi><mi>L</mi><mi>o</mi><mi>g</mi><mi>T</mi><mi>e</mi><mi>r</mi><msub><mi>m</mi><mi>V</mi></msub><mo separator="true">,</mo><mi>l</mi><mi>a</mi><mi>s</mi><mi>t</mi><mi>L</mi><mi>o</mi><mi>g</mi><mi>I</mi><mi>n</mi><mi>d</mi><mi>e</mi><msub><mi>x</mi><mi>V</mi></msub><mo stretchy="false">)</mo><mi mathvariant="normal">.</mi></mrow><annotation encoding="application/x-tex">(lastLogTerm_C,lastLogIndex_C)
 \geq_{\mathrm{lex&#125;&#125;
 (lastLogTerm_V,lastLogIndex_V).
@@ -586,6 +650,8 @@
 </tbody>
 </table>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141545193.png" alt="日志新旧先比较末条任期，末条任期相同才比较长度（课件第 61 页）"></p>
+<p>加上这条比较规则后，回到刚才的反例：日志落后的 <code>S4</code>、<code>S5</code> 会被持有 <code>index 4</code> 的 <code>S2</code>、<code>S3</code> 拒绝，最终只能由同样包含 <code>index 4</code> 的 <code>S3</code> 当选，已复制到多数的条目由此得以保留：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184756306.png" alt="S4、S5 因日志落后被拒绝，持有 index 4 的 S3 当选"></p>
 <blockquote>
 <p>Raft 是否选日志最长的节点？</p>
 <p>不是按长度比较，而是按末条日志的任期优先、末索引其次进行比较。末条任期更高的短日志，比末条任期更低的长日志更新。</p>
@@ -641,21 +707,29 @@
 </table>
 <h2 id="Raft-复制">Raft 复制</h2>
 <h3 id="复制流程">复制流程</h3>
-<p>选出稳定的 leader 后，正常的写入请求都经过 leader 统一排序并复制到其他副本。如下图所示：第 1 步客户端发送 <code>Command xxx</code> 给 leader S1，S1 为其分配下一个索引位置并连同当前 <code>term</code> 写入本地日志；第 2 步 S1 向 S2、S3 发送 <code>AppendEntries [1 xxx]</code>；follower 收到后将条目可靠保存并回复成功。</p>
-<p>在五节点集群中，多数派计数包含 leader 自身，因此通常只要 leader 加另外两个 follower 确认即可。第 3 步中当当前任期的条目满足多数派确认等提交条件后（图中显示 <code>3/3 ✓</code> 均已返回，但协议并不要求等待最慢的少数副本，慢副本可由 leader 随后重试补齐），S1 推进 <code>commitIndex</code>，按日志顺序将条目交给本地状态机执行并取得结果，随后在第 4 步向客户端返回成功响应，同时把最新的 <code>commitIndex</code> 通知给各 follower（在后续 <code>AppendEntries</code> 或心跳中携带）。此时左侧三个节点上索引 1–3 的条目（<code>add</code>、<code>cmp</code>、<code>xxx</code>）下方均出现绿色横线，表明已经 <code>committed</code>。</p>
+<p>选出稳定的 leader 后，正常的写入请求都经过 leader 统一排序并复制到其他副本。每条日志由三个要素组成：<code>index</code>（在日志数组中的槽位号）、<code>term</code>（创建该条目时 leader 所在的任期号，用于识别新旧和冲突）以及 <code>command</code>（要交给状态机执行的业务命令）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184749809.png" alt="leader 与几个 follower 的日志位置、任期和命令"></p>
+<p>如下图所示：第 1 步客户端发送 <code>Command xxx</code> 给 leader S1，S1 为其分配下一个索引位置并连同当前 <code>term</code> 写入本地日志；第 2 步 S1 向 S2、S3 发送 <code>AppendEntries [1 xxx]</code>；follower 收到后将条目可靠保存并回复成功。</p>
+<p>在五节点集群中，多数派计数包含 leader 自身（切勿把“多数个 follower”误算成“全部节点的多数”——5 节点集群中 leader 自身持久化 1 份，只需再加 2 个 follower 即构成 3/5 多数）。第 3 步中当当前任期的条目满足多数派确认等提交条件后（图中显示 <code>3/3 ✓</code> 均已返回，但协议并不要求等待最慢的少数副本，慢副本可由 leader 随后重试补齐），S1 推进 <code>commitIndex</code>，按日志顺序将条目交给本地状态机执行并取得结果，随后在第 4 步向客户端返回成功响应，同时把最新的 <code>commitIndex</code> 通知给各 follower（在后续 <code>AppendEntries</code> 或心跳中携带）。此时左侧三个节点上索引 1–3 的条目（<code>add</code>、<code>cmp</code>、<code>xxx</code>）下方均出现绿色横线，表明已经 <code>committed</code>。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141544588.png" alt="新命令先追加和复制，确认提交后才执行并回复客户端（课件第 49 页）"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184757363.png" alt="落后节点通过重试补齐日志，多数派已确认的命令可以先提交"></p>
 <h3 id="日志匹配">日志匹配</h3>
-<p>为了保证各副本日志在提交后不会出现分叉，Raft 维护着一条核心的日志匹配性质（Log Matching Property）：如果两个节点日志中在相同索引 <code>index</code> 上拥有相同的 <code>term</code>，那么这两个节点在该索引及它之前的全部日志条目都完全相同。</p>
-<p>这一性质依靠 <code>AppendEntries</code> 在接入新条目前的前驱一致性检查来维持。leader 在发送新条目时，会在请求中附带紧邻新条目之前那一条日志的索引 <code>prevLogIndex</code> 与任期 <code>prevLogTerm</code>。如图上半部分所示，leader 欲追加位置 5 的 <code>3 jmp</code>，携带前驱 <code>(4, 2)</code>；follower 检查自己位置 4 确实是 <code>2 mov</code>，匹配成功（绿色箭头 <code>match: accept</code>），即可安全接入后续条目。而在下半部分中，follower 位置 4 存储的是 <code>1 shl</code>，与 leader 的 <code>2 mov</code> 不匹配，follower 必须直接拒绝（橙色红叉 <code>mismatch: reject</code>），迫使 leader 回退并先寻找更早的共同前缀。正如图片底部框中指出的，这项前驱检查正是日志一致性归纳证明中的归纳步（induction step）：只要前面某一点的前缀已经一致，每次向后延展一步都能通过检查确保新前缀依然一致，无需在每次复制时重新比对整段历史。</p>
+<p>为了保证各副本日志在提交后不会出现分叉，Raft 维护着一条核心的日志匹配性质（Log Matching Property）：如果两个节点日志中在相同索引 <code>index</code> 上拥有相同的 <code>term</code>，那么①它们在该位置保存的<strong>命令必然相同</strong>，且②它们在该索引<strong>之前的全部日志前缀也完全相同</strong>。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184751110.png" alt="相同 index 和 term 的条目具有相同命令与相同日志前缀"></p>
+<p>其中第一点由“每个任期至多选出一个 leader，且 leader 在任意日志位置至多写入一条命令”直接保证；第二点则依靠 <code>AppendEntries</code> 在接入新条目前的前驱一致性检查配合空日志基态通过归纳法维持。leader 在发送新条目时，会在请求中附带紧邻新条目之前那一条日志的索引 <code>prevLogIndex</code> 与任期 <code>prevLogTerm</code>。如图上半部分所示，leader 欲追加位置 5 的 <code>3 jmp</code>，携带前驱 <code>(4, 2)</code>；follower 检查自己位置 4 确实是 <code>2 mov</code>，匹配成功（绿色箭头 <code>match: accept</code>），即可安全接入后续条目。而在下半部分中，follower 位置 4 存储的是 <code>1 shl</code>，与 leader 的 <code>2 mov</code> 不匹配，follower 必须直接拒绝（橙色红叉 <code>mismatch: reject</code>），迫使 leader 回退并先寻找更早的共同前缀。正如图片底部框中指出的，这项前驱检查正是日志一致性归纳证明中的归纳步（induction step）：只要前面某一点的前缀已经一致，每次向后延展一步都能通过检查确保新前缀依然一致，无需在每次复制时重新比对整段历史。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141544878.png" alt="AppendEntries 检查前驱索引和任期，匹配才接受后续条目（课件第 53 页）"></p>
 <h3 id="分叉修复">分叉修复</h3>
 <p>在出现网络分区或主节点频繁切换的异常情况下，不同节点的未提交日志尾部可能出现分叉。观察下方第一张图：第 1 步发生分区（橙色波浪线将 S1 与 S2、S3 隔开），S2 与 S3 一侧在第 2 步选出任期 2 的新 leader S3。此后在第 3 步，Client A 发给旧主 S1 的请求 <code>xxx</code> 被 S1 本地追加为任期 1 的位置 3 条目（<code>1 xxx</code>）；与此同时在第 4、5 步，Client B 发给新主 S3 的请求 <code>shi</code> 与 <code>ret</code> 被写为任期 2 的条目，其中 <code>2 shi</code> 已复制到 S2，而 <code>2 ret</code>（橙色框）暂仅存于 S3。此时左侧日志显示三者共享位置 <code>1</code>、<code>2</code> 的 <code>add</code>、<code>cmp</code>，但从位置 <code>3</code> 起出现了后缀分叉。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141544756.png" alt="旧主在分区中继续本地追加，新主形成另一段日志后缀（课件第 51 页）"></p>
-<p>当分区恢复、新任期 leader 开始同步日志时，便依靠为每个 follower 维护的 <code>nextIndex</code> 来定位共同前缀并覆盖冲突后缀。如图二所示，任期 7 的 leader <code>S1 (leader t7)</code> 拥有位置 <code>1</code> 到 <code>10</code> 的日志，<code>nextIndex[S2]</code> 与 <code>nextIndex[S3]</code> 初始都指向自身末尾之后的位置 <code>11</code>（因此 <code>prevLogIndex</code> 从 <code>10</code> 开始试探）。由于 S2 和 S3 的前缀分别只与 S1 匹配到位置 <code>4</code> 和位置 <code>3</code>，前驱检查连续失败（橙色拒绝箭头），于是 S1 将对应 <code>nextIndex</code> 逐步向前推进（<code>10 → 9 → 8 → ...</code>），直到试探位置 <code>4</code> 时收到 S2 的绿色匹配确认、试探位置 <code>3</code> 时收到 S3 的绿色匹配确认；随后 S2 删除位置 <code>5–10</code>、S3 删除位置 <code>4–10</code> 上橙色边框标出的冲突后缀，并重新补齐 S1 的后续条目。</p>
+<p>当分区恢复、新任期 leader 开始同步日志时，便依靠为每个 follower 维护的 <code>nextIndex</code> 来定位共同前缀并覆盖冲突后缀。先看一步回退的简单情形——一次拒绝后退回公共前缀，再依次补齐 <code>mov</code> 与 <code>jmp</code>：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184755623.png" alt="一次拒绝后退回公共前缀，再依次补齐 mov 和 jmp"></p>
+<p>再看更一般的多步回退过程（如图二所示），任期 7 的 leader <code>S1 (leader t7)</code> 拥有位置 <code>1</code> 到 <code>10</code> 的日志，<code>nextIndex[S2]</code> 与 <code>nextIndex[S3]</code> 初始都指向自身末尾之后的位置 <code>11</code>（因此 <code>prevLogIndex</code> 从 <code>10</code> 开始试探）。由于 S2 和 S3 的前缀分别只与 S1 匹配到位置 <code>4</code> 和位置 <code>3</code>，前驱检查连续失败（橙色拒绝箭头），于是 S1 将对应 <code>nextIndex</code> 逐步向前推进（<code>10 → 9 → 8 → ...</code>），直到试探位置 <code>4</code> 时收到 S2 的绿色匹配确认、试探位置 <code>3</code> 时收到 S3 的绿色匹配确认；随后 S2 删除位置 <code>5–10</code>、S3 删除位置 <code>4–10</code> 上橙色边框标出的冲突后缀，并重新补齐 S1 的后续条目。</p>
 <p>在基础协议中，每次拒绝只将 <code>nextIndex</code> 回退一位；若 follower 在拒绝回复中一并返回冲突任期及其起始位置，leader 还可以一次跳过整段冲突任期，减少回退轮次。同时需注意实现细节：重试过程中对于已经匹配相同的条目不能重复追加，而不携带新条目的普通心跳也不能机械截断 follower 的日志尾部。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261029141545022.png" alt="leader 逐步回退 nextIndex，找到共同前缀后重新补齐后缀（课件第 55 页）"></p>
 <h3 id="完整消息">完整消息</h3>
-<p>把选主和复制两部分综合起来，Raft 的核心通信仅由两类 RPC 构成。<code>RequestVote</code> 携带 <code>term</code>、<code>candidateId</code>、<code>lastLogIndex</code> 与 <code>lastLogTerm</code>，接收方据此依次校验任期有效性、本任期是否尚未授票以及候选人日志是否足够新。<code>AppendEntries</code> 则携带 <code>term</code>、<code>leaderId</code>、<code>prevLogIndex</code>、<code>prevLogTerm</code>、<code>entries</code> 和 <code>leaderCommit</code>，接收方校验任期与前驱匹配后，清理冲突后缀并追加新条目，同时根据 <code>leaderCommit</code> 更新本地提交进度：follower 会将自己的 <code>commitIndex</code> 推进到 <code>leaderCommit</code> 与本次已匹配日志的最后索引位置这两者中的较小值，随后按序执行未应用条目。心跳消息本质上就是 <code>entries</code> 为空的 <code>AppendEntries</code>，同样必须执行任期和日志前驱检查。</p>
+<p>把选主和复制两部分综合起来，Raft 的核心通信仅由两类 RPC 构成。<code>RequestVote</code> 携带 <code>term</code>、<code>candidateId</code>、<code>lastLogIndex</code> 与 <code>lastLogTerm</code>，接收方一旦发现请求携带更高任期，必须先更新 <code>currentTerm</code>、退回 follower 并将 <code>votedFor</code> 重置为 <code>null</code>，然后再依次校验本任期是否尚未授票以及候选人日志是否足够新。<code>AppendEntries</code> 则携带 <code>term</code>、<code>leaderId</code>、<code>prevLogIndex</code>、<code>prevLogTerm</code>、<code>entries</code> 和 <code>leaderCommit</code>，接收方校验任期与前驱匹配后，仅在确实出现同索引不同任期的冲突时截断冲突后缀（保留已匹配项，且空心跳不得截断后缀），将新条目<strong>持久化落盘后再回复成功</strong>，同时将本地 <code>commitIndex</code> 推进到 <code>leaderCommit</code> 与本次已匹配日志最后索引的较小值。心跳消息本质上就是 <code>entries</code> 为空的 <code>AppendEntries</code>，同样必须执行任期和日志前驱检查。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184759893.png" alt="RequestVote 的参数、返回值和任期投票检查伪代码"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261114184744625.png" alt="AppendEntries 的字段、前缀检查与日志修复伪代码"></p>
 <table>
 <thead>
 <tr>
@@ -835,6 +909,33 @@ log[k].term=currentTerm.
 </tr>
 </tbody>
 </table>
+<p>最后附上一张 Paxos 与 Raft 核心安全条件的速查表，便于做题与复核边界：</p>
+<table>
+<thead>
+<tr>
+<th>要判断的事情</th>
+<th>所需条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Paxos 某个值已选定</td>
+<td>同一提案 <code>(n, v)</code> 已被多数 acceptor 实际持久接受</td>
+</tr>
+<tr>
+<td>Raft 某节点当选</td>
+<td>同任期内获得多数票（每节点每任期至多一票，且候选日志至少与投票者一样新）</td>
+</tr>
+<tr>
+<td>Raft leader 按副本数推进提交</td>
+<td>该条目属于 <code>currentTerm</code> 且已复制到包含自身在内的多数节点</td>
+</tr>
+<tr>
+<td>Raft 旧任期条目获得提交保护</td>
+<td>随其后的某条本任期条目一起复制到多数并推进 <code>commitIndex</code></td>
+</tr>
+</tbody>
+</table>
 
       </div>
 
@@ -919,6 +1020,6 @@ log[k].term=currentTerm.
     <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
   </div>
 
-  <script type="module" src="/js/app.js?v=389e2a89026c"></script>
+  <script type="module" src="/js/app.js?v=a95e58097e1f"></script>
 </body>
 </html>

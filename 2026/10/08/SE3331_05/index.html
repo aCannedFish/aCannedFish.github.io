@@ -35,10 +35,10 @@
     .katex-display > .katex { display: block !important; }
   </style>
 
-  <link rel="stylesheet" href="/css/tokens.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/base.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/layout.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/prose.css?v=389e2a89026c">
+  <link rel="stylesheet" href="/css/tokens.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/base.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/layout.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/prose.css?v=a95e58097e1f">
 <meta name="generator" content="Hexo 7.3.0"></head>
 <body>
   <div id="route-progress" aria-hidden="true"></div>
@@ -236,9 +236,9 @@
       
       <span>发布 <time datetime="2026-10-08T05:28:00.000Z">2026-10-08</time></span>
       
-        <span>更新 <time datetime="2026-12-27T15:57:03.603Z">2026-12-27</time></span>
+        <span>更新 <time datetime="2026-12-29T12:13:16.965Z">2026-12-29</time></span>
       
-      <span>约 62 分钟</span>
+      <span>约 64 分钟</span>
     </div>
   </header>
 
@@ -334,7 +334,34 @@
 <p>如上图所示，两台设备 <code>Replica 1</code>、<code>Replica 3</code> 与服务器 <code>Replica 2</code> 最初都保存着 <code>[你好]</code>。当服务器因故障宕机（图中 <code>Server down</code> 之后的虚线阶段）时，<code>Replica 1</code> 依然可以在本地执行 <code>Update(&quot;谢谢&quot;)</code> 并立刻看到 <code>[你好, 谢谢]</code>，<code>Replica 3</code> 也能正常执行本地 <code>Read()</code> 并读出 <code>[你好]</code>，每个副本都能持续为各自的用户提供服务。</p>
 <p>在具体实现上，应用界面常通过不同图标区分消息的“本地已保存”“已发出”和“对方已送达”等状态；而在存储层，客户端通常会把消息 ID、正文内容、当前发送状态以及待同步队列持久化写入 SQLite 或本地日志文件中，从而保证应用重启后仍能断点续传未发送成功的消息。</p>
 <h3 id="更新确认">更新确认</h3>
-<p>引入多副本后，一次写入操作究竟在什么时刻才算完成并向调用方返回成功，取决于系统规定的确认条件。主要有两种策略：等待全部副本确认，或只等待部分副本确认。</p>
+<p>引入多副本后，一次写入操作究竟在什么时刻才算完成并向调用方返回成功，取决于系统规定的确认条件。常见策略分为本地直接确认、等待部分副本确认和等待全部副本确认三档：</p>
+<table>
+<thead>
+<tr>
+<th>何时确认写入</th>
+<th>用户需要等多久</th>
+<th>此时其他设备看到了什么</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>本地追加完就确认</td>
+<td>无需等待网络</td>
+<td>消息暂时可能只有当前设备上有</td>
+</tr>
+<tr>
+<td>当前设备和服务器各保存一份就确认</td>
+<td>等待服务器回复</td>
+<td>其他设备可以稍后补收</td>
+</tr>
+<tr>
+<td>全部副本确认后才返回</td>
+<td>等待最慢的副本回复</td>
+<td>各副本都已收到，但任意一个离线就会挡住确认</td>
+</tr>
+</tbody>
+</table>
+<p>下面重点对照“等待全部副本确认”与“只等待部分副本确认”两种网络同步策略。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140039372.png" alt="写入等待全部副本确认，完成时间受最慢副本影响"></p>
 <p>第一种策略是等待全部副本返回 <code>Ack</code>（<code>Reply only after all ack</code>）。如上图所示，三个副本最初均为空列表 <code>[]</code>。<code>Replica 1</code> 收到 <code>Update(&quot;你好&quot;)</code> 并更新本地为 <code>[你好]</code> 后，进入一段阻塞等待期（图中橙色 <code>Waiting</code> 区间），同时把更新发往 <code>Replica 2</code> 和 <code>Replica 3</code>，直到两者都更新完毕并发回 <code>Ack</code> 才向上层回复成功。这种做法能保证收到成功回复时所有副本都已保存新数据，但它的完成时间受制于最慢的那个副本，只要有任何一个副本失联或故障，整个写入就会一直阻塞直至超时。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140040229.png" alt="部分副本确认后回复，未收到更新的副本稍后补齐"></p>
@@ -360,7 +387,7 @@
 <h3 id="合并更新">合并更新</h3>
 <p>当多个设备可以各自先写入本地、再在后台同步时，不同设备完全可能基于相同的旧状态并发产生新消息。同步阶段不仅要识别同一条消息因网络重传导致的重复（例如 ID 为 <code>R1:#8</code> 的消息即便重传三次也只能加入一次，而内容相同但 ID 为 <code>R1:#9</code> 的消息则是另一条独立记录），还必须处理来自不同设备的并发修改。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140040232.png" alt="两台设备分别加入“好的”和“收到”，同步时要合并两条更新"></p>
-<p>在上图中，三个副本最初都处于 <code>[你好, 谢谢]</code> 状态。在尚未同步（<code>not synced yet</code>）的窗口期内，<code>Replica 1</code> 在本地执行 <code>Update(&quot;好的&quot;)</code>，列表变为 <code>[你好, 谢谢, 好的]</code>；与此同时，<code>Replica 3</code> 也在本地执行 <code>Update(&quot;收到&quot;)</code>，列表变为 <code>[你好, 谢谢, 收到]</code>。由于两者都是基于 <code>[你好, 谢谢]</code> 的有效追加，谁也没有覆盖掉过期状态，此时两份列表出现了更新冲突（<code>≠</code>，<code>Update conflict</code>）。<code>10s later</code> 双方与 <code>Replica 2</code> 同步时，<code>Replica 2</code> 收到 <code>+好的</code> 和 <code>+收到</code> 两条增量，经由去重后追加（<code>filter-then-append</code>）合并得到 <code>[你好, 谢谢, 好的, 收到]</code>。</p>
+<p>在上图中，三个副本最初都处于 <code>[你好, 谢谢]</code> 状态。在尚未同步（<code>not synced yet</code>）的窗口期内，<code>Replica 1</code> 在本地执行 <code>Update(&quot;好的&quot;)</code>，列表变为 <code>[你好, 谢谢, 好的]</code>；与此同时，<code>Replica 3</code> 也在本地执行 <code>Update(&quot;收到&quot;)</code>，列表变为 <code>[你好, 谢谢, 收到]</code>。由于两者都是基于 <code>[你好, 谢谢]</code> 的有效追加，谁也没有覆盖掉过期状态，此时任选一份完整列表去覆盖另一份都会丢掉一条消息，两份列表出现了更新冲突（<code>≠</code>，<code>Update conflict</code>）。因此同步时不能整表覆盖，而是交换各自新增的增量操作：<code>10s later</code> 双方与 <code>Replica 2</code> 同步时，<code>Replica 2</code> 收到 <code>+好的</code> 和 <code>+收到</code> 两条增量，经由按消息 ID 去重后追加（<code>filter-then-append</code>）合并得到 <code>[你好, 谢谢, 好的, 收到]</code>。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140040233.png" alt="合并后统一顺序时，某个设备已经显示的消息可能移动"></p>
 <p>然而，合并后的统一顺序必然会冲击至少一方的既有视图。如上图所示，假如 <code>Replica 2</code> 合并时选定的共同顺序是 <code>收到 -&gt; 好的</code>，并将 <code>[..., 收到, 好的]</code> 同步给两端：对于原本就已经把“收到”排在后面的 <code>Replica 3</code> 而言，顺序保持一致（<code>same order</code>）；但对于此前已经在屏幕上显示出 <code>[你好, 谢谢, 好的]</code> 的 <code>Replica 1</code> 而言，合并后顺序发生了翻转（<code>order flipped</code>），原本显示在当前位置上的“好的”会向后移动一格。反之，若选定 <code>好的 -&gt; 收到</code>，调整的就会是 <code>Replica 3</code>。普通聊天场景中，客户端可以通过标记“发送中/待确认”并在同步后重排列表来接受这种变化；但在按先后名次发奖等业务中，未经确认的本地临时顺序不能直接当作最终结果，必须明确何时算确认名次、出现并发时如何裁决。</p>
 <blockquote>
@@ -445,7 +472,8 @@
 <p>两条更新的时间戳相同时，仅按时间排序会留下并列。双方可能继续保留各自的 X、Y 或 Y、X 次序。改用 <code>〈T,node ID,sequence〉</code> 后，先比较时间，再比节点编号和节点内序号。图中 R1 编号小于 R2，两边都会把 X 排在 Y 前。</p>
 </blockquote>
 <h3 id="时钟偏差">时钟偏差</h3>
-<p>仅靠物理时间戳加节点编号之所以仍然可能出错，根源在于分布式系统中没有绝对同步的全局物理时钟。每台机器只能依靠本地的石英晶振等计时源估算时间，而晶振的振荡频率、环境温度变化以及校准误差都会导致不同机器的时钟走得快慢不一。即便操作系统使用换算参数修正计数，并配合 NTP（Network Time Protocol，网络时间协议）定期向时间服务器对齐，机器之间仍然不可避免地存在残余的时钟偏差。</p>
+<p>仅靠物理时间戳加节点编号之所以仍然可能出错，根源在于分布式系统中没有绝对同步的全局物理时钟。每台机器通过计算本地石英晶振的振荡周期来计时，经过的时间约为周期数除以频率（<span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi mathvariant="normal">Δ</mi><mi>t</mi><mo>≈</mo><mtext>周期数</mtext><mi mathvariant="normal">/</mi><mtext>频率</mtext></mrow><annotation encoding="application/x-tex">\Delta t \approx \text{周期数} / \text{频率}</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord">Δ</span><span class="mord mathnormal">t</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">≈</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord text"><span class="mord cjk_fallback">周期数</span></span><span class="mord">/</span><span class="mord text"><span class="mord cjk_fallback">频率</span></span></span></span></span>）；但各台设备独立计数，晶振的实际频率还会受制造公差、环境温度变化以及校准误差影响，导致不同机器的时钟走得快慢不一。即便操作系统使用换算参数修正计数，并配合 NTP（Network Time Protocol，网络时间协议）定期向时间服务器对齐，机器之间仍然不可避免地存在残余的时钟偏差。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110162930572.png" alt="用于计时的石英晶振及其在电路板上的位置"></p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140041026.png" alt="引用在文件之后创建，本机时间却让引用排在文件前面"></p>
 <p>上图演示了时钟偏差如何导致因果倒置：<code>Replica 1</code> 的时钟走得较快，它创建 <code>Update(file_a)</code> 时打上了 <code>〈1755419200.123, R1〉</code>；而在同一物理时刻，<code>Replica 2</code> 的本地时钟 <code>T_2</code> 只有 <code>1755419199.80</code>。当 <code>Sync()</code> 把 <code>file_a</code> 同步到 <code>Replica 2</code>（状态变成 <code>[file_a]</code>）之后，<code>Replica 2</code> 的时钟推进到了 <code>T_2 = 1755419199.95</code>，此时用户基于刚刚看到的 <code>file_a</code> 发出引用 <code>Update(ref file_a)</code>，系统给这条引用打上的标签却是 <code>〈1755419199.987, R2〉</code>。虽然 <code>Replica 2</code> 本地先乐观地展示为 <code>[file_a, ref]</code>，但在下一轮 <code>Sync()</code> 时，两端按 <code>〈T, node ID〉</code> 排序并重放日志，由于 <code>1755419199.987</code> 小于 <code>1755419200.123</code>，两个副本会“一致地”回滚并重排出 <code>[ref, file_a]</code>。此时所有副本的状态虽然完全一致，却一致地让引用排在了文件前面（<code>Consistent — but the ref precedes the file</code>）。节点编号只能打破时间戳相同的并列，无法修正物理时钟偏差带来的依赖倒置。</p>
 <blockquote>
@@ -486,13 +514,13 @@
 </tr>
 </tbody>
 </table>
-<p>在这套规则下，同一节点后续事件的逻辑编号一定严格大于前一个事件，而任何消息接收者的逻辑时钟也一定会推高到严格大于发送消息所携带的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>T</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">T&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span>。沿着因果路径一路传递下去，就必然满足 Lamport 时钟的核心性质：即 X→Y 时必有 L(X)&lt;L(Y)。</p>
+<p>在这套规则下，同一节点后续事件的逻辑编号一定严格大于前一个事件，而任何消息接收者的逻辑时钟也一定会推高到严格大于发送消息所携带的 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>T</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup></mrow><annotation encoding="application/x-tex">T&#x27;</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7519em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span></span></span></span>（注意两种等价写法：如果本地计数已经为本次接收先加过一，接下来只需把它与 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msup><mi>T</mi><mo mathvariant="normal" lspace="0em" rspace="0em">′</mo></msup><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">T&#x27;+1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.8352em;vertical-align:-0.0833em;"></span><span class="mord"><span class="mord mathnormal" style="margin-right:0.13889em;">T</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.7519em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">′</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span> 取最大值，即 <code>max(T, T'+1)</code>，结果与直接计算 <code>max(T, T') + 1</code> 一致）。沿着因果路径一路传递下去，就必然满足 Lamport 时钟的核心性质：即 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>X</mi><mo>→</mo><mi>Y</mi></mrow><annotation encoding="application/x-tex">X\to Y</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span></span></span></span> 时必有 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>L</mi><mo stretchy="false">(</mo><mi>X</mi><mo stretchy="false">)</mo><mo>&lt;</mo><mi>L</mi><mo stretchy="false">(</mo><mi>Y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">L(X)&lt;L(Y)</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">L</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">L</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mclose">)</span></span></span></span>。同时也要分清职责：这些数字只表示事件逻辑顺序，实际经过的物理秒数仍要用物理时钟计量。</p>
 <p><span class="katex-display"><span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><semantics><mrow><mi>X</mi><mo>→</mo><mi>Y</mi><mspace width="1em"/><mo>⟹</mo><mspace width="1em"/><mi>L</mi><mo stretchy="false">(</mo><mi>X</mi><mo stretchy="false">)</mo><mo>&lt;</mo><mi>L</mi><mo stretchy="false">(</mo><mi>Y</mi><mo stretchy="false">)</mo></mrow><annotation encoding="application/x-tex">X\to Y\quad\Longrightarrow\quad L(X)&lt;L(Y)
 </annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6833em;"></span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">→</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7073em;vertical-align:-0.024em;"></span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">⟹</span><span class="mspace" style="margin-right:1em;"></span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">L</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.07847em;">X</span><span class="mclose">)</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">&lt;</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord mathnormal">L</span><span class="mopen">(</span><span class="mord mathnormal" style="margin-right:0.22222em;">Y</span><span class="mclose">)</span></span></span></span></span></p>
 <p>例如，若一个节点当前的本地时钟为 <code>T = 20</code>，收到时间戳为 <code>10</code> 的消息后，更新为 <code>max(20, 10) + 1 = 21</code>；若收到时间戳为 <code>30</code> 的消息，则直接跃升为 <code>max(20, 30) + 1 = 31</code>。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140041843.png" alt="R2 收到时间戳 10 后推进到 11，随后引用取得 12"></p>
-<p>回到刚才出现时钟偏差的例子，上图展示了改用 Lamport 时钟后的结果：<code>Replica 1</code> 当前时钟为 <code>T_1 = 10</code>，创建 <code>Update(file_a)</code> 时附带标签 <code>〈10, R1〉</code>。此时 <code>Replica 2</code> 的时钟只有 <code>T_2 = 9</code>，当它收到 <code>file_a 〈10, R1〉</code> 时，根据接收规则将本地时钟推进到 <code>T_2 = 11</code>（图中标注为 <code>max(9, 10+1) = 11</code>，确保严格大于 <code>10</code>），而 <code>file_a</code> 记录本身仍保留原标签 <code>〈10, R1〉</code>。随后 <code>Replica 2</code> 创建 <code>Update(ref file_a)</code> 时，本地时钟再加一变成 <code>T_2 = 11 + 1 = 12</code>，因此引用消息携带的标签是 <code>〈12, R2〉</code>。当这条引用同步回 <code>Replica 1</code> 后，两边再按 <code>〈逻辑时间戳, node ID〉</code> 排序，<code>10 &lt; 12</code> 保证了 <code>file_a</code> 必然排在 <code>ref</code> 之前，因果顺序在两边都得到了保留（<code>File before ref on both sides: causality preserved</code>）。</p>
-<p>需要留意的是，逻辑时间戳只能规定日志排列的顺序，并不能替代尚未到达的实体内容。如果带有时间戳 <code>12</code> 的引用比时间戳 <code>10</code> 的文件先到达某台设备，即便设备知道 <code>10 &lt; 12</code>，依然缺少文件本身，必须按目标消息 ID 暂存引用、等待或主动请求文件。更进一步地，如果系统不仅要在事后重排日志，还希望在消息流到达时持续向前“交付（deliver）”一个永不反悔的全序，接收方就必须有办法判断“网络上是否还有时间戳更早的消息正在路上”，这需要配合额外的确认与同步机制才能实现。</p>
+<p>回到刚才出现时钟偏差的例子，上图展示了改用 Lamport 时钟后的结果：<code>Replica 1</code> 当前时钟为 <code>T_1 = 10</code>，创建 <code>Update(file_a)</code> 时附带标签 <code>〈10, R1〉</code>。此时 <code>Replica 2</code> 的时钟只有 <code>T_2 = 9</code>——若不使用逻辑时钟，R2 按本机计数直接发出 <code>&lt;ref, 9&gt;</code>，同步后另一台设备就会把引用排到文件前；改用逻辑时钟后，当它收到 <code>file_a 〈10, R1〉</code> 时，根据接收规则将本地时钟推进到 <code>T_2 = 11</code>（图中标注为 <code>max(9, 10+1) = 11</code>，确保严格大于 <code>10</code>），而 <code>file_a</code> 记录本身仍保留原标签 <code>〈10, R1〉</code>。随后 <code>Replica 2</code> 创建 <code>Update(ref file_a)</code> 时，本地时钟再加一变成 <code>T_2 = 11 + 1 = 12</code>，因此引用消息携带的标签是 <code>〈12, R2〉</code>。当这条引用同步回 <code>Replica 1</code> 后，两边再按 <code>〈逻辑时间戳, node ID〉</code> 排序，<code>10 &lt; 12</code> 保证了 <code>file_a</code> 必然排在 <code>ref</code> 之前，因果顺序在两边都得到了保留（<code>File before ref on both sides: causality preserved</code>）。</p>
+<p>需要留意的是，<strong>只在最后按 Lamport 时间排好列表，并不等价于满足因果一致性</strong>。因果一致性要求读者看见后续更新时，也已经能看到它所依赖的前置更新；逻辑时间戳只能规定日志排列的顺序，并不能替代尚未到达的实体内容。如果带有时间戳 <code>12</code> 的引用比时间戳 <code>10</code> 的文件先到达某台设备，接收端必须按目标消息 ID 暂缓展示引用、等待或主动请求文件——否则同步期间打开聊天窗口的人仍会碰到缺失的引用。更进一步地，如果系统不仅要在事后重排日志，还希望在消息流到达时持续向前“交付（deliver）”一个永不反悔的全序，接收方就必须有办法判断“网络上是否还有时间戳更早的消息正在路上”，这需要配合额外的确认与同步机制才能实现。</p>
 <blockquote>
 <p>引用消息带有时间戳 12，依赖的文件带有时间戳 10，但引用先到达。仅知道 10 比 12 小，能否立即显示完整引用？还缺什么？</p>
 <p>时间戳帮助规定顺序，文件内容仍需要实际到达。接收方可以按目标消息 ID 检查依赖，缺少文件时暂存引用或显示待获取状态，再请求或等待文件。</p>
@@ -513,7 +541,7 @@
 <ol>
 <li>错。逻辑计数大小不足以证明实际发生时间。节点 2 可以先发生编号 7 的事件，节点 1 后来才发生编号 3 的事件。</li>
 <li>错。两个节点也可以独立执行各自事件，分别取得 3 和 7，时间戳本身没有提供通信记录。</li>
-<li>对。题目补充了事件 1 的消息在事件 2 前已到达，发送、接收、后续事件形成因果路径，所以事件 1 实际更早。</li>
+<li>对。题目补充了事件 1 的消息在事件 2 <strong>之前</strong>已到达，发送、接收、后续事件形成因果路径，所以事件 1 实际更早（若同步消息是在事件 2 发生之后才到达的，两者依然并发，无法判断物理先后）。</li>
 </ol>
 </blockquote>
 <p>图中三个场景分别对应这三道题：场景 ① 仅给出了 <code>#1 TS = 3</code> 与 <code>#2 TS = 7</code>，两者之间的物理时间间隔（双向箭头 <code>?</code>）其实无法确定；场景 ② 表明仅凭两个数字无法断定节点间存在虚线所示的消息传递（<code>?</code>）；场景 ③ 补上了 <code>#1</code> 指向 <code>#2</code> 的绿色实线同步消息，才形成真正的因果路径，从而确定 <code>#1</code> 在实际时间上必然更早（尽管两者相隔的真实时长 <code>?</code> 仍未知）。</p>
@@ -651,14 +679,14 @@
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140042728.png" alt="primary 按 1、2 写入，backup 若按消息到达顺序写就得到 2、1"></p>
 <p>如上图所示，主节点 <code>P0</code> 先收到 <code>Write(x,1)</code> 再收到 <code>Write(x,2)</code>，因此在 <code>P0</code> 上执行的顺序是 <code>1 then 2</code>，最终 <code>x</code> 的值为 <code>2</code>。但在向 <code>P1</code> 转发的过程中，<code>forward Write(x,2)</code> 抄了近路先于 <code>forward Write(x,1)</code> 抵达 <code>P1</code>。如果 <code>P1</code> 盲目按到达顺序执行，就会先写 <code>2</code> 再写 <code>1</code>（<code>P1: 2 then 1</code>），导致 <code>P1</code> 上 <code>x</code> 的最终值停留在 <code>1</code>，两个副本状态就此分裂。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140042729.png" alt="序号 2 先到时暂存，序号 1 完成后再依次应用"></p>
-<p>解决乱序的标准做法是由主副本利用一个单调递增的计数器，按接收次序为每条更新分配连续的写入序号 <code>seq</code>，同时在消息中附带实际要写入的 <code>value</code>（恰巧在上图的例子中，两次写入把值 <code>1</code> 和 <code>2</code> 分别写到了 <code>seq=1</code> 和 <code>seq=2</code> 上）。如图中所示，<code>P0</code> 发出 <code>forward &lt;seq=1&gt;</code> 和 <code>forward &lt;seq=2&gt;</code> 后，即使 <code>&lt;seq=2&gt;</code> 先到达 <code>P1</code>，<code>P1</code> 也会对比本地记录的期望序号 <code>next_seq</code>：发现当前期望的是 <code>1</code> 而来的是 <code>2</code>，于是把 <code>seq=2</code> 暂存到缓冲队列中等待（绿色虚线 <code>2 arrives first, waits</code>），直到 <code>seq=1</code> 到达并执行完毕后，再紧接着应用 <code>seq=2</code>，使 <code>P1</code> 同样按 <code>1 -&gt; 2</code> 的顺序收敛。在此基础上，若遇到序号长期空缺则向主节点请求补传，若因重传收到重复序号则依据已处理记录直接忽略，从而避免重复执行。</p>
+<p>解决乱序的标准做法与前面 GFS 的 primary 定序类似：由主副本利用一个单调递增的计数器，按接收次序为每条更新分配连续的写入序号 <code>seq</code>，备份节点 <code>P1</code> 只能按号执行，同时在消息中附带实际要写入的 <code>value</code>（恰巧在上图的例子中，两次写入把值 <code>1</code> 和 <code>2</code> 分别写到了 <code>seq=1</code> 和 <code>seq=2</code> 上）。如图中所示，<code>P0</code> 发出 <code>forward &lt;seq=1&gt;</code> 和 <code>forward &lt;seq=2&gt;</code> 后，即使 <code>&lt;seq=2&gt;</code> 先到达 <code>P1</code>，<code>P1</code> 也会对比本地记录的期望序号 <code>next_seq</code>：发现当前期望的是 <code>1</code> 而来的是 <code>2</code>，于是把 <code>seq=2</code> 暂存到缓冲队列中等待（绿色虚线 <code>2 arrives first, waits</code>），直到 <code>seq=1</code> 到达并执行完毕后，再紧接着应用 <code>seq=2</code>，使 <code>P1</code> 同样按 <code>1 -&gt; 2</code> 的顺序收敛。在此基础上，若遇到序号长期空缺则向主节点请求补传，若因重传收到重复序号则依据已处理记录直接忽略，从而避免重复执行。</p>
 <blockquote>
 <p>primary 安排先写 1、再写 2，backup 却先收到写 2。仅按到达顺序执行会得到什么结果？附上 seq=1、seq=2 后，backup 应怎样等待与应用？</p>
 <p>按到达顺序写入时，primary 最后为 2，backup 可能为 1。带上序号后，backup 先暂存 seq=2，等 seq=1 完成后再执行 2。缺失消息通过补传取得，重复消息根据处理记录识别。</p>
 </blockquote>
 <h3 id="复制成本">复制成本</h3>
 <p>primary-backup 机制用清晰的中心化定序换取了线性一致性，但也带来了额外的延迟与可用性成本。相比本地写入，每次更新都多出了向主节点转发以及等待备份确认的网络耗时；若协议要求全部备份都确认，那么最慢的那个备份将直接决定写入延迟，而任意一个备份失联就会阻塞写入——如果后续的读取操作必须排在这个未完成的写入之后，读取也会被连带阻塞。</p>
-<p>同样，主节点自身一旦失效，系统的统一读写入口就会暂停，直到选出合法的新主并恢复出完整的已确认历史后才能恢复服务。如果希望在部分节点失效时系统依然能继续处理请求，就必须放弃“全员确认”的策略，转而调整参与确认的副本集合或配置规则（例如多数派法定人数），并由协议保证这一调整不会破坏数据的安全性。系统的消息总数量和每次操作的等待时长，归根结底都由这些协议条件共同决定。</p>
+<p>同样，主节点自身一旦失效，系统的统一读写入口就会暂停，直到选出合法的新主并恢复出完整的已确认历史后才能恢复服务。归根结底，<strong>复制解决了数据有多份的问题，而故障时由谁继续决定顺序，还需要单独的选主与共识协议</strong>。如果希望在部分节点失效时系统依然能继续处理请求，就必须放弃“全员确认”的策略，转而调整参与确认的副本集合或配置规则（例如多数派法定人数），并由协议保证这一调整不会破坏数据的安全性。系统的消息总数量和每次操作的等待时长，归根结底都由这些协议条件共同决定。</p>
 <blockquote>
 <p>要求 primary 排序、全部 backup 确认时，多出哪些等待？primary 失效或某个 backup 失联，分别会影响哪些操作？</p>
 <p>写入多出转发与等待备份确认的时间，要求全部确认时由最慢备份影响完成时间。primary 失效会使统一读写入口暂停，需要确定新主并恢复已确认记录。backup 失联会阻塞要求全确认的写入。若读也排在这个未完成写入之后，它会被连带等待。</p>
@@ -719,7 +747,7 @@
 <p>回到系统设计的起点，在最终一致性与线性一致性（及各自对应的同步架构）之间并没有绝对的优劣之分，只有针对不同业务目标的工程取舍。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261008140043551.png" alt="两类设计在扩展、性能、容错、一致性和编程难度上的特点"></p>
 <p>上面的雷达图从五个维度对比了 <code>Eventual</code>（蓝色）与 <code>Linearizable</code>（橙色）两类设计。在可扩展性（Scalability）、性能（Performance）与容错能力（Fault tolerance）上，最终一致性得分更高：读写操作可在本地直接完成、开销更轻量，系统也更容易扩展，并且只要还有任意一个副本存活，客户端就能继续工作。而在一致性（Consistency）与编程难度（Ease of programming）维度上，线性一致性得分更高：开发者面对的是单一逻辑对象的顺序语义，无需在业务代码里编写复杂的冲突合并函数，也不用处理名次翻转、引用缺失等各类异常现象。</p>
-<p>因此，分析一个具体应用究竟该选哪种模型时，应当遵循自顶向下的推导路径：先明确系统的状态与操作定义，再列出业务容忍哪些依赖、临时状态与异常结果，最后反推底层协议能否提供所需的保证。例如，普通聊天应用可以接受临时性的消息顺序微调，选择最终一致性配合本地发送状态标记和后台增量同步即可获得流畅体验，只需针对引用消息额外保留“等待目标可见后再渲染”的依赖规则；而按名次发奖的接龙则不允许已公布的名次在事后随意变动，必须采用强一致协议在服务端确认名次后再回复，或者依靠向量时钟等机制显式检测并发并按业务规则仲裁。</p>
+<p>因此，分析一个具体应用究竟该选哪种模型时，应当遵循自顶向下的推导路径：先明确系统的状态与操作定义，再列出业务容忍哪些依赖、临时状态与异常结果，最后反推底层协议能否提供所需的保证。例如，普通聊天应用可以接受临时性的消息顺序微调，选择最终一致性配合本地发送状态标记和后台增量同步即可获得流畅体验，只需针对引用消息额外保留“等待目标可见后再渲染”的依赖规则；而按名次发奖的接龙则不允许已公布的名次在事后随意变动，必须采用强一致协议在服务端确认名次后再回复，或者依靠向量时钟等机制显式检测并发并按业务规则仲裁——但也需注意，即便采用线性一致性，如果业务坚持比较两人按下按钮的真实物理时刻，线性一致性本身也不能替它裁决时间区间重叠的两次报名。</p>
 <blockquote>
 <p>最终一致性适合每一种应用吗？普通聊天与按名次发奖的接龙，需要怎样规定临时结果、冲突和最终确认？</p>
 <p>最终一致性适合可以接受临时缺少消息、之后同步合并的用法。聊天可以先显示本地记录并标记发送状态，引用还需等待目标消息可见。按名次发奖的接龙应先确认名次，或检测并处理并发报名，再按奖项规则结算。直接把未确认的本地位置作为最终结果，会使名次在同步后变化。</p>
@@ -808,6 +836,6 @@
     <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
   </div>
 
-  <script type="module" src="/js/app.js?v=389e2a89026c"></script>
+  <script type="module" src="/js/app.js?v=a95e58097e1f"></script>
 </body>
 </html>

@@ -25,6 +25,8 @@ let quickSearchPanelAnim = null
 let quickSearchWrapAnim = null
 let quickSearchSyncForPage = null
 let quickSearchRenderedPath = ''
+let renderedPath = ''
+let renderedSearch = window.location.search
 
 function getTheme() {
   return document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'
@@ -1771,7 +1773,12 @@ function initSearchPage() {
     backBtn.addEventListener('click', () => {
       let sameOriginReferrer = false
       try {
-        sameOriginReferrer = Boolean(document.referrer) && new URL(document.referrer).origin === window.location.origin
+        if (document.referrer) {
+          const refUrl = new URL(document.referrer)
+          sameOriginReferrer =
+            refUrl.origin === window.location.origin &&
+            canonicalPathname(refUrl.pathname) !== canonicalPathname(window.location.pathname)
+        }
       } catch (_) {}
       if (history.state?.canGoBack || (sameOriginReferrer && window.history.length > 1)) {
         window.history.back()
@@ -1788,6 +1795,7 @@ function initSearchPage() {
       else url.searchParams.delete('q')
       if (filter && filter !== 'all') url.searchParams.set('type', filter)
       else url.searchParams.delete('type')
+      renderedSearch = url.search
       history.replaceState(history.state, '', url.pathname + url.search)
     } catch (_) {}
   }
@@ -1995,8 +2003,11 @@ async function navigateTo(targetUrl, options = {}) {
   closeLightbox()
   clearActiveSearchHighlights()
 
+  const targetPath = canonicalPathname(url.pathname)
+  const currentRenderedPath = renderedPath || canonicalPathname(window.location.pathname)
+
   // Same-document navigation (hash jump or back from hash to top/saved scroll)
-  if (canonicalPathname(url.pathname) === canonicalPathname(window.location.pathname) && url.search === window.location.search) {
+  if (targetPath === currentRenderedPath && url.search === renderedSearch) {
     if (url.hash) {
       const hashId = decodeURIComponent(url.hash.slice(1))
       const target = document.getElementById(hashId)
@@ -2043,6 +2054,8 @@ async function navigateTo(targetUrl, options = {}) {
       }
       document.title = doc.title || document.title
       currentMain.replaceWith(incomingMain)
+      renderedPath = targetPath
+      renderedSearch = url.search
       initPage()
 
       const didHighlightJump = Boolean(searchQuery) && applyCrossPageSearchHighlight(url.hash, searchQuery)
@@ -2139,6 +2152,8 @@ window.addEventListener('site:themechange', event => {
   renderMermaidBoxes(document)
 })
 
+renderedPath = canonicalPathname(window.location.pathname)
+renderedSearch = window.location.search
 initHeaderControls()
 initQuickSearch()
 initLightboxControls()

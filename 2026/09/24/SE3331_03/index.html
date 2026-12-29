@@ -35,10 +35,10 @@
     .katex-display > .katex { display: block !important; }
   </style>
 
-  <link rel="stylesheet" href="/css/tokens.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/base.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/layout.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/prose.css?v=389e2a89026c">
+  <link rel="stylesheet" href="/css/tokens.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/base.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/layout.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/prose.css?v=a95e58097e1f">
 <meta name="generator" content="Hexo 7.3.0"></head>
 <body>
   <div id="route-progress" aria-hidden="true"></div>
@@ -236,9 +236,9 @@
       
       <span>发布 <time datetime="2026-09-24T08:12:00.000Z">2026-09-24</time></span>
       
-        <span>更新 <time datetime="2026-12-27T15:57:03.603Z">2026-12-27</time></span>
+        <span>更新 <time datetime="2026-12-29T07:37:32.742Z">2026-12-29</time></span>
       
-      <span>约 49 分钟</span>
+      <span>约 51 分钟</span>
     </div>
   </header>
 
@@ -266,14 +266,21 @@
         <h2 id="跨机调用">跨机调用</h2>
 <h3 id="远程调用">远程调用</h3>
 <p>在单机程序中调用 <code>Add(2, 3)</code> 时，调用方把两个参数压入栈或寄存器交给函数，函数执行完直接返回 <code>5</code>。如果把函数放到另一台机器上，参数和返回值就必须穿过网络到达远端并传回本地。其中发起调用的一方称为客户端（Client），提供并执行函数的一方称为服务端（Server）。</p>
-<p>RPC（Remote Procedure Call，远程过程调用）的目标，是让应用程序仍然像调用本地函数一样调用远端服务，而把网络通信的公共细节交给 RPC 运行库处理。例如，应用只需调用文件服务器的 <code>Read</code>、<code>Write</code>，而不必在每处业务代码里手工拼装 Socket 报文。</p>
-<p>如果直接使用 Socket，开发者每写一个远端接口，都要重复解决四件事：约定消息格式、把参数编码成字节流、在字节流中划分消息边界，以及在收到回复后匹配回当初发起调用的线程。RPC 框架把这些公共机制集中封装起来。1976 年的 RFC 707 最早系统探讨了跨网过程调用的协议思路，1984 年 Birrell 与 Nelson 的论文奠定了经典 RPC 的实现框架；随后的 Sun RPC（支撑 NFS 网络文件系统）、现代的 gRPC、Apache Thrift 以及面向对象的 Java RMI，都是这一思路的延续。</p>
+<p>RPC（Remote Procedure Call，远程过程调用）的目标，是让应用程序仍然像调用本地函数一样调用远端服务，而把网络通信的公共细节交给 RPC 运行库处理。例如生成网页时，应用服务器需要读取存放在另一台文件服务器上的图片：本地 <code>READ</code> 可以沿 inode 直接找磁盘块，跨机器时应用服务器只需把“读哪张图片”发过去，文件服务器在本机执行 <code>READ</code> 后把图片传回，调用者不需要知道目标文件系统的底层实现细节就能用同一封装接口访问文件。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131719898.png" alt="应用服务器向文件服务器发出读取请求并等待结果"></p>
+<p>如果直接使用 Socket，开发者每写一个远端接口，都要重复调用 <code>read()</code>、<code>write()</code> 或 <code>sendmsg()</code> 并手工解决四件事：约定消息格式、把参数编码成字节流、在字节流中划分消息边界，以及在收到回复后匹配回当初发起调用的线程。RPC 框架把这些公共机制集中封装起来。1976 年的 RFC 707 最早系统探讨了跨网过程调用的协议思路，1984 年 Birrell 与 Nelson 的论文奠定了经典 RPC 的实现框架；随后的 Sun RPC（支撑 NFS 网络文件系统）、现代的 gRPC、Apache Thrift 以及面向对象的 Java RMI，都是这一思路的延续。</p>
 <p>尽管 RPC 在形式上模仿本地函数调用，但网络带来了本地调用不会遇到的局部故障与超时问题。在本地，函数要么执行成功返回，要么进程整体崩溃；而在网络上，超时后调用方无法确定请求是否已到达或是否已执行。此时如果直接重试，<code>Read</code> 最多读到更新后的数据，但 <code>Append</code> 重试就可能向文件追加第二份重复内容。因此，RPC 接口不能只定义正常返回值，还必须明确失败与重试时的语义边界。</p>
 <h3 id="模块接口">模块接口</h3>
 <p>以文件服务为例，服务端可以先按普通模块接口实现本地的读写函数，再让服务端存根（stub）接收网络传来的参数、调用这些本地函数并把结果编码发回。存根是业务代码与网络传输层之间的适配层，负责屏蔽序列化格式和报文收发细节。</p>
 <p>文件接口清晰规定了每个操作的输入、输出和错误码，RPC 层只负责把调用原封不动地搬运过去。这样一来，二十台机器就可以通过网络工作区共同读取同一台文件服务器上的编译产物。在工程部署时，服务端与客户端的机器架构（如字节序）和运行环境需要由协议或编译目标对齐，接口变更也要协调好新旧版本的发布顺序；相应地，测试既要验证本地文件操作逻辑本身的正确性，也要验证参数和结果穿过 RPC 编解码与网络传输后是否依然一致。</p>
 <h3 id="时钟服务">时钟服务</h3>
-<p>假设只有服务器拥有准确时钟和 <code>GET_TIME(units)</code> 的实现，客户端需要获取当前秒数并据此校准本地时钟。从应用视角看，客户端业务代码只需执行 <code>SYNC_CLOCK()</code>：先调用 <code>t = GET_TIME(SECONDS)</code>，拿到返回值 <code>t</code> 后再调用本地的 <code>SET_CLOCK(t)</code>；服务端真正的 <code>GET_TIME</code> 函数只负责读取硬件或系统时钟 <code>CLOCK</code>，按约定的 <code>SECONDS</code> 或分钟等单位换算后返回。</p>
+<p>假设只有服务器拥有准确时钟和 <code>GET_TIME(units)</code> 的实现，客户端需要获取当前秒数并据此校准本地时钟。从应用视角看，客户端业务代码只需执行 <code>SYNC_CLOCK()</code>：先调用 <code>t = GET_TIME(SECONDS)</code>，拿到返回值 <code>t</code> 后再调用本地的 <code>SET_CLOCK(t)</code>；服务端真正的 <code>GET_TIME</code> 函数只负责读取硬件或系统时钟 <code>CLOCK</code>，按约定的 <code>SECONDS</code> 或分钟等单位换算后返回。如果两个函数在同一进程内，直接传参返回即可；移到两台机器后，跨网络传送的是时间单位和算出的时间，设置时钟仍由客户端完成。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131714982.png" alt="校时程序、GET_TIME 的实现及跨机器调用的方向"></p>
+<p>如果不用 RPC 而直接手写 Socket，客户端需要连到 <code>TimeServiceAddr</code>，发送操作名 <code>&quot;Get time&quot;</code> 和经过外部格式编码（<code>CONVERT2EXTERNAL</code>，用于屏蔽不同机器大小端等表示差异）的 <code>SECONDS</code>，等到回复再还原时间；服务端则需要监听端口、接受连接、逐条解析请求，仅当操作名为 <code>&quot;Get time&quot;</code> 且单位合法时返回 <code>&quot;OK&quot;</code> 与时间，否则返回 <code>&quot;Bad request&quot;</code>。对照下图可以看到，真正与校时业务相关的只有读取、换算和设置时钟，其余黄色标出的通信与编解码样板代码都可以抽离复用：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131721688.png" alt="客户端与服务端手写 socket 的原始伪代码，黄色标出可由 stub 承担的部分"></p>
+<p>把这些黄色通信代码封装成两端的 <strong>stub（存根）</strong> 后，客户端存根对外暴露与单机同名的 <code>GET_TIME(units)</code>，内部打包参数、发送请求并解码回复，使 <code>SYNC_CLOCK</code> 保持与单机完全一致的写法；服务端存根 <code>TIME_SERVICE</code> 则负责解包、校验、分派给本机 <code>GET_TIME(arg)</code> 并发回回复，让网络处理与时钟业务逻辑彻底解耦：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131714626.png" alt="客户端的 SYNC_CLOCK 和 GET_TIME stub"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131721330.png" alt="服务端 TIME_SERVICE 解码、分派和回复的原始伪代码"></p>
 <p>下图展示了这次调用穿过网络与存根的完整时间线。最上方 <code>Client</code> 调用 <code>GET_TIME()</code>，请求随蓝色箭头进入红色虚线框标注的 <code>Invisible to users</code>（对用户透明）区域：先由 <code>Client stub</code> 将单位参数打包成 <code>REQUEST</code> 消息穿过 <code>network</code> 发往服务端，再由 <code>Service stub</code> 解码并找到服务端的 <code>GET_TIME()</code> 过程。随后最下方的 <code>Service</code> 在绿色矩形框所示的时间段内实际读取时钟并换算，然后沿绿色箭头依次通过 <code>return time</code>、网络上的 <code>RESPONSE</code> 和 <code>Client stub</code> 的解码，最终把 <code>10:42:18 PM EST</code> 交还给 <code>Client</code>。</p>
 <p>沿着图底部的 <code>Time</code> 轴向右追踪时，要注意区分三个关键时刻：请求正在穿过网络、服务端函数正在绿色框内执行，以及结果正沿回复路径返回。在后文分析故障恢复时，故障发生在这三个不同阶段会导致不同的系统状态。</p>
 <blockquote>
@@ -312,7 +319,8 @@
 <p>NTP 会持续进行多轮采样，并优先筛选 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>δ</mi></mrow><annotation encoding="application/x-tex">\delta</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6944em;"></span><span class="mord mathnormal" style="margin-right:0.03785em;">δ</span></span></span></span> 较小（网络排队最少、路径最接近对称）的样本来校准时钟。</p>
 <h2 id="识别请求">识别请求</h2>
 <h3 id="请求和回复">请求和回复</h3>
-<p>一条 RPC 请求报文必须让服务器和客户端各自解决三个问题：这是哪一次调用、要执行哪一个过程、输入参数是什么。因此，请求中通常包含调用标识 <code>xid</code>（用于将请求与回复配对）、消息方向标记（<code>CALL</code> 或 <code>REPLY</code>）、RPC 协议版本号、程序号与程序版本号、过程号、认证凭证与校验信息，以及编码后的业务参数。</p>
+<p>一条 RPC 请求报文必须让服务器和客户端各自解决三个问题：这是哪一次调用、要执行哪一个过程、输入参数是什么。上面例子中的 <code>&quot;Get time&quot;</code> 就是一个最简操作标识；在通用 RPC 框架中，请求通常包含调用标识 <code>xid</code>（用于将请求与回复配对）、消息方向标记（<code>CALL</code> 或 <code>REPLY</code>）、RPC 协议版本号、程序号与程序版本号、过程号、认证凭证与校验信息，以及编码后的业务参数。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131717849.png" alt="两个 stub 如何通过 socket 交换请求和回复"></p>
 <p>服务端回复时，会在报文头中带回完全相同的 <code>xid</code>，并附带两层状态信息：首先报告 RPC 框架层面是否接受该请求（如 RPC 协议版本错误、认证失败、找不到对应程序或过程、参数反序列化失败都属于框架错误）；若请求被正常派发且函数已执行，再返回业务结果——即便业务逻辑返回了“余额不足”等业务异常，在 RPC 层面也属于过程已成功完成一次调用。</p>
 <p>在 Sun RPC 中，通常使用 32 位无符号整数 <code>xid</code> 区分客户端当前正在等待的不同调用。当需要识别网络重传时，服务器单靠 <code>xid</code> 还不够（不同客户端可能选出相同编号），因此需要结合客户端身份、调用标识与方法等信息识别重试。另外要注意区分 RPC 层的 <code>xid</code> 与业务层的事务 ID：一笔银行转账可能包含扣款、记账等多条 RPC，每条 RPC 各有独立的 <code>xid</code>，而业务逻辑仍用同一个全局事务 ID 把它们关联成一笔转账。</p>
 <blockquote>
@@ -362,14 +370,19 @@
 <p>线程 1 请求 <code>page.html</code>，线程 2 请求 <code>logo.png</code>，二者共用连接，图片先完成。收到回复时怎样找到对应线程？为什么请求需要 xid？</p>
 <p>客户端在发送请求前会登记 <code>xid=1 → 线程1</code>、<code>xid=2 → 线程2</code> 的映射关系。图片先读完返回时，回复报文携带 <code>xid=2</code>，客户端查表即可准确将结果交给线程 2；随后收到 <code>xid=1</code> 的回复再交给线程 1。因为服务端完成顺序和网络到达顺序都可能乱序，必须依靠 <code>xid</code> 将每条回复与原请求精准关联。</p>
 </blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131722987.png" alt="两个线程复用连接，上图按到达顺序取错回复，下图按 xid 匹配"></p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260924163110832.png" alt="两次读取共用连接时，用 xid 将回复交给对应线程"></p>
 <h4 id="连接复用">连接复用</h4>
 <p>如果为每个并发线程单独建立一条 TCP 连接，虽然不需要在一条连接内依靠 <code>xid</code> 区分不同线程的回复，但会成倍增加内核中的连接控制块、文件描述符和收发缓冲区开销。让多个并发调用复用少数几条长连接，再用 <code>xid</code> 多路复用回复，能够大幅降低连接资源消耗。</p>
+<blockquote>
+<p>为什么不为每个线程独立维护一个接收 buffer 来解决拿错响应的问题？</p>
+<p>请求和回复的收发最终都要经过网卡。网卡本身不做软件层并发控制，往往需要为独立接收缓冲建立对应的物理硬件队列；但网卡的物理队列资源非常有限（量级最多到千级别），无法随线程数无限扩展。因此出于可扩展性与易维护性考虑，通常采用共享 buffer 配合 <code>xid</code> 匹配回复。</p>
+</blockquote>
 <p>此外，连接由操作系统协议栈管理，即便应用层开了多条连接，它们在底层仍可能共享同一块网卡的硬件队列，再经由 RSS（Receive Side Scaling，接收端扩展，通过哈希把不同流的数据包分发到多个 CPU 核心）分配给各个核处理。系统工程中著名的 C10K 问题，讨论的就是单机同时支撑约一万个并发连接时面临的线程切换、事件通知、内存占用和 I/O 调度瓶颈。评估系统容量时，需要把“活跃连接数”“网卡硬件队列数”和“同时在途的并发 RPC 数”分开统计，不能混为一谈。</p>
 <h2 id="传递参数">传递参数</h2>
 <h3 id="参数编码">参数编码</h3>
 <p>无论上层语言的对象模型有多复杂，网络链路最终传送的都只是字节序列。每个字节由 8 个比特组成，可表示 0–255 的整数，恰好对应两位十六进制数；例如 32 位整数 <code>0x89abcdef</code> 由 <code>89</code>、<code>ab</code>、<code>cd</code>、<code>ef</code> 四个字节构成。</p>
-<p>跨机器传参时，不能直接传递内存指针数值。指针地址 <code>0x1000</code> 只在发送方进程的虚拟地址空间内有意义，接收方收到 <code>0x1000</code> 无法解引用出原对象，因此按引用传递的参数在跨机时必须把对象里的姓名、年龄等实际内容编码发送，由接收方在本地重建对象。如果远端过程需要修改调用方的对象，服务端应在回复中返回修改后的值或变更描述，由客户端存根写回原对象；若确实需要持续操作驻留在远端的对象，双方则必须约定全局唯一的对象 ID 以及针对该 ID 的操作协议。</p>
+<p>跨机器传参时，不能直接传递内存指针数值。指针地址 <code>0x1000</code> 只在发送方进程的虚拟地址空间内有意义，接收方收到 <code>0x1000</code> 无法解引用出原对象，因此按引用传递的参数在跨机时必须把对象里的实际内容编码发送——例如参数是一个指向字符串的指针时，客户端需要把字符串长度和字符内容装进消息，服务端收到后在本地分配内存并重新建立指针。如果远端过程需要修改调用方的对象，服务端应在回复中返回修改后的值或变更描述，由客户端存根写回原对象；若确实需要持续操作驻留在远端的对象，双方则必须约定全局唯一的对象 ID 以及针对该 ID 的操作协议。</p>
 <p>把内存中的数据结构转换成可在线路上传输的字节流，称为序列化（serialize / marshal），反向还原过程称为反序列化（deserialize / unmarshal）。常见的跨语言序列化协议包括 XDR、ASN.1、JSON、XML Schema、Apache Thrift 和 Protocol Buffers（Protobuf）。相比之下，Java <code>Serializable</code> 和 Python <code>pickle</code> 深度绑定各自语言的对象模型与运行时类型信息，通常不适合跨语言通信或长期演进的服务接口。</p>
 <p>不同处理器架构对多字节整数在内存中的字节序（endianness）也有不同约定。如下图所示，<code>0x89abcdef</code> 在大端序（Big endian，如部分 Power 架构及网络字节序）机器上，最高有效字节 <code>89</code> 放在最低地址偏移 <code>0</code>，按偏移 <code>0→3</code> 依次排为 <code>89 AB CD EF</code>；而在小端序（Little endian，如常见的 x86 架构）机器上，最低有效字节 <code>EF</code> 放在偏移 <code>0</code>，按偏移 <code>0→3</code> 排为 <code>EF CD AB 89</code>。除此之外，通信双方还必须对整数的位宽（32 位还是 64 位）与符号、浮点数格式以及字符编码达成一致——例如汉字“中”在 GBK 中编码为两字节 <code>d6 d0</code>，在 UTF-8 中则编码为三字节 <code>e4 b8 ad</code>，若编码约定不一致就会产生乱码。</p>
 <blockquote>
@@ -409,7 +422,8 @@
 </table>
 <h3 id="编码格式">编码格式</h3>
 <p>描述字符串、整数、布尔值和数组时，文本格式与二进制格式采取了不同策略。JSON 在每条消息里都用可读的字段名配对字段值，而 Thrift、Protobuf 等二进制格式则预先约定好 schema，线上只传紧凑的字段编号和类型标签。评估序列化格式时，需要综合考察四个方面：能否无损还原原始语义、是否支持跨语言演进、编码后的消息体积有多大，以及编解码消耗多少 CPU 与内存。</p>
-<p>JSON 的优点是人类可读、调试直观且几乎所有语言都内置支持，但它每条消息都重复传输字段名字符串，体积偏大。同时，JSON 原生不支持原始字节数组，传输图片等二进制数据时通常要先转成 Base64 文本——每 3 B 原始字节编码为 4 个 ASCII 字符，体积大约膨胀三分之一。另一个常见陷阱是整数精度：JavaScript 和许多 JSON 解析器默认用 IEEE 754 双精度浮点数（<code>binary64</code>）表示数字，它只有 53 位有效尾数，因此仅在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mo>−</mo><mo stretchy="false">(</mo><msup><mn>2</mn><mn>53</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo separator="true">,</mo><msup><mn>2</mn><mn>53</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[-(2^{53}-1), 2^{53}-1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">−</span><span class="mopen">(</span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">53</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">53</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span> 范围内能保证逐整数精确区分；超过该范围的 64 位业务 ID（如雪花 ID）若直接按 JSON 数字传递，就会出现末位精度丢失，通常需要改为字符串传递。</p>
+<p>JSON 的优点是人类可读、抓包调试直观（例如直接查看 JSON 表示的 RPC 请求就能读到 <code>xid</code>、<code>call</code> 和 <code>rpc_version</code>）且几乎所有语言都内置支持，但它每条消息都重复传输字段名字符串，体积偏大。同时，JSON 原生不支持原始字节数组，传输图片等二进制数据时通常要先转成 Base64 文本——每 3 B 原始字节编码为 4 个 ASCII 字符，体积大约膨胀三分之一；若涉及大模型参数等大规模二进制数据传输，编解码与传输效率都会非常低。另一个常见陷阱是整数精度：JavaScript 和许多 JSON 解析器默认用 IEEE 754 双精度浮点数（<code>binary64</code>）表示数字，它只有 53 位有效尾数，因此仅在 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false">[</mo><mo>−</mo><mo stretchy="false">(</mo><msup><mn>2</mn><mn>53</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">)</mo><mo separator="true">,</mo><msup><mn>2</mn><mn>53</mn></msup><mo>−</mo><mn>1</mn><mo stretchy="false">]</mo></mrow><annotation encoding="application/x-tex">[-(2^{53}-1), 2^{53}-1]</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mopen">[</span><span class="mord">−</span><span class="mopen">(</span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">53</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1.0641em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">)</span><span class="mpunct">,</span><span class="mspace" style="margin-right:0.1667em;"></span><span class="mord"><span class="mord">2</span><span class="msupsub"><span class="vlist-t"><span class="vlist-r"><span class="vlist" style="height:0.8141em;"><span style="top:-3.063em;margin-right:0.05em;"><span class="pstrut" style="height:2.7em;"></span><span class="sizing reset-size6 size3 mtight"><span class="mord mtight"><span class="mord mtight">53</span></span></span></span></span></span></span></span></span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:1em;vertical-align:-0.25em;"></span><span class="mord">1</span><span class="mclose">]</span></span></span></span> 范围内能保证逐整数精确区分；超过该范围的 64 位业务 ID（如雪花 ID）若直接按 JSON 数字传递，就会出现末位精度丢失，通常需要改为字符串传递。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131716784.png" alt="用 JSON 表示 RPC 请求字段"></p>
 <p>此外，文本格式必须把整数转成十进制字符并解析分隔符（如 <code>,</code>、<code>&quot;</code>、<code>:</code>），而 YAML、TOML、CSV 也各有自己的转义和类型规则。Thrift、Protobuf 通过二进制表示省去了字段名和文本解析，但在解码时依然需要遍历字段、分配内存对象与拷贝字节。因此，改用二进制格式是否一定能降低端到端耗时，必须把编码、网络传输、服务端处理和回复解码放在一起做全链路测量，而不能只看字节数缩减了多少。</p>
 <blockquote>
 <p>Java 客户端与 Python 服务器怎样交换对象？使用语言专用对象格式会遇到什么兼容问题？JSON 这类文本格式怎样传输图片等二进制内容？</p>
@@ -476,7 +490,8 @@
 </table>
 <h2 id="读懂编码">读懂编码</h2>
 <h3 id="Thrift-编码">Thrift 编码</h3>
-<p>为了直观比较不同二进制协议的压缩效果，我们用同一份 <code>Person</code> 记录做对比：<code>userName = &quot;Martin&quot;</code>，<code>favoriteNumber = 1337</code>，<code>interests = [&quot;daydreaming&quot;, &quot;hacking&quot;]</code>。如果用不带任何多余空格的 JSON 编码，仅消息体就占 81 B（完整的 RPC 报文还需在前面加上请求头）。</p>
+<p>为了直观比较不同二进制协议的压缩效果，我们用同一份 <code>Person</code> 记录做对比：<code>userName = &quot;Martin&quot;</code>，<code>favoriteNumber = 1337</code>，<code>interests = [&quot;daydreaming&quot;, &quot;hacking&quot;]</code>。如果用不带任何多余空格的 JSON 编码，仅消息体就占 81 B（完整的 RPC 报文还需在前面加上请求头）。对照 Thrift、Protobuf 的 schema 定义和同一条记录的 JSON 表示：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131720972.png" alt="Thrift 与 Protobuf 的 Person 定义，以及同一条记录的 JSON 表示"></p>
 <p>先看第一张图展示的 Thrift <code>BinaryProtocol</code>。它的编码规则非常规整：每个字段依次写入 <code>type (1B) + field tag (2B) + length (仅变长类型) + data</code>，并且整数采用定长和大端字节序。对照图中三行字节布局及右侧的累计字节数：字段 <code>1: string userName = &quot;Martin&quot;</code> 占 1 B 类型 <code>0b</code>（string）+ 2 B 标签 <code>00 01</code> + 4 B 长度 <code>00 00 00 06</code> + 6 B 字符 <code>4d 61 72 74 69 6e</code>，共 13 B（图中右侧标注 <code>13 B</code>）；字段 <code>2: i64 favoriteNumber = 1337</code> 占 1 B 类型 <code>0a</code>（i64）+ 2 B 标签 <code>00 02</code> + 8 B 大端整数 <code>00 00 00 00 00 00 05 39</code>，占 11 B（累计至 <code>24 B</code>）；字段 <code>3: list&lt;string&gt; interests</code> 的列表头先用 1 B 类型 <code>0f</code>（list）+ 2 B 标签 <code>00 03</code> + 1 B 元素类型 <code>0b</code>（string）+ 4 B 元素个数 <code>00 00 00 02</code>（累计 <code>32 B</code>），随后第一个元素 <code>&quot;daydreaming&quot;</code> 占 4 B 长度 <code>00 00 00 0b</code> + 11 B 内容共 15 B（累计 <code>47 B</code>），第二个元素 <code>&quot;hacking&quot;</code> 占 4 B 长度 <code>00 00 00 07</code> + 7 B 内容共 11 B，最后以 1 B 结束符 <code>00</code>（<code>end</code> / STOP）收尾，总计 <code>59 B</code>。因为去掉了字段名字符串，体积从 JSON 的 81 B 降到了 59 B。</p>
 <p>再看第二张图展示的 Thrift <code>CompactProtocol</code>。它通过两项改进进一步压缩开销：第一，把当前字段与上一字段的编号差值（<code>tag +1</code> 占高 4 位）和字段类型（低 4 位）合并进 1 个字节；第二，用 1 B 变长长度替代 4 B 长度，并用变长整数（Varint）加 ZigZag 编码替代定长 8 B 整数。逐段对照图中右侧的累计字节：<code>&quot;Martin&quot;</code> 的 <code>tag +1 | string</code> 合并为 1 B（<code>1 | 8</code>）+ 1 B 长度 <code>06</code> + 6 B 内容，仅 8 B（右侧标注 <code>8 B</code>）；<code>1337</code> 的字段头 <code>1 | 6</code> 占 1 B，有符号整数 <code>1337</code> 先经 ZigZag 映射（正数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>↦</mo><mn>2</mn><mi>x</mi></mrow><annotation encoding="application/x-tex">x \mapsto 2x</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.522em;vertical-align:-0.011em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">↦</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2</span><span class="mord mathnormal">x</span></span></span></span>，负数 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>x</mi><mo>↦</mo><mo>−</mo><mn>2</mn><mi>x</mi><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">x \mapsto -2x-1</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.522em;vertical-align:-0.011em;"></span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">↦</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">−</span><span class="mord">2</span><span class="mord mathnormal">x</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">−</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1</span></span></span></span>，按 <code>0→0, −1→1, 1→2, −2→3</code> 交替排列，使绝对值小的负数也能用小正数表示）得到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2674</mn></mrow><annotation encoding="application/x-tex">2674</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2674</span></span></span></span>，接着按低 7 位在前写入 Varint——图右侧展示了两个字节的二进制位，<code>1 111001 0</code>（最高位为 <code>1</code> 即 <code>more</code>，表示后继还有字节；最低位 <code>sign</code> 来自 ZigZag）对应十六进制 <code>f2</code>，<code>0 0010100</code>（最高位 <code>0</code> 即 <code>last</code>，表示结束）对应 <code>14</code>。还原时去掉两字节的最高继续位，分别得到 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>114</mn></mrow><annotation encoding="application/x-tex">114</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">114</span></span></span></span> 和 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>20</mn></mrow><annotation encoding="application/x-tex">20</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">20</span></span></span></span>，计算 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>114</mn><mo>+</mo><mn>20</mn><mo>×</mo><mn>128</mn><mo>=</mo><mn>2674</mn></mrow><annotation encoding="application/x-tex">114 + 20 \times 128 = 2674</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">114</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">+</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.7278em;vertical-align:-0.0833em;"></span><span class="mord">20</span><span class="mspace" style="margin-right:0.2222em;"></span><span class="mbin">×</span><span class="mspace" style="margin-right:0.2222em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">128</span><span class="mspace" style="margin-right:0.2778em;"></span><span class="mrel">=</span><span class="mspace" style="margin-right:0.2778em;"></span></span><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">2674</span></span></span></span>，再解映射恢复为 <span class="katex"><span class="katex-mathml"><math xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>1337</mn></mrow><annotation encoding="application/x-tex">1337</annotation></semantics></math></span><span class="katex-html" aria-hidden="true"><span class="base"><span class="strut" style="height:0.6444em;"></span><span class="mord">1337</span></span></span></span>。<code>1337</code> 本身从 8 B 缩减到了 2 B，连同字段头共 3 B（累计 <code>11 B</code>）。最后 <code>interests</code> 的列表头 <code>1 | 9</code>（1 B）加上把元素个数和元素类型拼在 1 B 里的 <code>2 | 8</code>（1 B）只占 2 B（累计 <code>13 B</code>），两个字符串各用 1 B 长度分别占 12 B（累计 <code>25 B</code>）和 8 B，加上 1 B 的 <code>00</code> 结束标记，总计仅 <code>34 B</code>。可以看到，两种协议省去的都是字段元信息和整数前导零，字符串字符本身仍完整保留。</p>
 <blockquote>
@@ -578,6 +593,7 @@
 <li>这要求协议用稳定编号而非位置或名称识别字段，支持根据类型/长度跳过未知字段，已有字段的编号与含义不能改变，且新增字段必须设为可选并有明确默认值。若直接发送本机内存结构体则无法满足这些规则。</li>
 </ol>
 </blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131718305.png" alt="Msg 增加 priority 前后的定义和两个方向的读取结果"></p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261001215007359.png" alt="向后兼容：新 reader 读取旧 writer 的字段 1、2"></p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260924160515375.png" alt="向前兼容：旧 reader 跳过新消息里的字段 3"></p>
 <h2 id="计算开销">计算开销</h2>
@@ -600,7 +616,10 @@ T_{\text{业务&#125;&#125;+T_{\text{排队&#125;&#125;+T_{\text{解码&#125;&#1
 <h2 id="处理失败">处理失败</h2>
 <h3 id="网络故障">网络故障</h3>
 <p>局部故障（partial failure）是分布式系统与单机程序最根本的差异：网络或远端节点可能单独出错，而客户端本地仍在正常运行。当客户端发出请求并启动定时器，等到超时（timeout）仍未收到回复时，它只能观察到自己“等待超时”，却看不见虚线框内网络和服务器发生了什么（如第一张图所示，网络和服务器区域是一片问号）。</p>
-<p>具体来说，一次超时背后至少对应六种可能的状态：请求在网络上丢失、请求拥塞在路上尚未到达、服务器已经崩溃、服务器暂时卡顿或满载、服务器已经执行完毕但回复在网络上丢失，或者回复只是迟到了。仅凭客户端本地的一次计时器触发，无法区分这六种情形。</p>
+<p>具体来说，参数错误可以直接由服务端明确返回，而一次超时仅仅表示客户端在规定时间内没有收到回复，其背后至少对应六种可能的状态：请求在网络上丢失、请求拥塞在路上尚未到达、服务器已经崩溃、服务器暂时卡顿（例如垃圾回收暂停后还能继续执行）、服务器已经执行完毕但回复在网络上丢失，或者回复只是迟到了。仅凭客户端本地的一次计时器触发，无法区分这六种情形，而盲目重发请求的后果却完全不同（服务端已执行未返回时重试会重复执行，服务端尚未执行就崩溃时重试才只执行一次）。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131722357.png" alt="同一次超时可能来自请求丢失或排队、服务端崩溃或暂停、回复丢失或排队"></p>
+<p>在真实框架的错误处理中（如下面 gRPC 的 <code>SayHelloAgain</code> 示例），调用会返回 <code>Status</code> 对象：只有 <code>status.ok()</code> 成立时才读取 <code>reply.message()</code>，失败分支则检查错误码和错误信息，再结合函数是否幂等来决定能否重试：</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131722037.png" alt="gRPC 客户端检查 Status 的原始代码"></p>
 <p>下面两张时序图对比了其中最典型的两种情况。在第二张图 <code>1. Request lost</code> 中，蓝色的请求箭头在 <code>Network</code> 线处被红叉截断，从未抵达 <code>Server</code>，此时业务过程没有执行（no <code>run</code>），客户端超时后重发等于提供首次执行机会；而在第三张图 <code>5. Reply lost</code> 中，请求已经顺利送达 <code>Server</code> 并执行了绿色矩形标注的 <code>run</code> 过程，只是返回的绿色箭头在 <code>Network</code> 处遭遇红叉丢失。面对这同一个 <code>timeout</code>，如果调用的是 <code>AddBalance(100)</code>，客户端盲目重试就会导致账户被错误地加款两次，变成加了 200。</p>
 <p>现实系统中，服务器内部的工作队列积压、线程 GC 停顿以及函数执行到一半崩溃，还会制造出更复杂的中间状态。要想安全地从超时中恢复，客户端必须为请求携带稳定的调用标识，服务端则要配合持久的完成记录或事务恢复机制，才能确定重试时应当直接返回历史结果还是补做执行。</p>
 <blockquote>
@@ -618,6 +637,7 @@ T_{\text{业务&#125;&#125;+T_{\text{排队&#125;&#125;+T_{\text{解码&#125;&#1
 <p>应用开发者通常希望一次调用产生怎样的执行效果？系统实现至多一次、至少一次或恰好一次效果时，分别需要记录和处理什么？</p>
 <p>开发者通常希望一次逻辑调用在服务端刚好生效一次并得到明确确认。实现至少一次时，客户端只需在超时或失败后重发请求，服务端无需去重，但依赖故障最终恢复和业务幂等性；实现至多一次时，客户端需发送固定调用 ID，服务端需维护去重记录以拦截重复或返回缓存结果，但在崩溃时仍存在执行零次或一次的不确定性；实现恰好一次效果则必须把调用 ID、完成结果与业务修改在同一事务或持久日志中原子提交，崩溃恢复后客户端沿用原 ID 重试或查询，直至确认唯一结果。</p>
 </blockquote>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131722670.png" alt="同一笔转账在重复执行、重发回复和服务端崩溃时的结果"></p>
 <table>
 <thead>
 <tr>
@@ -646,7 +666,8 @@ T_{\text{业务&#125;&#125;+T_{\text{排队&#125;&#125;+T_{\text{解码&#125;&#1
 </table>
 <h3 id="回复缓存">回复缓存</h3>
 <p>实现至多一次或恰好一次语义的核心机制之一是服务端回复缓存（reply cache），它将“请求 ID → 已完成的结果”映射保存在服务端。如第一张图所示，客户端发出请求 <code>#7</code> 执行加款 <code>+$100</code>，服务端更新账户余额并缓存映射 <code>7 → 100</code>。随后第一份回复在网络上因红叉丢失，客户端超时后带着相同的请求标识发起 <code>retry #7</code>。服务端查表发现 <code>#7</code> 已经执行过，于是直接丢弃重复执行（<code>drop #7</code>），不再重复加款，而是把缓存的结果重新发回（<code>resend</code>），客户端最终拿到 <code>OK</code>，余额稳定停在 <code>B = $100</code>。如果客户端改用 <code>#8</code> 发送，服务端就会将其当成一笔全新的请求执行。</p>
-<p>如果希望在服务器崩溃重启后依然能够正确去重，回复缓存就不能只留在易失内存中，而必须持久化到磁盘或日志中，并且要与业务修改原子地共同生效。如果只持久化了余额修改而没来得及写入完成记录，重启后遇到重试就会再次加款；反过来，如果只记下了完成标记而余额没落盘，后续查询就会返回一个“实际尚未入账”的虚假成功结果。经典的 Sun RPC 实现仅在内存中维护近期回复缓存，因此只能防范短时间内的网络重传，一旦缓存条目被淘汰或服务端重启，就不再提供去重保护，仍需业务层自己兜底。</p>
+<p>如果希望在服务器崩溃重启后依然能够正确去重，回复缓存就不能只留在易失内存中，而必须持久化到磁盘或日志中，并且要与业务修改原子地共同生效。如果只持久化了余额修改而没来得及写入完成记录，重启后遇到重试就会再次加款；反过来，如果只记下了完成标记而余额没落盘，后续查询就会返回一个“实际尚未入账”的虚假成功结果。在 Birrell 与 Nelson 的设计中，同一客户端活动依次发起调用，服务端只需按活动保存最近的调用序号；而经典的 Sun RPC 数据报实现可以启用内存回复缓存，按调用标识命中后直接重发原回复并跳过 handler 返回，但缓存条目被淘汰或随重启丢失后，这层去重保护也就失效，仍需业务层自己兜底。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131720273.png" alt="Sun RPC 回复缓存命中时跳过 handler 的伪代码"></p>
 <p>再对照第二张图看服务器崩溃时的情况：客户端发送 <code>#7</code> 后，服务端在 <code>run?</code> 阶段发生崩溃（<code>crashed</code>）。客户端随后发送 <code>probe</code> 探测包，在服务端恢复或被判定崩溃后最终收到 <code>CRASH</code>。此时对客户端而言，服务端究竟运行了零次还是已经运行了一次（<code>ran 0 or 1 time</code>），在返回 <code>CRASH</code> 时是未知的——在初始余额为 0、只有一笔 <code>Transfer(100)</code> 的例子里，账户 B 的余额可能是 <code>0</code>，也可能是 <code>100</code>。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260924163111514.png" alt="重复请求命中回复缓存后返回已保存的结果"></p>
 <blockquote>
@@ -680,17 +701,17 @@ T_{\text{业务&#125;&#125;+T_{\text{排队&#125;&#125;+T_{\text{解码&#125;&#1
 <p>两个用户各请求一次 ReadTime，回复丢失引起重试，服务器实际运行三次。这个结果是否可以接受？什么情况下至少一次重试适用？</p>
 <p>可以接受。<code>ReadTime</code> 是只读操作且不改变服务端业务状态，额外执行一次只是获得一个略晚的最新时间戳，对客户端校时逻辑没有破坏性影响。凡是纯读取查询、天然幂等的状态覆盖（如带版本号的 <code>set</code>），以及已在业务或存储层实现可靠去重的写操作，都可以采用至少一次重试。</p>
 </blockquote>
-<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261001215007362.png" alt="两个逻辑读时间请求因重试实际运行三次"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131719170.png" alt="ReadTime 的原始代码及两次调用、三次读取的时序"></p>
 <blockquote>
 <p>两个点赞请求因重试实际执行三次，计数从预期的 2 变成 3，应怎样处理？投票请求需要依据什么业务身份或操作标识识别重复？</p>
 <p>点赞属于非幂等的增量更新，必须由客户端为每次逻辑点赞分配稳定唯一的 <code>xid</code> 并在重试时原样沿用；服务端应将 <code>xid</code> 去重检查、<code>counter++</code> 以及完成记录在同一事务内提交，重试时直接返回缓存结果。对于“每人每轮一票”的投票场景，则可直接以 <code>(用户 ID, 投票轮次)</code> 作为业务去重标识；若业务允许改票，还需额外定义改票操作并校验新旧票的更新顺序。</p>
 </blockquote>
-<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261001215007924.png" alt="同样的重试模式使 Like 从预期计数 2 变为 3"></p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131717440.png" alt="Like 的原始代码及重试让 counter 增至 3 的过程"></p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20260924160515377.png" alt="客户端身份与调用序号共同区分逻辑操作"></p>
 <h2 id="组成服务">组成服务</h2>
 <h3 id="RPC-组成">RPC 组成</h3>
 <p>把前面各节的部件拼装起来，一套完整的 RPC 系统由七个核心部分组成：统一的线缆消息格式、编解码序列化库、基于 IDL 的存根代码生成器、服务端请求分发器、客户端基于 <code>xid</code> 的等待与匹配表、重试与去重机制，以及服务绑定或发现组件。每次业务调用从客户端存根进入，经由编码和传输到达服务端分发器，由服务端找到对应业务函数执行，结果再沿原 <code>xid</code> 逆向返回给调用方。</p>
-<p>为了找到目标服务端，客户端可以通过静态配置文件获取 IP 和端口，也可以在动态扩缩容的集群里通过服务名称向注册中心（服务发现服务）查询实时地址。在传输层选择上，TCP 提供可靠、有序的字节流，免去了丢包重传和乱序重排的负担，但 RPC 层仍需依靠长度前缀等规则自己划分消息边界；UDP 发送独立的数据报，天然自带消息边界且无连接状态开销，但 RPC 框架必须自己补齐丢失检测、乱序处理和重试逻辑；RDMA 则依托支持该协议的网卡，在预先注册内存的条件下绕过内核协议栈直接读写远端缓冲区，将传输延迟降到最低。工程选型时，需结合网络硬件支持、单次消息大小、延迟预算以及对局部故障的控制粒度来决定传输方式。</p>
+<p>为了找到目标服务端，客户端可以通过静态配置文件获取 IP 和端口，也可以在动态扩缩容的集群里通过服务名称向注册中心（服务发现服务）查询实时地址，这一步称为<strong>绑定（binding）</strong>。在传输层选择上，TCP 提供可靠、有序的字节流，免去了丢包重传和乱序重排的负担，但 RPC 层仍需依靠长度前缀等规则自己划分消息边界；UDP 发送独立的数据报，天然自带消息边界且无连接状态开销，但 RPC 框架必须自己补齐丢失检测、乱序处理和重试逻辑；RDMA 则依托支持该协议的网卡，在预先注册内存的条件下绕过内核协议栈直接读写远端缓冲区，将传输延迟降到最低。工程选型时，需结合网络硬件支持、单次消息大小、延迟预算以及对局部故障的控制粒度来决定传输方式。</p>
 <blockquote>
 <p>客户端怎样找到服务端地址？RPC 可以怎样选择 TCP、UDP 或 RDMA 作为传输方式？</p>
 <p>客户端既可以读取静态配置，也可以凭服务名向服务注册与发现中心查询目标实例的网络地址。在传输层选择上：TCP 提供有序字节流，RPC 需自行解决消息定界；UDP 以独立数据报发送天然定界的消息，但框架必须自建丢包重传与乱序恢复；RDMA 在专用网卡和注册内存的支持下直接访问远端缓冲区以降低延迟。选择时应综合评估硬件条件、消息体积、延迟目标和连接管理成本。</p>
@@ -698,7 +719,8 @@ T_{\text{业务&#125;&#125;+T_{\text{排队&#125;&#125;+T_{\text{解码&#125;&#1
 <h3 id="超时重试">超时重试</h3>
 <p>超时重试需要配合指数退避（exponential backoff）策略：在两次失败尝试之间插入逐渐拉长的等待间隔，避免服务刚刚过载或短暂故障时被所有客户端的密集重发彻底压垮。以下表的典型配置为例，<code>maxAttempts = 3</code> 包含首次调用在内，因此最多再自动重试两次；基础退避时间从 <code>initialBackoff = 0.1 s</code> 起步，按 <code>backoffMultiplier = 2</code> 翻倍到第二次的 <code>0.2 s</code>，同时受限于单次最大退避上限 <code>maxBackoff = 1 s</code> 和整体调用截止时间（deadline）。工业级框架通常还会在此基础等待时间上加入随机抖动（jitter），错开多个客户端同时重发的峰值。</p>
 <p>同时，重试策略不能对所有错误无差别触发，而必须通过 <code>retryableStatusCodes</code> 严格限定仅针对特定状态码（如连接不可达或服务暂时过载对应的 <code>UNAVAILABLE</code>）重试——如果服务端已经明确返回“参数非法”或“权限不足”，重试只会浪费资源。对于 <code>ReadTime</code> 这类只读接口，重试可以直接重新读取；而对于 <code>Like</code> 这类修改状态的写操作，客户端在自动重试时必须沿用同一个请求 ID，让服务端能够识别重复。</p>
-<p>当重试次数达到 <code>maxAttempts</code> 上限或整体截止时间耗尽时，客户端应立即停止发送并向上层报错。对于结果尚未确认的写操作，应用层可以随后拿着原来的请求 ID 向服务端查询完成记录，确认该笔修改是否已落盘；而对于明确要求至少一次语义的后台任务，则应在服务恢复可用后继续由上层调度重试。</p>
+<p>当重试次数达到 <code>maxAttempts</code> 上限或整体截止时间耗尽时，客户端应立即停止发送并向上层报错——注意这意味着如果这三次请求全都在网络上丢失，服务端可能<strong>一次也没有执行</strong>。对于结果尚未确认的写操作，应用层可以随后拿着原来的请求 ID 向服务端查询完成记录，确认该笔修改是否已落盘；而对于明确要求至少一次语义的后台任务，则应在服务恢复可用后继续由上层调度重试。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261110131720620.png" alt="gRPC 为 ReadTime 配置可重试状态、尝试次数与退避时间"></p>
 <table>
 <thead>
 <tr>
@@ -819,6 +841,6 @@ T_{\text{业务&#125;&#125;+T_{\text{排队&#125;&#125;+T_{\text{解码&#125;&#1
     <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
   </div>
 
-  <script type="module" src="/js/app.js?v=389e2a89026c"></script>
+  <script type="module" src="/js/app.js?v=a95e58097e1f"></script>
 </body>
 </html>

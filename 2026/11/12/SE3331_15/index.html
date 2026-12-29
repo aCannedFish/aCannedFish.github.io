@@ -35,10 +35,10 @@
     .katex-display > .katex { display: block !important; }
   </style>
 
-  <link rel="stylesheet" href="/css/tokens.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/base.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/layout.css?v=389e2a89026c">
-  <link rel="stylesheet" href="/css/prose.css?v=389e2a89026c">
+  <link rel="stylesheet" href="/css/tokens.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/base.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/layout.css?v=a95e58097e1f">
+  <link rel="stylesheet" href="/css/prose.css?v=a95e58097e1f">
 <meta name="generator" content="Hexo 7.3.0"></head>
 <body>
   <div id="route-progress" aria-hidden="true"></div>
@@ -236,7 +236,7 @@
       
       <span>发布 <time datetime="2026-11-12T08:00:00.000Z">2026-11-12</time></span>
       
-        <span>更新 <time datetime="2026-12-28T16:32:53.886Z">2026-12-29</time></span>
+        <span>更新 <time datetime="2026-12-29T12:20:14.228Z">2026-12-29</time></span>
       
       <span>约 25 分钟</span>
     </div>
@@ -313,7 +313,8 @@
 </ol>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229001845460.png" alt="非递归迭代查询与递归查询的交互流程对比"></p>
 <p>上图对比了非递归（Non-Recursion，又称迭代）与递归（Recursion）两种解析模式。在左侧的非递归模式中，<code>Name client</code> 依次与 <code>a.root.net</code>、<code>names.edu</code>、<code>ns.iss.edu</code> 往返四次，每次名称服务器答完即丢、无需保存请求状态；在右侧的递归模式中，<code>Name client</code> 只需发一次请求，由上游服务器层层代查并原路回传，端到端耗时更短，但 <code>a.root.net</code> 和 <code>names.edu</code> 在整个查询完成前都必须挂起并维护请求状态，面对全球并发请求时内存和连接开销极大。</p>
-<p>实际互联网把上述三项优化巧妙组合起来：校内终端把所有初始查询发给校园本地名称服务器（如交大 DNS），由本地服务器对校内用户提供递归查询与大容量共享缓存；而本地服务器向外查询上级根服务器和顶级域服务器时，则采用无状态的迭代模式。由于用户访问高度集中（二八定律），本地服务器的大缓存能吸收掉绝大部分重复查询，既让客户端享受低延迟，又帮外部根服务器与顶级域服务器卸掉了海量流量。</p>
+<p>实际互联网把上述三项优化巧妙组合起来：校内终端把所有初始查询发给校园本地名称服务器（如交大 DNS），由本地服务器对校内用户提供递归查询与大容量共享缓存；而本地服务器向外查询上级根服务器和顶级域服务器时，则采用无状态的迭代模式。对照下方的混合架构图可以看到，绿色路径代表热点域名在本地大容量共享缓存中直接命中返回（吸收约 80% 流量），蓝色路径代表未命中时本地 DNS 向外部根服务器、顶级域与权威服务器依次执行无状态迭代查询，而下方红色虚线则直观标出了后文要讨论的“不存在域名缓存穿透”隐患：一旦出现大量虚构域名（如 <code>x.a</code>），请求会层层穿透本地缓存直击根服务器。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229201946391.png" alt="实际互联网混合 DNS 架构：本地递归缓存、外部迭代查询及缓存穿透路径"></p>
 <p>缓存的 TTL 取值同样需要权衡：TTL 过长时，一旦网站更换 IP，各地旧缓存迟迟不失效，用户会持续连向失效地址；TTL 过短时，缓存频繁过期刷新，对外查询流量暴增、延迟上升。因此工程上常取 24 小时左右，且网站迁移服务器时，新旧 IP 通常需要并行过渡至少一个 TTL 周期再下线旧机器。</p>
 <h3 id="副本与首次发现">副本与首次发现</h3>
 <p>为了保证高可用，DNS 的核心节点在全球范围内广泛复制：每个服务节点至少配备两个完全相同的副本服务器。以根域名服务器为例，下图记录了 2008 年全球约 80 个根服务器副本的地理分布（按字母 A 至 M 编号，由 Verisign、Cogent、RIPE、WIDE 等机构分散部署于北美、欧洲和亚洲）。把副本分散在全球各地既能降低各地解析延迟，也具有关键的基础设施容灾和战略意义。对于高校或企业自己的权威名称服务器（例如 SJTU），除了在校园内放置多台副本以保障校内通信顺畅，还必须至少放置一台在校园网外部，确保校外网络能够稳定验证并访问校内域名。</p>
@@ -424,7 +425,8 @@
 </ol>
 <p>第 3 步到第 8 步只做名称翻译，不传输任何大文件；一旦解析结果写入缓存，后续访问便进入缓存命中路径。对照下图 6 步缓存命中流程：用户拿到页面后（步骤 1、2），直接跳过 TLD 与全局 DNS，只需快速询问区域 DNS 获取最新边缘节点 IP（步骤 3、4），随即直接从就近 Akamai 集群高速取回图片（步骤 5、6）。</p>
 <p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229001850130.png" alt="Akamai 缓存命中时跳过上级 DNS 直接由区域 DNS 指向边缘集群的六步流程"></p>
-<p>把这些组件拼回真实 Web 架构（例如浏览电商商品页）：商品价格等强一致结构化数据存放在后端数据库，高频只读元数据前面挂一层 <code>memcached</code> 缓存，访问计数等允许轻微误差的弱一致指标直接落在 KV 存储里，而商品高清大图与介绍视频则由平台主动推送到 CDN。用户点开一个网页，浏览器拿到 HTML 骨架后，背后会并发触发大量 DNS 查询与 HTTP 请求，分别从应用集群和就近 CDN 节点拉回所有素材再拼装呈现。</p>
+<p>把这些组件拼回真实 Web 架构（例如浏览电商商品页），可以得到下图所示的多源并发请求全景：用户浏览器拿到 <code>index.html</code> 骨架后，背后会按数据特性分流到三条路径并发拉取素材。上方路径中，商品价格、订单等强一致结构化数据经应用服务器先查 <code>Memcached</code> 缓存，未命中再回源关系型数据库；中间路径中，访问量、点赞数等允许轻微误差的弱一致计数直接落在分布式 KV 存储里；下方路径中，商品高清大图与介绍视频由源站主动推送到全球 CDN，浏览器通过多级 DNS 别名调度就近命中边缘集群高速取回，最终在页面上拼装呈现。</p>
+<p><img src="https://acannedfish-img-1399263106.cos.ap-shanghai.myqcloud.com/blog/20261229201947368.png" alt="现代电商网页多源并发请求全景：动态业务缓存与数据库、弱一致 KV 与 CDN 协同"></p>
 <h2 id="命名机制抽象">命名机制抽象</h2>
 <h3 id="命名作为模块胶水">命名作为模块胶水</h3>
 <p>回到计算机系统工程的顶层视角：DNS、文件系统、内存地址、环境变量看似毫不相干，背后却共享同一套核心抽象，即命名机制（Naming Scheme）。课程开篇强调的控制复杂度四大原则（MAHL：模块化、抽象、层次、分层）中，名称正是把各个独立模块粘合在一起的“胶水”（the glue of modules）。</p>
@@ -574,6 +576,6 @@
     <div id="flat-lightbox-caption" class="flat-lightbox__caption"></div>
   </div>
 
-  <script type="module" src="/js/app.js?v=389e2a89026c"></script>
+  <script type="module" src="/js/app.js?v=a95e58097e1f"></script>
 </body>
 </html>
